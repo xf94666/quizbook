@@ -1243,3 +1243,12 @@ body.theme-dark .actions-gap { background: transparent; }
   .modal-body .actions { position: static; background: transparent; padding-bottom: 0; }
   .actions-gap { display: none; }
 }
+
+/* 弹层：内容单独滚动，底部按钮固定，长表单不会被按钮压住 */
+.modal-body { display: flex; flex-direction: column; overflow: hidden; }
+.sheet-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.modal-body > .actions {
+  position: static; flex: none; margin-top: 10px; padding: 10px 0 0;
+  background: transparent; box-shadow: none;
+}
+.actions-gap { display: none; }

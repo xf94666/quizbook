@@ -971,9 +971,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.7';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.8';
     } catch (e) {}
-    return '0.2.7';
+    return '0.2.8';
   }
 
   function renderMe() {
@@ -2842,8 +2842,11 @@
 
   // ── 弹层 ─────────────────────────────────────────────────
   function openModal(html) {
-    // 底部操作条是 sticky 的，末尾留出等高的空白，最后一项才不会被按钮压住
-    modalBody.innerHTML = /class="actions"/.test(html) ? html + '<div class="actions-gap" aria-hidden="true"></div>' : html;
+    // 有底部操作条时，把内容放进独立滚动区，按钮固定在最下面，长表单也不会被压住
+    const at = html.lastIndexOf('<div class="actions">');
+    modalBody.innerHTML = at >= 0
+      ? '<div class="sheet-scroll">' + html.slice(0, at) + '</div>' + html.slice(at)
+      : html;
     modal.classList.remove('hidden');
   }
   function closeModal() {
