@@ -341,6 +341,124 @@ const titleBox = await evalJs(`(() => {
 })()`);
 check('无标题记录标题行不被空态样式撑开', !!titleBox && titleBox.h < 40 && titleBox.align === 'start', JSON.stringify(titleBox));
 
+const draftAfterSave = await evalJs(`(() => {
+  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
+  return Object.keys(all).length;
+})()`);
+check('保存成功后不残留草稿', draftAfterSave === 0, String(draftAfterSave));
+
+// 草稿保护：写一半没保存也不会丢
+await click('[data-act="new-record"]');
+await sleep(250);
+await evalJs(`(() => {
+  const t = document.getElementById('recordText');
+  t.value = '草稿里的半句话';
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(1100);
+const draftSaved = await evalJs(`(() => {
+  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
+  return (all['record-new'] && all['record-new'].fields.recordText) || null;
+})()`);
+check('写一半会自动存草稿', draftSaved === '草稿里的半句话', String(draftSaved));
+await click('[data-act="close-modal"]');
+await sleep(300);
+const leaveTip = await evalJs(`(() => {
+  const w = document.getElementById('picker');
+  const box = document.getElementById('pickerBox');
+  return { open: !w.classList.contains('hidden'), ask: box.textContent.includes('还有内容没保存') };
+})()`);
+check('关闭前提示还有内容没保存', leaveTip.open && leaveTip.ask, JSON.stringify(leaveTip));
+await click('[data-act="draft-leave"]');
+await sleep(300);
+const draftKept = await evalJs(`(() => {
+  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
+  return !!(all['record-new'] && all['record-new'].fields.recordText === '草稿里的半句话');
+})()`);
+check('关掉弹层后草稿仍留在本机', draftKept === true, String(draftKept));
+await click('[data-act="new-record"]');
+await sleep(350);
+const draftBack = await evalJs(`(() => ({
+  text: (document.getElementById('recordText') || {}).value || '',
+  note: !!document.getElementById('draftNote'),
+}))()`);
+check('再次打开会恢复上次的草稿', draftBack.text === '草稿里的半句话' && draftBack.note, JSON.stringify(draftBack));
+await click('[data-act="drop-draft"]');
+await sleep(300);
+const draftDropped = await evalJs(`(() => {
+  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
+  return { text: (document.getElementById('recordText') || {}).value || '', kept: !!all['record-new'] };
+})()`);
+check('可以清空草稿', draftDropped.text === '' && !draftDropped.kept, JSON.stringify(draftDropped));
+await click('[data-act="close-modal"]');
+await sleep(250);
+
+// 资料表单：草稿要连同“写文本”这个切换状态一起恢复
+await click('#tabs button[data-tab="files"]');
+await sleep(300);
+await click('[data-act="new-paper"]');
+await sleep(300);
+await click('[data-act="paper-kind"][data-kind="text"]');
+await sleep(200);
+await evalJs(`(() => {
+  const n = document.getElementById('paperName');
+  n.value = '草稿资料';
+  n.dispatchEvent(new Event('input', { bubbles: true }));
+  const t = document.getElementById('paperText');
+  t.value = '草稿正文内容';
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(1100);
+await click('[data-act="close-modal"]');
+await sleep(300);
+await click('[data-act="draft-leave"]');
+await sleep(300);
+await click('[data-act="new-paper"]');
+await sleep(400);
+const paperDraft = await evalJs(`(() => {
+  const tb = document.getElementById('paperTextBox');
+  return {
+    name: (document.getElementById('paperName') || {}).value || '',
+    text: (document.getElementById('paperText') || {}).value || '',
+    textVisible: !!(tb && !tb.classList.contains('hidden')),
+  };
+})()`);
+check('资料草稿连同“写文本”状态一起恢复', paperDraft.name === '草稿资料' && paperDraft.text === '草稿正文内容' && paperDraft.textVisible, JSON.stringify(paperDraft));
+await click('[data-act="drop-draft"]');
+await sleep(300);
+await click('[data-act="close-modal"]');
+await sleep(250);
+await click('#tabs button[data-tab="records"]');
+await sleep(350);
+
+// 相当于系统把 WebView 回收：页面刷新后草稿也还在
+await click('[data-act="new-record"]');
+await sleep(250);
+await evalJs(`(() => {
+  const t = document.getElementById('recordText');
+  t.value = '刷新前的半句话';
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(1100);
+await evalJs('location.reload()');
+await sleep(1800);
+await evalJs(`(() => { document.querySelector('[data-tab="records"]').click(); return 1; })()`);
+await sleep(400);
+await click('[data-act="new-record"]');
+await sleep(400);
+const afterReload = await evalJs(`(() => ({
+  text: (document.getElementById('recordText') || {}).value || '',
+  note: !!document.getElementById('draftNote'),
+}))()`);
+check('页面被系统回收后草稿还在', afterReload.text === '刷新前的半句话' && afterReload.note, JSON.stringify(afterReload));
+await click('[data-act="drop-draft"]');
+await sleep(300);
+await click('[data-act="close-modal"]');
+await sleep(250);
+
 const iconCount = await evalJs(`document.querySelectorAll('svg.ico').length`);
 check('功能按钮使用统一图标', iconCount >= 6, String(iconCount));
 const dangerBg = await evalJs(`(() => { const b = document.querySelector('.btn.danger'); return b ? getComputedStyle(b).backgroundColor : ''; })()`);
