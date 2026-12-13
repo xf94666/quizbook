@@ -67,17 +67,38 @@ const main = async () => {
     process.exit(1);
   }
   console.log('\n[1] 基本信息');
-  ok(!!info.code && String(info.code).length === 6, '配对码是 6 位，实际 ' + info.code);
+  const host = await call('/host/info');
+  ok(!('code' in info) || info.code === undefined, '对外 /qb/info 不再返回配对码（不然谁都能读到）');
+  ok(!!host.obj.code && String(host.obj.code).length === 6, '本机页面上配对码是 6 位，实际 ' + host.obj.code);
   ok(info.name === '这台电脑', '设备名默认是“这台电脑”，实际 ' + info.name);
 
   console.log('\n[2] 配对码校验');
   const bad = await call('/qb/pair/request', { method: 'POST', body: { code: '000000', from: { id: 'pad-1', name: '平板' } } });
   ok(bad.status === 403, '错的配对码被拒（403），实际 ' + bad.status);
+  const noCode = await call('/qb/pair/request', { method: 'POST', body: { from: { id: 'pad-1', name: '平板' } } });
+  ok(noCode.status === 403, '不带配对码、也没说明要对方确认，照样被拒（403），实际 ' + noCode.status);
+
+  console.log('\n[2b] 无配对码配对：不输码，等电脑上的人点接受');
+  const reqC = await call('/qb/pair/request', {
+    method: 'POST',
+    body: { mode: 'confirm', from: { id: 'pad-2', name: '平板（无码）', addr: '192.168.1.21', port: 8852 } },
+  });
+  ok(reqC.obj.ok === true && !!reqC.obj.requestId, '无码配对请求被受理');
+  const pendC = await call('/qb/pair/status?requestId=' + reqC.obj.requestId);
+  ok(pendC.obj.status === 'pending', '电脑上没点接受前，状态还是 pending，实际 ' + pendC.obj.status);
+  const incC = await call('/host/incoming');
+  const incPair = (incC.obj.items || []).find((x) => x.kind === 'pair' && x.requestId === reqC.obj.requestId);
+  ok(!!incPair && incPair.via === 'confirm', '电脑端待确认列表里标出这是“无配对码”请求', incPair);
+  const cC = await call('/host/confirm', { method: 'POST', body: { kind: 'pair', id: reqC.obj.requestId, action: 'accept' } });
+  ok(cC.obj.ok && cC.obj.peer && cC.obj.peer.key, '电脑端点接受后生成了密钥');
+  const keyC = cC.obj.peer.key;
+  const stC = await call('/qb/pair/status?requestId=' + reqC.obj.requestId);
+  ok(stC.obj.status === 'accepted' && stC.obj.key === keyC, '无码配对也能拿到 accepted 和密钥');
 
   console.log('\n[3] 正常配对：请求 → 电脑端确认 → 拿到密钥');
   const req = await call('/qb/pair/request', {
     method: 'POST',
-    body: { code: info.code, from: { id: 'pad-1', name: '平板', addr: '192.168.1.20', port: 8851 } },
+    body: { code: host.obj.code, from: { id: 'pad-1', name: '平板', addr: '192.168.1.20', port: 8851 } },
   });
   ok(req.obj.ok === true && !!req.obj.requestId, '配对请求被受理');
   const pend = await call('/qb/pair/status?requestId=' + req.obj.requestId);
@@ -106,6 +127,8 @@ const main = async () => {
   ok(snap.obj.records.length === 2, '快照里是 2 条记录，实际 ' + snap.obj.records.length);
   ok(String(snap.obj.records[0].content).length <= 80, '快照正文按 80 字截断');
   ok(snap.obj.files.length === 0, '还没有资料文件');
+  const snapC = await call('/qb/snapshot', { key: keyC });
+  ok(snapC.status === 200 && snapC.obj.records.length === 2, '无码配对拿到的密钥权限一样（能读清单）');
 
   console.log('\n[5] 平板发起“拉取”：先预览，电脑确认后才给数据');
   const plan1 = await call('/qb/sync/plan', {
