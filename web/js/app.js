@@ -971,9 +971,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.8';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.9';
     } catch (e) {}
-    return '0.2.8';
+    return '0.2.9';
   }
 
   function renderMe() {
@@ -1103,38 +1103,24 @@
     }).slice(0, 40);
   }
 
-  function renderRecordPaperResults(query) {
-    const box = $('recordPaperResults');
-    if (!box) return;
-    const list = paperPickerItems(query);
-    box.innerHTML = list.length ? list.map((f) =>
-      '<button type="button" class="combo-item" data-act="pick-record-paper" data-id="' + esc(f.id) +
-      '" data-name="' + esc(f.name) + '" data-cat="' + esc(f.category || '') + '">' +
-      '<b>' + esc(f.name) + '</b><span>' + esc(f.category || '待分类') + ' · ' + esc(extLabel(f)) + '</span></button>'
-    ).join('') : '<div class="combo-empty">没有找到资料，可以只写分类</div>';
-    box.classList.remove('hidden');
-  }
 
   function openRecordModal(id) {
     const rec = id ? (db.records || []).find((x) => x.id === id) : null;
     const selected = rec && rec.paperId ? db.filesCache.find((f) => f.id === rec.paperId) : null;
     const paperName = selected ? selected.name : (rec ? rec.paperName || '' : '');
     const cat = rec ? normalizeCategory(rec.category) : '';
-    openModal('<h3>' + (rec ? '编辑记录' : '新建记录') + '</h3>' +
+    const title = rec ? String(rec.title || '') : '';
+    openModal('<div class="sheet-head"><h3>' + (rec ? '编辑记录' : '新建记录') + '</h3>' +
+      '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
       '<div class="sub">做题情况、错题、日记都可以写在这里</div>' +
-      '<div class="field"><label>内容</label><textarea id="recordText" class="text" rows="10" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' +
+      '<div class="field"><label>标题（可选）</label>' +
+      '<input id="recordTitle" class="text plain" maxlength="60" placeholder="不填就显示「暂无标题」" value="' + esc(title) + '"></div>' +
+      '<div class="field"><label>内容</label><textarea id="recordText" class="text" rows="8" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' +
       esc(rec ? rec.content : '') + '</textarea></div>' +
-      '<div class="field"><label>分类（可选）</label>' + catChipBar('record-pick', cat) +
+      pickRow('分类（可选）', 'recordCatLabel', cat || '待分类', 'pick-cat', 'record') +
       '<input type="hidden" id="recordCategory" value="' + esc(cat) + '">' +
-      '<div class="cat-create hidden" id="recordNewCatBox">' +
-      '<input id="recordNewCatName" class="text" maxlength="20" autocomplete="off" placeholder="新分类名称">' +
-      '<button class="btn primary small" data-act="record-create-cat">' + icon('check') + '创建</button></div></div>' +
-      '<div class="field"><label>关联资料（可选）</label>' +
-      '<div class="combo"><input id="recordPaperSearch" class="text" autocomplete="off" placeholder="输入资料名称查找，不关联可以留空" value="' + esc(paperName) + '">' +
-      '<button type="button" class="combo-clear" data-act="clear-record-paper" title="清空">' + icon('close') + '</button>' +
-      '<div class="combo-list hidden" id="recordPaperResults"></div></div>' +
+      pickRow('关联资料（可选）', 'recordPaperLabel', paperName || '未关联资料', 'pick-paper', 'record') +
       '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
-      '<div class="hint">日记、笔记可以不关联，直接写内容就行。</div></div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
       '<button class="btn primary" data-act="save-record" data-id="' + (rec ? esc(rec.id) : '') + '">' + icon('check') + '保存</button></div>');
   }
@@ -1148,7 +1134,7 @@
     let list = all;
     if (recordFilter) list = list.filter((r) => (String(r.category || '').trim() || '未分类') === recordFilter);
     if (q) {
-      list = list.filter((r) => [r.content, r.paperName, r.category].join(' ').toLowerCase().includes(q));
+      list = list.filter((r) => [r.title, r.content, r.paperName, r.category].join(' ').toLowerCase().includes(q));
     }
 
     let html = '<div class="top"><h1>记录<span class="sub">' + all.length + ' 条</span></h1>' +
@@ -1182,8 +1168,9 @@
         '<div class="record-card-head"><span class="record-paper">' + icon('folder') + esc(headLabel) + '</span>' +
         (cat ? '<span class="record-cat">' + icon('tag') + esc(cat) + '</span>' : '') +
         '<span class="record-date">' + esc(fmtRecordTime(r.updatedAt || r.createdAt)) + '</span></div>' +
-        '<div class="record-body">' + esc(r.content || '').replace(/\n/g, '<br>') + '</div>' +
-        (Array.isArray(r.history) && r.history.length
+        '<div class="record-title' + (String(r.title || '').trim() ? '' : ' no-title') + '">' +
+        (String(r.title || '').trim() ? esc(r.title) : '暂无标题') + '</div>' +
+        '<div class="record-body">' + esc(r.content || '').replace(/\n/g, '<br>') + '</div>' +        (Array.isArray(r.history) && r.history.length
           ? '<div class="record-meta">' + icon('refresh') + '<span>编辑 ' + r.history.length + ' 次</span>' +
             '<span>今天 ' + esc(fmtDelta(recordTodayDelta(r))) + '</span>' +
             '<button class="text-btn" data-act="record-history" data-id="' + esc(r.id) + '">历史</button></div>'
@@ -1582,47 +1569,93 @@
   }
 
   // 分类选择条：点一下就选中，不用弹出原生的下拉框
-  function catChipBar(prefix, selected) {
+  // ── 二级小窗：分类 / 关联资料 ──────────────────────────────
+  const PICK_CAT = {
+    paper: { hidden: 'paperCategory', label: 'paperCatLabel' },
+    record: { hidden: 'recordCategory', label: 'recordCatLabel' },
+    edit: { hidden: 'editPaperCategory', label: 'editCatLabel' },
+  };
+  const PICK_PAPER = {
+    record: { hidden: 'recordPaper', label: 'recordPaperLabel' },
+  };
+  let pickerTarget = '';
+
+  function pickRow(label, labelId, text, act, target) {
+    return '<div class="field"><label>' + label + '</label>' +
+      '<button type="button" class="pick-row" data-act="' + act + '" data-target="' + target + '">' +
+      '<span id="' + labelId + '">' + esc(text) + '</span><em>选择 ›</em></button></div>';
+  }
+
+  function showPicker(html) {
+    const box = $('pickerBox');
+    const wrap = $('picker');
+    if (!box || !wrap) return;
+    box.innerHTML = html;
+    wrap.classList.remove('hidden');
+  }
+  function closePicker() {
+    const wrap = $('picker');
+    if (wrap) wrap.classList.add('hidden');
+    pickerTarget = '';
+  }
+
+  function openCatPicker(target) {
+    pickerTarget = target;
+    const cfg = PICK_CAT[target];
+    const cur = (cfg && $(cfg.hidden) ? $(cfg.hidden).value : '') || '';
     const cats = categoryNames();
-    const sel = normalizeCategory(selected);
-    if (sel && sel !== '待分类' && cats.indexOf(sel) < 0) cats.push(sel);
-    const barId = prefix.replace(/-([a-z])/g, (m, c) => c.toUpperCase()) + 'CatBar';
-    let html = '<div class="chip-bar" id="' + barId + '">' +
-      '<button class="chip ' + (!sel || sel === '待分类' ? 'on' : '') + '" data-act="' + prefix + '-cat" data-cat="">待分类</button>';
+    let chips = '<button type="button" class="chip ' + (!cur ? 'on' : '') + '" data-act="picker-cat" data-cat="">待分类</button>';
     cats.forEach((c) => {
-      html += '<button class="chip ' + (sel === c ? 'on' : '') + '" data-act="' + prefix + '-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+      chips += '<button type="button" class="chip ' + (cur === c ? 'on' : '') + '" data-act="picker-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
     });
-    return html + '<button class="chip add" data-act="' + prefix + '-newcat">' + icon('plus') + '新建</button></div>';
+    showPicker('<div class="picker-head"><b>选择分类</b>' +
+      '<button class="icon-btn" data-act="close-picker" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="picker-body"><div class="chip-bar wrap" id="pickerCatBar">' + chips + '</div>' +
+      '<div class="picker-new"><input id="pickerNewCat" class="text" maxlength="20" autocomplete="off" placeholder="新建分类">' +
+      '<button class="btn primary small" data-act="picker-create-cat">' + icon('plus') + '新建</button></div></div>');
   }
 
-  function selectCategoryChip(barId, name) {
-    const bar = $(barId);
-    if (!bar) return;
-    const target = normalizeCategory(name);
-    Array.prototype.forEach.call(bar.querySelectorAll('.chip'), (x) => {
-      const v = x.getAttribute('data-cat');
-      if (v === null) return;
-      x.classList.toggle('on', (v || '') === target || (target === '待分类' && !v));
-    });
-    const on = bar.querySelector('.chip.on');
-    if (on && on.scrollIntoView) { try { on.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+  function applyCategoryTo(target, name) {
+    const cfg = PICK_CAT[target];
+    if (!cfg) return;
+    const hidden = $(cfg.hidden);
+    if (hidden) hidden.value = name || '';
+    const label = $(cfg.label);
+    if (label) label.textContent = name || '待分类';
   }
 
-  function addCategoryChip(barId, act, name) {
-    const bar = $(barId);
-    if (!bar) return;
-    const c = normalizeCategory(name);
-    if (!c) return;
-    const exist = Array.prototype.some.call(bar.querySelectorAll('.chip[data-cat]'), (x) => x.getAttribute('data-cat') === c);
-    if (exist) return;
-    const el = document.createElement('button');
-    el.className = 'chip';
-    el.setAttribute('data-act', act);
-    el.setAttribute('data-cat', c);
-    el.textContent = c;
-    const add = bar.querySelector('.chip.add');
-    bar.insertBefore(el, add || null);
+  function openPaperPicker(target) {
+    pickerTarget = target;
+    showPicker('<div class="picker-head"><b>关联资料</b>' +
+      '<button class="icon-btn" data-act="close-picker" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="picker-body"><label class="explorer-search">' + icon('search') +
+      '<input id="pickerPaperSearch" class="text" autocomplete="off" placeholder="搜索资料名称"></label>' +
+      '<button type="button" class="picker-clear" data-act="picker-paper-clear">不关联资料</button>' +
+      '<div class="picker-list" id="pickerPaperList"></div></div>');
+    renderPickerPapers('');
   }
+
+  function renderPickerPapers(query) {
+    const box = $('pickerPaperList');
+    if (!box) return;
+    const q = String(query || '').trim().toLowerCase();
+    let list = db.filesCache.map(fileView);
+    if (q) list = list.filter((f) => [f.name, f.category].join(' ').toLowerCase().includes(q));
+    box.innerHTML = list.length ? list.slice(0, 50).map((f) =>
+      '<button type="button" class="picker-item" data-act="picker-paper" data-id="' + esc(f.id) + '" data-name="' + esc(f.name) + '">' +
+      '<b>' + esc(f.name) + '</b><span>' + esc(f.category || '待分类') + ' · ' + esc(extLabel(f)) + '</span></button>'
+    ).join('') : '<div class="picker-empty">没有找到资料</div>';
+  }
+
+  function applyPaperTo(target, id, name) {
+    const cfg = PICK_PAPER[target];
+    if (!cfg) return;
+    const hidden = $(cfg.hidden);
+    if (hidden) { hidden.value = id || ''; hidden.setAttribute('data-name', name || ''); }
+    const label = $(cfg.label);
+    if (label) label.textContent = name || '未关联资料';
+  }
+
 
   function fmtPickedFile(f) {
     if (!f) return '';
@@ -1661,11 +1694,8 @@
       '<div class="sub">试卷、参考资料、笔记、日记都能放</div>' +
       '<div class="field"><label>名称</label>' +
       '<input id="paperName" class="text plain" maxlength="80" placeholder="例如：数据库期末卷" value="' + esc(prefill.name || '') + '"></div>' +
-      '<div class="field"><label>分类</label>' + catChipBar('paper-pick', cat) +
+      pickRow('分类', 'paperCatLabel', cat || '待分类', 'pick-cat', 'paper') +
       '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
-      '<div class="cat-create hidden" id="paperNewCatBox">' +
-      '<input id="paperNewCatName" class="text" maxlength="20" autocomplete="off" placeholder="新分类名称">' +
-      '<button class="btn primary small" data-act="paper-create-cat">' + icon('check') + '创建</button></div></div>' +
       '<div class="field"><label>内容</label>' +
       '<div class="kind-cards">' +
       '<button class="kind-card' + (useText ? '' : ' on') + '" data-act="paper-kind" data-kind="file">' + icon('upload') +
@@ -1696,11 +1726,8 @@
     openModal('<div class="sheet-head"><h3>编辑资料</h3>' +
       '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
       '<div class="field"><label>名称</label><input id="editPaperName" class="text plain" maxlength="80" value="' + esc(f.name) + '"></div>' +
-      '<div class="field"><label>分类</label>' + catChipBar('edit-pick', cat) +
+      pickRow('分类', 'editCatLabel', cat || '待分类', 'pick-cat', 'edit') +
       '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
-      '<div class="cat-create hidden" id="editNewCatBox">' +
-      '<input id="editNewCatName" class="text" maxlength="20" autocomplete="off" placeholder="新分类名称">' +
-      '<button class="btn primary small" data-act="edit-create-cat">' + icon('check') + '创建</button></div></div>' +
       (textPaper ? '<div class="field"><label>正文</label><textarea id="editPaperText" class="text plain" rows="14" placeholder="内容">正在读取…</textarea>' +
         '<div class="hint">保存后会覆盖这份文本，版本号加 1。</div></div>' : '') +
       '<div class="field"><label>备注（可选）</label><input id="editPaperNote" class="text plain" maxlength="120" placeholder="一句话说明" value="' + esc(f.note || '') + '"></div>' +
@@ -3115,10 +3142,8 @@
   document.addEventListener('click', function (e) {
     const vm = $('viewerMenu');
     if (vm && !vm.classList.contains('hidden') && !e.target.closest('#viewerMenu') && !e.target.closest('[data-act="viewer-more"]')) vm.classList.add('hidden');
-    if (!e.target.closest('.combo')) {
-      const comboBox = $('recordPaperResults');
-      if (comboBox) comboBox.classList.add('hidden');
-    }
+    const pickerWrap = $('picker');
+    if (pickerWrap && !pickerWrap.classList.contains('hidden') && e.target === pickerWrap) { closePicker(); return; }
     const tabBtn = e.target.closest('#tabs button[data-tab], .side-nav button[data-tab]');
     if (tabBtn) {
       if (db.session) { save(); db.session = null; }
@@ -3272,43 +3297,34 @@
     if (act === 'cancel-shared') { ignoreShared(); return; }
     if (act === 'new-category') { openQuickCategory(); return; }
     if (act === 'create-quick-category') { createQuickCategory(); return; }
-    const pickCfg = {
-      'paper-pick': { bar: 'paperPickCatBar', hidden: 'paperCategory', box: 'paperNewCatBox', input: 'paperNewCatName', create: 'paper-create-cat' },
-      'record-pick': { bar: 'recordPickCatBar', hidden: 'recordCategory', box: 'recordNewCatBox', input: 'recordNewCatName', create: 'record-create-cat' },
-      'edit-pick': { bar: 'editPickCatBar', hidden: 'editPaperCategory', box: 'editNewCatBox', input: 'editNewCatName', create: 'edit-create-cat' },
-    };
-    const pickPrefix = Object.keys(pickCfg).find((k) =>
-      act === k + '-cat' || act === k + '-newcat' || act === pickCfg[k].create);
-    if (pickPrefix) {
-      const cfg = pickCfg[pickPrefix];
-      const hidden = $(cfg.hidden);
-      if (act === pickPrefix + '-cat') {
-        const v = b.getAttribute('data-cat') || '';
-        if (hidden) hidden.value = v;
-        selectCategoryChip(cfg.bar, v);
-        const box = $(cfg.box);
-        if (box) box.classList.add('hidden');
-        return;
-      }
-      const box = $(cfg.box);
-      const inp = $(cfg.input);
-      if (act === pickPrefix + '-newcat') {
-        if (!box) return;
-        box.classList.remove('hidden');
-        if (inp) { inp.value = ''; setTimeout(() => { try { inp.focus(); } catch (e) {} }, 40); }
-        return;
-      }
+    if (act === 'pick-cat') { openCatPicker(b.getAttribute('data-target') || ''); return; }
+    if (act === 'pick-paper') { openPaperPicker(b.getAttribute('data-target') || ''); return; }
+    if (act === 'close-picker') { closePicker(); return; }
+    if (act === 'picker-cat') {
+      applyCategoryTo(pickerTarget, b.getAttribute('data-cat') || '');
+      closePicker();
+      return;
+    }
+    if (act === 'picker-create-cat') {
+      const inp = $('pickerNewCat');
       const name = normalizeCategory(inp ? inp.value : '');
       if (!name) { toast('先写分类名称'); return; }
       if (name === '待分类') { toast('“待分类”是默认分类'); return; }
       ensureCategory(name);
       save();
-      addCategoryChip(cfg.bar, pickPrefix + '-cat', name);
-      selectCategoryChip(cfg.bar, name);
-      if (hidden) hidden.value = name;
-      if (box) box.classList.add('hidden');
-      if (inp) inp.value = '';
+      applyCategoryTo(pickerTarget, name);
       toast('分类已就绪：' + name);
+      closePicker();
+      return;
+    }
+    if (act === 'picker-paper') {
+      applyPaperTo(pickerTarget, b.getAttribute('data-id') || '', b.getAttribute('data-name') || '');
+      closePicker();
+      return;
+    }
+    if (act === 'picker-paper-clear') {
+      applyPaperTo(pickerTarget, '', '');
+      closePicker();
       return;
     }
     if (act === 'create-category') { createCategoryFromInput(); return; }
@@ -3448,55 +3464,27 @@
       renderRecords();
       return;
     }
-    if (act === 'pick-record-paper') {
-      const id = b.getAttribute('data-id') || '';
-      const name = b.getAttribute('data-name') || '';
-      const hidden = $('recordPaper');
-      const input = $('recordPaperSearch');
-      if (hidden) { hidden.value = id; hidden.setAttribute('data-name', name); }
-      if (input) input.value = name;
-      const cat = $('recordCategory');
-      const catName = b.getAttribute('data-cat') || '';
-      if (cat && !cat.value.trim()) { cat.value = catName; selectCategoryChip('recordPickCatBar', catName); }
-      const box = $('recordPaperResults');
-      if (box) box.classList.add('hidden');
-      return;
-    }
-    if (act === 'clear-record-paper') {
-      const hidden = $('recordPaper');
-      const input = $('recordPaperSearch');
-      if (hidden) { hidden.value = ''; hidden.setAttribute('data-name', ''); }
-      if (input) input.value = '';
-      const box = $('recordPaperResults');
-      if (box) box.classList.add('hidden');
-      return;
-    }
     if (act === 'save-record') {
       const id = b.getAttribute('data-id') || '';
       const content = (($('recordText') || {}).value || '').trim();
-      const typedName = (($('recordPaperSearch') || {}).value || '').trim();
-      let paperId = ($('recordPaper') || {}).value || '';
-      if (!paperId && typedName) {
-        const hit = db.filesCache.find((f) => f.name.toLowerCase() === typedName.toLowerCase()) ||
-          db.filesCache.find((f) => f.name.toLowerCase().includes(typedName.toLowerCase()));
-        if (hit) paperId = hit.id;
-      }
+      const title = (($('recordTitle') || {}).value || '').trim().slice(0, 60);
+      const paperId = ($('recordPaper') || {}).value || '';
       const category = (($('recordCategory') || {}).value || '').trim();
       if (!content) { toast('先写点记录内容'); return; }
       ensureCategory(category);
       const paper = db.filesCache.find((f) => f.id === paperId);
-      const paperName = paper ? paper.name : typedName;
+      const paperName = paper ? paper.name : '';
       const now = new Date().toISOString();
       if (id) {
         const rec = (db.records || []).find((x) => x.id === id);
         if (rec) {
           const before = String(rec.content || '').length;
           pushRecordHistory(rec, content.length - before);
-          Object.assign(rec, { paperId: paperId, paperName: paperName, category: category, content: content, updatedAt: now });
+          Object.assign(rec, { title: title, paperId: paperId, paperName: paperName, category: category, content: content, updatedAt: now });
         }
       } else {
         const rec = {
-          id: uid(), paperId: paperId, paperName: paperName, category: category,
+          id: uid(), title: title, paperId: paperId, paperName: paperName, category: category,
           content: content, createdAt: now, updatedAt: now,
         };
         pushRecordHistory(rec, content.length, true);
@@ -3854,7 +3842,7 @@
 
   // 大题输入实时保存，重渲染不丢
   document.addEventListener('focusin', function (e) {
-    if (e.target && e.target.id === 'recordPaperSearch') renderRecordPaperResults(e.target.value);
+    if (e.target && e.target.id === 'pickerPaperSearch') renderPickerPapers(e.target.value);
   });
 
   document.addEventListener('input', function (e) {
@@ -3874,11 +3862,7 @@
       const box = $('recordSearch');
       if (box) { box.focus(); try { box.setSelectionRange(box.value.length, box.value.length); } catch (err) {} }
     }
-    if (e.target && e.target.id === 'recordPaperSearch') {
-      const hidden = $('recordPaper');
-      if (hidden && e.target.value !== (hidden.getAttribute('data-name') || '')) hidden.value = '';
-      renderRecordPaperResults(e.target.value);
-    }
+    if (e.target && e.target.id === 'pickerPaperSearch') renderPickerPapers(e.target.value);
     if (e.target && e.target.id === 'vmNote') {
       saveViewerMarks();
     }
@@ -3918,15 +3902,9 @@
       createQuickCategory();
       return;
     }
-    if (e.key === 'Enter' && e.target && e.target.id === 'paperNewCatName') {
+    if (e.key === 'Enter' && e.target && e.target.id === 'pickerNewCat') {
       e.preventDefault();
-      const btn = document.querySelector('[data-act="paper-create-cat"]');
-      if (btn) btn.click();
-      return;
-    }
-    if (e.key === 'Enter' && e.target && e.target.id === 'recordNewCatName') {
-      e.preventDefault();
-      const btn = document.querySelector('[data-act="record-create-cat"]');
+      const btn = document.querySelector('[data-act="picker-create-cat"]');
       if (btn) btn.click();
       return;
     }
