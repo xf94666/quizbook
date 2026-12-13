@@ -97,6 +97,7 @@
     settings: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="17" r="1.6"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5"/>',
     back: '<path d="M19 12H6M11 6l-6 6 6 6"/>',
+    right: '<path d="m9 5 7 7-7 7"/>',
     more: '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>'
   };
 
@@ -1156,9 +1157,19 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.4';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.5';
     } catch (e) {}
-    return '0.4.4';
+    return '0.4.5';
+  }
+
+  /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
+  function meRow(ic, title, sub, act, value, extra) {
+    return '<div class="setting-row"' + (act ? ' data-act="' + act + '"' : '') + '>' +
+      '<div class="setting-main"><div class="setting-title">' + icon(ic) + title + '</div>' +
+      (sub ? '<div class="setting-value">' + sub + '</div>' : '') + '</div>' +
+      '<div class="setting-side">' + (value != null && value !== '' ? '<span>' + esc(String(value)) + '</span>' : '') +
+      (extra || '') +
+      (act ? '<i class="lan-arrow">' + icon('right') + '</i>' : '') + '</div></div>';
   }
 
   function renderMe() {
@@ -1174,12 +1185,9 @@
     const accSub = '账户 ID · ' + accountShortId() + ' · 资料与记录只保存在这台设备';
     let html = '<div class="top"><h1>我的</h1></div>' +
       '<div class="me-card"><span class="me-avatar">' + esc((accName || '账').slice(0, 1)) + '</span>' +
-      '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div>' +
-      '<button class="btn small" data-act="account-rename">改名</button></div>' +
+      '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div></div>' +
       '<div class="settings-group">' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('user') + '账户名</div>' +
-      '<div class="setting-value">' + esc(accName || '还没命名，局域网里显示设备名') + ' · 局域网同步中对方会看到这个名字</div></div>' +
-      '<button class="btn small" data-act="account-rename">修改</button></div>' +
+      meRow('user', '账户名', '局域网同步中对方会看到这个名字', 'account-rename', accName || '还没命名') +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('palette') + '外观</div>' +
       '<div class="setting-value">默认浅色，可切换深色</div></div>' +
       '<div class="seg theme-seg">' +
@@ -1187,42 +1195,28 @@
       '<button data-act="set-theme" data-theme="dark" class="' + (theme === 'dark' ? 'on' : '') + '">深色</button>' +
       '</div></div></div>' +
       '<div class="settings-group">' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('info') + '版本</div>' +
-      '<div class="setting-value">QuizBook v' + esc(version) + '</div></div>' +
-      '<button class="btn primary small" data-act="check-update">' + icon('refresh') + '检查更新</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('download') + '更新状态</div>' +
+      meRow('info', '版本', '当前安装的版本', 'check-update', 'v' + version) +
+      '<div class="setting-row" data-act="' + (showUpdate ? 'download-update' : 'check-update') + '">' +
+      '<div class="setting-main"><div class="setting-title">' + icon('download') + '更新状态</div>' +
       '<div class="setting-value" id="updateStatus">' + esc(updateStatusText()) + '</div></div>' +
-      '<button class="btn primary small' + (showUpdate ? '' : ' hidden') + '" id="updateNow" data-act="download-update">' + icon('download') + '立即更新</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('refresh') + '自动检查更新</div>' +
+      '<div class="setting-side"><span id="updateNow" class="up-cta' + (showUpdate ? '' : ' hidden') + '">立即更新</span>' +
+      '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
+      '<div class="setting-row" data-act="toggle-auto-update"><div class="setting-main">' +
+      '<div class="setting-title">' + icon('refresh') + '自动检查更新</div>' +
       '<div class="setting-value">启动时检查 GitHub Releases</div></div>' +
-      '<button class="btn small" data-act="toggle-auto-update">' + (auto ? '已开启' : '已关闭') + '</button></div>' +
-      (nativeApp ? '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('settings') + '安装更新权限</div>' +
-      '<div class="setting-value">' + (installOk ? '已允许，可直接下载安装' : '未允许，更新包无法安装') + '</div></div>' +
-      '<button class="btn small" data-act="open-install-permission">' + (installOk ? '查看' : '去开启') + '</button></div>' : '') +
+      '<div class="setting-side"><i class="lan-sw' + (auto ? ' on' : '') + '"></i></div></div>' +
+      (nativeApp ? meRow('settings', '安装更新权限', installOk ? '已允许，可直接下载安装' : '未允许，更新包无法安装', 'open-install-permission', installOk ? '已允许' : '去开启') : '') +
       '</div>' +
       '<div class="settings-group">' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('tag') + '分类管理</div>' +
-      '<div class="setting-value">' + (catCount ? catCount + ' 个分类，可改名、合并或删除' : '还没有分类，可先创建') + '</div></div>' +
-      '<button class="btn small" data-act="manage-categories">' + icon('tag') + '管理</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('folder') + '资料</div>' +
-      '<div class="setting-value">' + db.filesCache.length + ' 份资料，全部在本机</div></div>' +
-      '<button class="btn small" data-act="go-files">' + icon('eye') + '查看</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('list') + '记录</div>' +
-      '<div class="setting-value">' + (db.records || []).length + ' 条记录</div></div>' +
-      '<button class="btn small" data-act="go-records">' + icon('eye') + '查看</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('database') + '数据存储</div>' +
-      '<div class="setting-value">手机本机存储，不上传服务器</div></div></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('swap') + '局域网同步</div>' +
-      '<div class="setting-value">同一 Wi-Fi 下配对后互传记录和资料，双方都要确认</div></div>' +
-      '<button class="btn small" data-act="open-lan">' + icon('swap') + '打开</button></div>' +
+      meRow('tag', '分类管理', catCount ? catCount + ' 个分类，可改名、合并或删除' : '还没有分类，可先创建', 'manage-categories', catCount ? catCount + ' 个' : '新建') +
+      meRow('folder', '资料', db.filesCache.length + ' 份资料，全部在本机', 'go-files', db.filesCache.length + ' 份') +
+      meRow('list', '记录', (db.records || []).length + ' 条记录', 'go-records', (db.records || []).length + ' 条') +
+      meRow('database', '数据存储', '手机本机存储，不上传服务器', '', '本机') +
+      meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       '</div>' +
       '<div class="settings-group">' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('archive') + '备份与恢复</div>' +
-      '<div class="setting-value">预留功能，后续版本加入</div></div>' +
-      '<button class="btn small" disabled>预留</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('info') + '关于</div>' +
-      '<div class="setting-value">版本信息与 GitHub 下载</div></div>' +
-      '<button class="btn small" data-act="open-about">' + icon('external') + '打开</button></div>' +
+      meRow('archive', '备份与恢复', '预留功能，后续版本加入', '', '预留') +
+      meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
       '</div>';
     view.innerHTML = html;
   }
@@ -4891,13 +4885,13 @@
     } catch (e) {}
     return { ok: false, running: false, port: 0, ips: [] };
   }
-  async function lanToggleServer(on) {
+  async function lanToggleServer(on, quiet) {
     if (lanHost) {
-      toast('这台电脑的服务由本地程序提供，关掉程序窗口就会停');
+      if (!quiet) toast('这台电脑的服务由本地程序提供，关掉程序窗口就会停');
       return;
     }
     if (!QB.hasNative() || !window.Native.lanStart) {
-      toast('网页预览不能开启局域网服务，装到手机上才能当被同步方');
+      if (!quiet) toast('网页预览不能开启局域网服务，装到手机上才能当被同步方');
       return;
     }
     try {
@@ -4906,10 +4900,14 @@
         if (!r.ok) throw new Error(r.error || '端口被占用');
         lanDb.port = r.port || LAN_PORT;
         lanSaveState();
-        toast('局域网服务已开启，端口 ' + lanDb.port);
+        if (window.Native.lanSetMeta) {
+          Native.lanSetMeta(JSON.stringify({ id: lanDb.id, name: lanDb.name, account: accountName() || '' }));
+        }
+        if (!quiet) toast('已开启，同一 Wi-Fi 下能被搜到');
       } else {
         Native.lanStop();
-        toast('已关闭局域网服务');
+        lanScanList = [];
+        if (!quiet) toast('已关闭，别人搜不到本机了');
       }
     } catch (e) {
       toast('开启失败：' + e.message);
@@ -4938,11 +4936,16 @@
     lanPage = {
       step: 'home', peer: null, dir: 'pull', wantRecords: true, wantCategories: false,
       files: [], snapshot: null, planId: '', message: '', busy: false, result: '', pairWait: '',
-      pairMode: 'code', draftAddr: '', draftCode: '',
+      pairMode: 'code', draftAddr: '', draftCode: '', scanBusy: false, incomingSeen: 0, discoverOff: false,
     };
+    lanScanList = [];
     openModal(lanPageHtml(), { full: true });
     lanStartPoll();
     lanProbePeers().then(() => renderLanPage());
+    // 进这一页就把「允许被发现」打开（和电脑端页面一样），手动关掉后本次不再自动拉起
+    if (!lanPage.discoverOff && QB.hasNative() && window.Native.lanStart && !lanServerInfo().running) {
+      lanToggleServer(true, true).then(() => renderLanPage());
+    }
     lanHostProbe().then(() => {
       lanHostCheckStore();
       lanHostPullIncoming().then(() => renderLanPage());
@@ -4968,12 +4971,27 @@
           if (lanPage && lanPage.step === 'home' && modal.classList.contains('full')) renderLanPage();
         });
       }
+      // 有人来配对/要读写本机：主页收到就自动弹到确认页（返回后这一批不再弹）
+      const n = lanPendingCount();
+      if (n > (lanPage.incomingSeen || 0)) {
+        lanPage.incomingSeen = n;
+        if (lanPage.step === 'home') {
+          lanPage.step = 'incoming';
+          lanPage.message = '';
+          renderLanPage();
+        }
+      } else if (!n) {
+        lanPage.incomingSeen = 0;
+      }
     }, 1200);
   }
 
   function lanPageHtml() {
     if (!lanPage) return '';
     if (lanPage.step === 'sync' || lanPage.step === 'waiting' || lanPage.step === 'done') return lanSyncHtml();
+    if (lanPage.step === 'pick') return lanPickHtml();
+    if (lanPage.step === 'manual') return lanManualHtml();
+    if (lanPage.step === 'incoming') return lanIncomingHtml();
     return lanHomeHtml();
   }
 
@@ -4991,48 +5009,88 @@
     return head + '<div class="lan-body">' + body + '</div>';
   }
 
+  // ── 局域网同步：主页只放「本机」和「附近设备」两块 ──────────────
+  let lanScanList = [];
+
+  function lanPendingCount() {
+    return (lanIncoming || []).filter((x) =>
+      (x.kind === 'pair' && x.status === 'pending') ||
+      (x.kind === 'plan' && x.plan && x.plan.status === 'pending')
+    ).length;
+  }
+
+  /** 附近设备 = 已配对 + 刚刚搜到的（同一台只出现一次） */
+  function lanDevices() {
+    const peers = lanDb.peers || [];
+    const out = [];
+    const usedAddr = {};
+    peers.forEach((p) => {
+      out.push({
+        id: p.id, name: p.name || '设备', account: p.account || '', addr: p.addr,
+        port: Number(p.port) || LAN_PORT, key: p.key || '', online: !!lanOnline[p.id], paired: true,
+      });
+      usedAddr[(p.addr || '') + ':' + (Number(p.port) || LAN_PORT)] = true;
+    });
+    (lanScanList || []).forEach((d) => {
+      const key = (d.host || '') + ':' + (Number(d.port) || LAN_PORT);
+      if (usedAddr[key]) return;
+      usedAddr[key] = true;
+      out.push({
+        id: 'scan-' + (d.host || '') + '-' + (Number(d.port) || LAN_PORT),
+        name: d.name || d.account || '设备', account: d.account || '', addr: d.host,
+        port: Number(d.port) || LAN_PORT, key: '', online: true, paired: false,
+      });
+    });
+    return out;
+  }
+
   function lanHomeHtml() {
     const srv = lanServerInfo();
-    const peers = lanDb.peers || [];
-    const pairReqs = lanIncoming.filter((x) => x.kind === 'pair' && x.status === 'pending');
-    const planReqs = lanIncoming.filter((x) => x.kind === 'plan' && x.plan.status === 'pending');
-    const canServe = !!(QB.hasNative() && window.Native.lanStart);
-    const head = lanHead('局域网同步', 'lan-refresh', '刷新');
+    const pending = lanPendingCount();
+    const devs = lanDevices();
+    const head = lanHead('局域网同步', 'lan-scan', lanPage.scanBusy ? '搜索中…' : '搜索');
     let html = '';
 
-    html += '<div class="lan-card">' +
+    // 本机
+    html += '<div class="lan-card lan-rows">' +
       '<div class="lan-card-head"><b>本机</b><span class="lan-state' + (srv.running ? ' on' : '') + '">' +
-      (srv.running ? '服务已开启' : '服务未开启') + '</span></div>' +
-      '<div class="lan-line"><span>设备名</span><em>' + esc(lanDb.name) + '</em>' +
-      '<button class="text-btn" data-act="lan-rename">改名</button></div>' +
-      '<div class="lan-line"><span>账户</span><em>' + esc(accountLabel()) + '</em>' +
-      '<button class="text-btn" data-act="account-rename">改名</button></div>' +
-      '<div class="lan-line"><span>地址</span><em>' + esc(srv.running ? (lanSelfAddr() + ':' + (srv.port || LAN_PORT)) : '开启后显示') + '</em></div>' +
-      '<div class="lan-line"><span>配对码</span><em class="lan-code">' + esc(lanDb.code) + '</em>' +
-      '<button class="text-btn" data-act="lan-new-code">换一个</button></div>' +
-      (srv.running
-        ? '<button class="btn" data-act="lan-stop">关闭服务</button>'
-        : '<button class="btn primary" data-act="lan-start"' + (canServe ? '' : ' disabled') + '>开启局域网服务</button>' +
-          (canServe ? '' : '<div class="hint">网页预览只能主动去连别人；装到手机上才能被别的设备连。</div>')) +
+      (srv.running ? '正在被发现' : '未开启') + '</span></div>' +
+      '<div class="lan-row" data-act="lan-toggle-discover">' +
+      '<span class="lan-row-t">允许被发现</span>' +
+      '<span class="lan-row-v">' + (srv.running ? '同一 Wi-Fi 下能被搜到' : '打开后别人才能搜到本机') +
+      '<i class="lan-sw' + (srv.running ? ' on' : '') + '"></i></span></div>' +
+      '<div class="lan-row" data-act="account-rename">' +
+      '<span class="lan-row-t">对外名称</span>' +
+      '<span class="lan-row-v">' + esc(accountLabel()) + '<i class="lan-arrow">' + icon('right') + '</i></span></div>' +
+      '<div class="lan-row" data-act="lan-new-code">' +
+      '<span class="lan-row-t">配对码</span>' +
+      '<span class="lan-row-v"><b class="lan-code">' + esc(lanDb.code) + '</b><i class="lan-arrow">' + icon('right') + '</i></span></div>' +
+      '<div class="lan-row">' +
+      '<span class="lan-row-t">本机地址</span>' +
+      '<span class="lan-row-v">' + esc(srv.running ? (lanSelfAddr() + ':' + (srv.port || LAN_PORT)) : '未开服务') + '</span></div>' +
+      (pending
+        ? '<div class="lan-row lan-row-warn" data-act="lan-open-incoming">' +
+          '<span class="lan-row-t">' + pending + ' 个请求等你确认</span>' +
+          '<span class="lan-row-v">去确认<i class="lan-arrow">' + icon('right') + '</i></span></div>'
+        : '') +
       '</div>';
 
-    const pairMode = lanPage.pairMode === 'confirm' ? 'confirm' : 'code';
-    html += '<div class="lan-card">' +
-      '<div class="lan-card-head"><b>添加设备</b><span>' +
-      (pairMode === 'code' ? '输入对方屏幕上的地址和配对码' : '不用配对码，连上后请对方点一下确认') + '</span></div>' +
-      '<label class="lan-field"><span>地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.8" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
-      '<div class="lan-seg"><button type="button" data-act="lan-pair-mode" data-mode="code"' +
-      (pairMode === 'code' ? ' class="on"' : '') + '>用配对码</button>' +
-      '<button type="button" data-act="lan-pair-mode" data-mode="confirm"' +
-      (pairMode === 'confirm' ? ' class="on"' : '') + '>请对方确认</button></div>' +
-      (pairMode === 'code'
-        ? '<label class="lan-field"><span>配对码</span><input id="lanCodeInput" class="lan-input" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="off" value="' + esc(lanPage.draftCode || '') + '"></label>'
-        : '<div class="lan-seg-note">点下面的按钮后，对方屏幕上会出现一条待确认的配对，对方点「接受」才算配对成功；对方不接受就不会连上。</div>') +
-      '<button class="btn primary" data-act="lan-pair"' + (lanPage.busy ? ' disabled' : '') + '>' + icon('swap') +
-      (lanPage.busy ? '连接中…' : (pairMode === 'code' ? '请求配对' : '发起配对（等对方确认）')) + '</button>' +
-      '<div class="hint">' + (pairMode === 'code'
-        ? '对方设备上会弹出配对请求，它点“接受”之后才会配对成功。'
-        : '适合对方不方便报配对码时：只要对方肯点“接受”，就能配上。') + '</div>' +
+    // 附近设备
+    html += '<div class="lan-card lan-rows">' +
+      '<div class="lan-card-head"><b>附近设备</b>' +
+      '<button class="btn small" data-act="lan-scan">' + icon('search') + (lanPage.scanBusy ? '搜索中…' : '搜索') + '</button></div>' +
+      (devs.length
+        ? devs.map((d) =>
+          '<div class="lan-row" data-act="lan-open-device" data-id="' + esc(d.id) + '">' +
+          '<span class="lan-row-t"><b class="lan-dev-name">' + esc(d.name || '设备') + '</b>' +
+          '<em class="lan-dev-sub">' + esc((d.account && d.account !== d.name ? d.account + ' · ' : '') + (d.addr || '') + ':' + d.port) + '</em></span>' +
+          '<span class="lan-row-v">' + (d.paired ? (d.online ? '已配对 · 在线' : '已配对 · 未发现') : '可连接') +
+          '<i class="lan-arrow">' + icon('right') + '</i></span></div>').join('')
+        : '<div class="lan-empty">' + (lanPage.scanBusy
+          ? '正在搜索同一 Wi-Fi 下开着「允许被发现」的设备…'
+          : '点右上「搜索」查找同一 Wi-Fi 下开着这台设备的其它设备；搜不到也可以手动输入地址。') + '</div>') +
+      '<div class="lan-row" data-act="lan-manual-addr"><span class="lan-row-t">手动输入地址</span>' +
+      '<span class="lan-row-v">' + icon('right') + '</span></div>' +
       '</div>';
 
     if (lanPage.message) html += '<div class="lan-note">' + esc(lanPage.message) + '</div>';
@@ -5041,8 +5099,79 @@
         '<button class="text-btn" data-act="lan-host-load" style="display:inline;padding:0 4px;color:var(--green)">载入到这个页面</button></div>';
     }
 
+    html += '<div class="hint">同步只合并数据、不改本机设置；删除操作暂不同步。每次同步都要双方各自确认，确认前不传任何数据。</div>';
+    return lanWrap(head, html);
+  }
+
+  function lanDirBtn(key, name, sub, cur) {
+    return '<button class="lan-dir' + (cur === key ? ' on' : '') + '" data-act="lan-pick-dir" data-dir="' + key + '">' +
+      '<b>' + name + '</b><i>' + esc(sub) + '</i></button>';
+  }
+
+  /** 点某台设备之后：选发送方式 + 怎么连 */
+  function lanPickHtml() {
+    const p = lanPage;
+    const peer = p.peer || {};
+    const paired = !!peer.key || !!peer.paired;
+    const dir = p.dir === 'push' ? 'push' : 'pull';
+    const head = lanHead('连接到「' + (peer.name || '设备') + '」', '', '');
+    let html = '';
+
+    html += '<div class="lan-card"><div class="lan-card-head"><b>发送方式</b>' +
+      '<span>' + esc((peer.addr || '') + ':' + (peer.port || LAN_PORT)) + '</span></div>' +
+      lanDirBtn('pull', '从它接收', '把 ' + (peer.name || '对方') + ' 上的内容拿到这台设备；写进本机之前会先列出影响多少条', dir) +
+      lanDirBtn('push', '发送给它', '把这台设备上的内容送过去，本机不改动', dir) +
+      '</div>';
+
+    if (paired) {
+      html += '<div class="lan-card"><div class="lan-card-head"><b>连接</b></div>' +
+        '<div class="lan-row"><span class="lan-row-t">已配对</span>' +
+        '<span class="lan-row-v">不用再输配对码</span></div></div>';
+    } else {
+      const mode = p.pairMode === 'confirm' ? 'confirm' : 'code';
+      html += '<div class="lan-card"><div class="lan-card-head"><b>怎么连</b></div>' +
+        '<div class="lan-ways">' +
+        '<button class="lan-way' + (mode === 'code' ? ' on' : '') + '" data-act="lan-pick-way" data-way="code">' +
+        '<b>用配对码连接</b><i>核对对方设备上显示的 6 位数字</i></button>' +
+        '<button class="lan-way' + (mode === 'confirm' ? ' on' : '') + '" data-act="lan-pick-way" data-way="confirm">' +
+        '<b>不用码，对方确认</b><i>直接连，对方在自己设备上点允许才写入</i></button></div>' +
+        (mode === 'code'
+          ? '<label class="lan-field"><span>配对码</span><input id="lanCodeInput" class="lan-input" inputmode="numeric" maxlength="6" placeholder="对方设备上的 6 位数字" autocomplete="off" value="' + esc(p.draftCode || '') + '"></label>'
+          : '<div class="lan-seg-note">不需要配对码。对方会在自己的设备上看到确认框，点了允许才会开始。</div>') +
+        '</div>';
+    }
+
+    if (p.message) html += '<div class="lan-note">' + esc(p.message) + '</div>';
+
+    html += '<div class="lan-actions">' +
+      '<button class="btn" data-act="lan-back-home">返回</button>' +
+      '<button class="btn primary" data-act="lan-pick-go"' + (p.busy ? ' disabled' : '') + '>' +
+      (p.busy ? '连接中…' : (paired ? '下一步' : (p.pairMode === 'confirm' ? '下一步（等对方确认）' : '下一步'))) + '</button></div>';
+    return lanWrap(head, html);
+  }
+
+  function lanManualHtml() {
+    const head = lanHead('手动输入地址', '', '');
+    const html = '<div class="lan-card">' +
+      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.31.239:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
+      '<div class="hint">在对方设备「局域网同步」的本机地址那一行抄过来。手机之间一般是 192.168.x.x:8787。</div>' +
+      '</div>' +
+      '<div class="lan-actions"><button class="btn" data-act="lan-back-home">返回</button>' +
+      '<button class="btn primary" data-act="lan-manual-go">下一步</button></div>';
+    return lanWrap(head, html);
+  }
+
+  /** 待确认的配对/同步请求，收在一页里，主页不常驻 */
+  function lanIncomingHtml() {
+    const head = lanHead('等你确认', '', '');
+    const pairReqs = lanIncoming.filter((x) => x.kind === 'pair' && x.status === 'pending');
+    const planReqs = lanIncoming.filter((x) => x.kind === 'plan' && x.plan.status === 'pending');
+    let html = '';
+    if (!pairReqs.length && !planReqs.length) {
+      html = '<div class="lan-card"><div class="lan-empty">没有待确认的请求。</div></div>';
+    }
     if (pairReqs.length) {
-      html += '<div class="lan-card"><div class="lan-card-head"><b>待确认的配对</b><span>' + pairReqs.length + ' 个</span></div>' +
+      html += '<div class="lan-card"><div class="lan-card-head"><b>想和本机配对</b><span>' + pairReqs.length + ' 个</span></div>' +
         pairReqs.map((it) => {
           const accName = (it.from && it.from.account && it.from.account.name) || '';
           const devName = (it.from && it.from.name) || '';
@@ -5050,15 +5179,13 @@
             '<div class="lan-pending-main"><b>' + esc(accName || devName || '一台设备') + '</b>' +
             '<span>' + (accName && devName ? esc(devName) + ' · ' : '') +
             esc((it.from && it.from.addr) || '局域网内设备') + ' 想和这台设备配对' +
-            (it.via === 'confirm' ? '（对方没有输入配对码，直接请求确认；不认识就别接受）' : '') + '</span></div>' +
+            (it.via === 'confirm' ? '（对方没输配对码，直接请求确认；不认识就别接受）' : '') + '</span></div>' +
             '<div class="lan-acts"><button class="btn small" data-act="lan-pair-no" data-id="' + esc(it.requestId) + '">拒绝</button>' +
-            '<button class="btn primary small" data-act="lan-pair-yes" data-id="' + esc(it.requestId) + '">接受</button></div>' +
-            '</div>';
+            '<button class="btn primary small" data-act="lan-pair-yes" data-id="' + esc(it.requestId) + '">接受</button></div></div>';
         }).join('') + '</div>';
     }
-
     if (planReqs.length) {
-      html += '<div class="lan-card"><div class="lan-card-head"><b>等待你确认的同步</b><span>确认前不会传数据</span></div>' +
+      html += '<div class="lan-card"><div class="lan-card-head"><b>想读写本机数据</b><span>确认前不传数据</span></div>' +
         planReqs.map((it) => {
           const pl = it.plan;
           const from = pl.from || {};
@@ -5076,20 +5203,7 @@
             '<button class="btn primary small" data-act="lan-plan-yes" data-id="' + esc(pl.id) + '">接受</button></div></div>';
         }).join('') + '</div>';
     }
-
-    html += '<div class="lan-card"><div class="lan-card-head"><b>已配对设备</b><span>' + peers.length + ' 台</span></div>' +
-      (peers.length
-        ? peers.map((p) => '<div class="lan-peer">' +
-          '<div class="lan-peer-main"><b>' + esc((p.account ? p.account + ' · ' : '') + (p.name || '设备')) + '</b>' +
-          '<span>' + esc(p.addr || '') + ':' + (p.port || LAN_PORT) + ' · ' +
-          (lanOnline[p.id] ? '在线' : '未发现') + '</span></div>' +
-          '<div class="lan-acts"><button class="btn small" data-act="lan-remove-peer" data-id="' + esc(p.id) + '">移除</button>' +
-          '<button class="btn primary small" data-act="lan-open-sync" data-id="' + esc(p.id) + '">' + icon('swap') + '同步</button></div></div>').join('')
-        : '<div class="hint">还没有配对的设备。两台都打开这一页，一边填另一边的地址和配对码即可。</div>') +
-      '</div>';
-
-    html += '<div class="hint">只在局域网内直连，不经过互联网。每次同步都要双方各自确认，确认前不传任何数据。</div>';
-    return lanWrap(head, html);
+    return lanWrap(head, html + '<div class="lan-actions"><button class="btn" data-act="lan-back-home">回到设备页</button></div>');
   }
 
   function lanSyncHtml() {
@@ -5187,6 +5301,129 @@
     throw new Error('等太久没确认，请重试');
   }
 
+  /** 搜索：安卓走 UDP 广播发现；网页预览只能探测已配对的设备 */
+  async function lanScanNow() {
+    if (!lanPage || lanPage.scanBusy) return;
+    lanPage.scanBusy = true;
+    lanPage.message = '';
+    renderLanPage();
+    await lanDelay(80);
+    try {
+      if (QB.hasNative() && window.Native.lanScan) {
+        const raw = String(Native.lanScan() || '[]');
+        lanScanList = JSON.parse(raw) || [];
+        if (!lanScanList.length) {
+          lanPage.message = '没搜到设备：确认两台在同一个 Wi-Fi、对方开着「允许被发现」，也可以手动输入地址。';
+        }
+      } else {
+        lanScanList = [];
+        await lanProbePeers();
+        if (!(lanDb.peers || []).length) {
+          lanPage.message = '网页预览不能自动发现设备；装到手机上，或直接用「手动输入地址」。';
+        }
+      }
+    } catch (e) {
+      lanPage.message = '搜索失败：' + e.message;
+    }
+    lanPage.scanBusy = false;
+    renderLanPage();
+    if (QB.hasNative()) lanProbePeers().then(() => renderLanPage());
+  }
+
+  /** 点某台设备：先记下它，进「发送方式」面板 */
+  function lanOpenDevice(id) {
+    const d = lanDevices().find((x) => x.id === id);
+    if (!d) return;
+    lanPage.step = 'pick';
+    lanPage.peer = { id: d.id, name: d.name, account: d.account || '', addr: d.addr, port: d.port, key: d.key || '' };
+    lanPage.dir = lanPage.dir === 'push' ? 'push' : 'pull';
+    lanPage.draftCode = '';
+    lanPage.message = '';
+    renderLanPage();
+  }
+
+  /** 「下一步」：没配对就先配对（等对方接受），配好之后进内容选择 */
+  async function lanPickGo() {
+    const p = lanPage;
+    if (!p || !p.peer || p.busy) return;
+    let peer = p.peer;
+    if (!peer.key) {
+      const mode = p.pairMode === 'confirm' ? 'confirm' : 'code';
+      const code = String(($('lanCodeInput') || {}).value || p.draftCode || '').trim();
+      p.draftCode = code;
+      if (mode === 'code' && !/^\d{6}$/.test(code)) {
+        toast('配对码是对方屏幕上的 6 位数字');
+        return;
+      }
+      p.busy = true;
+      p.message = mode === 'code' ? '正在请求配对，等对方点「接受」…' : '已通知对方，请到对方设备上点「接受」…';
+      renderLanPage();
+      try {
+        const base = 'http://' + peer.addr + ':' + (peer.port || LAN_PORT);
+        const info = await lanHttp(base + '/qb/info', 'GET');
+        const r = await lanHttp(base + '/qb/pair/request', 'POST', {
+          mode,
+          code: mode === 'code' ? code : '',
+          from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
+        });
+        const key = await lanWaitPair(base, r.requestId);
+        peer = Object.assign({}, peer, {
+          id: info.id || peer.id,
+          name: info.name || peer.name,
+          account: (info.account && String(info.account)) || peer.account || '',
+          key,
+          lastAt: Date.now(),
+        });
+        const ex = (lanDb.peers || []).find((x) => x.id === peer.id);
+        if (ex) Object.assign(ex, peer); else lanDb.peers.push(peer);
+        lanSaveState();
+        lanOnline[peer.id] = true;
+        if (lanHost) { try { await lanHttp('/host/peers', 'POST', { peer }); } catch (e) {} }
+        lanScanList = (lanScanList || []).filter((d) => d.host !== peer.addr);
+        p.peer = peer;
+        p.busy = false;
+        p.message = '';
+        toast('已和 ' + (peer.name || '对方') + ' 配对');
+      } catch (e) {
+        p.busy = false;
+        p.message = '没连上：' + e.message;
+        renderLanPage();
+        return;
+      }
+    }
+    await lanOpenSyncPanel(peer);
+  }
+
+  /** 手填地址后先探一下对方信息，再进面板选发送方式 */
+  async function lanManualGo() {
+    const raw = String(($('lanAddr') || {}).value || '').trim();
+    if (!raw) { toast('先填对方地址'); return; }
+    const base = lanNormalizeAddr(raw);
+    lanPage.draftAddr = raw;
+    lanPage.busy = true;
+    lanPage.message = '正在连接 ' + base + '…';
+    renderLanPage();
+    try {
+      const info = await lanHttp(base + '/qb/info', 'GET');
+      const port = Number((/:\d+$/.exec(base) || [''])[0].slice(1)) || LAN_PORT;
+      const addr = base.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
+      lanPage.peer = {
+        id: info.id || ('peer-' + uid()),
+        name: info.name || '设备',
+        account: (info.account && String(info.account)) || '',
+        addr, port, key: '',
+      };
+      lanPage.step = 'pick';
+      lanPage.busy = false;
+      lanPage.message = '';
+      renderLanPage();
+    } catch (e) {
+      lanPage.busy = false;
+      lanPage.message = '连不上 ' + base + '：' + e.message + '（确认同一 Wi-Fi、对方开着「允许被发现」）';
+      renderLanPage();
+    }
+  }
+
   async function lanDoPair() {
     if (lanPage.busy) return;
     const addr = ($('lanAddr') || {}).value || '';
@@ -5237,9 +5474,10 @@
   }
 
   async function lanOpenSyncPanel(peer) {
+    const keepDir = lanPage.dir === 'push' ? 'push' : 'pull';
     lanPage.step = 'sync';
     lanPage.peer = peer;
-    lanPage.dir = 'pull';
+    lanPage.dir = keepDir;
     lanPage.wantRecords = true;
     lanPage.wantCategories = false;
     lanPage.files = [];
@@ -5256,6 +5494,15 @@
     } catch (e) {
       lanPage.busy = false;
       lanPage.message = '读不到对方数据：' + e.message + '（确认两台在同一网络、对方服务开着）';
+      // 对方重启过，旧密钥失效：把这条配对清掉，回到「怎么连」，让人重新配一次
+      if (peer.key && /配对|403|401|密钥|key/i.test(e.message)) {
+        const ex = (lanDb.peers || []).find((x) => x.id === peer.id);
+        if (ex) ex.key = '';
+        lanSaveState();
+        lanPage.peer = Object.assign({}, peer, { key: '' });
+        lanPage.step = 'pick';
+        lanPage.message = '这台设备上的配对已经失效（对方可能重装或重启过），重新连一次：';
+      }
     }
     renderLanPage();
   }
@@ -5341,6 +5588,44 @@
   async function lanAction(act, btn) {
     const id = btn ? btn.getAttribute('data-id') : '';
     switch (act) {
+      case 'lan-toggle-discover': {
+        const srv = lanServerInfo();
+        if (lanHost) { toast('电脑端的服务由本地程序提供，关掉程序窗口就停'); return; }
+        lanPage.discoverOff = !!srv.running;
+        await lanToggleServer(!srv.running);
+        return;
+      }
+      case 'lan-scan':
+        await lanScanNow();
+        return;
+      case 'lan-open-device':
+        lanOpenDevice(id);
+        return;
+      case 'lan-open-incoming':
+        lanPage.step = 'incoming';
+        lanPage.message = '';
+        renderLanPage();
+        return;
+      case 'lan-pick-dir':
+        lanPage.dir = (btn && btn.getAttribute('data-dir')) === 'push' ? 'push' : 'pull';
+        renderLanPage();
+        return;
+      case 'lan-pick-way':
+        lanPage.pairMode = (btn && btn.getAttribute('data-way')) === 'confirm' ? 'confirm' : 'code';
+        lanPage.message = '';
+        renderLanPage();
+        return;
+      case 'lan-pick-go':
+        await lanPickGo();
+        return;
+      case 'lan-manual-addr':
+        lanPage.step = 'manual';
+        lanPage.message = '';
+        renderLanPage();
+        return;
+      case 'lan-manual-go':
+        await lanManualGo();
+        return;
       case 'lan-start':
         await lanToggleServer(true);
         return;

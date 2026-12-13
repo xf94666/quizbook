@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     private View mask;
     private ValueCallback<Uri[]> fileCallback;
     private LanServer lanServer;
+    private LanDiscovery lanDiscovery;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<SharedItem> sharedItems = new ArrayList<>();
 
@@ -398,6 +399,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (lanDiscovery != null) {
+            lanDiscovery.stop();
+            lanDiscovery = null;
+        }
         if (lanServer != null) {
             lanServer.stop();
             lanServer = null;
@@ -661,6 +666,8 @@ public class MainActivity extends Activity {
             try {
                 ensureLanServer();
                 int p = lanServer.start(port <= 0 ? 8787 : port);
+                if (lanDiscovery == null) lanDiscovery = new LanDiscovery();
+                lanDiscovery.start(p);
                 JSONObject o = new JSONObject();
                 o.put("ok", true);
                 o.put("port", p);
@@ -677,7 +684,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void lanStop() {
+            if (lanDiscovery != null) lanDiscovery.stop();
             if (lanServer != null) lanServer.stop();
+        }
+
+        /** 让发现应答里带上账户名/设备名（改账户名后调一次即可） */
+        @JavascriptInterface
+        public void lanSetMeta(String json) {
+            if (lanDiscovery == null) lanDiscovery = new LanDiscovery();
+            lanDiscovery.setExtra(json);
+        }
+
+        /** 搜一次局域网里的 quizbook / 电脑端同步服务，返回 JSON 数组 */
+        @JavascriptInterface
+        public String lanScan() {
+            try {
+                return LanDiscovery.scan();
+            } catch (Exception e) {
+                return "[]";
+            }
         }
 
         @JavascriptInterface

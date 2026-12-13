@@ -162,81 +162,100 @@ await sleep(300);
 await B.click('[data-act="open-lan"]');
 await sleep(1200);
 
-const aHome = await A.modal();
-check('A 打开同步页', aHome.includes('局域网同步') && aHome.includes('本机'), aHome.slice(0, 60));
-check('A 显示服务已开启（服务由电脑端程序提供）', aHome.includes('服务已开启'));
-check('A 显示本机地址', /:8860/.test(aHome) && /192\.168\./.test(aHome), aHome.replace(/\n/g, ' | ').slice(0, 160));
-check('A 有配对码（6 位）', new RegExp(selfA.code).test(aHome));
-const bHome = await B.modal();
-check('B 打开同步页并显示自己的配对码', bHome.includes('局域网同步') && bHome.includes(selfB.code));
-
-// 配对方式二选一：输了码就用码；不想给码就请对方点确认
-await A.click('[data-act="lan-pair-mode"][data-mode="confirm"]');
-await sleep(300);
-const aMode = await A.eval(`(() => ({
-  noCodeInput: !document.getElementById('lanCodeInput'),
-  btn: [...document.querySelectorAll('[data-act="lan-pair"]')].map((b) => b.textContent.trim()).join('|'),
-  tip: [...document.querySelectorAll('.lan-seg-note')].map((n) => n.textContent.trim()).join('|'),
-}))()`);
-check('切到“请对方确认”后不显示配对码输入框', aMode.noCodeInput === true, aMode);
-check('按钮改成“发起配对（等对方确认）”', aMode.btn.indexOf('等对方确认') >= 0, aMode);
-await A.click('[data-act="lan-pair-mode"][data-mode="code"]');
-await sleep(300);
-const aBack = await A.eval(`(() => ({ hasCode: !!document.getElementById('lanCodeInput'), btn: [...document.querySelectorAll('[data-act="lan-pair"]')].map((b) => b.textContent.trim()).join('|') }))()`);
-check('切回“用配对码”后配对码输入框回来', aBack.hasCode === true && aBack.btn.indexOf('请求配对') >= 0, aBack);
-
 // A 先给账户起个名，局域网里对方应该看到这个名字
+await A.click('[data-tab="me"]');
+await sleep(300);
 await A.click('[data-act="account-rename"]');
 await sleep(300);
 await A.eval(`(() => { document.getElementById('accountNameInput').value = '小王的题库'; return true; })()`);
 await A.click('[data-act="account-rename-save"]');
 await sleep(500);
-const aAcc = await A.modal();
-check('同步页里能看到自己的账户名', aAcc.includes('小王的题库'), aAcc.replace(/\n/g, ' | ').slice(0, 120));
 
-// A 填 B 的地址和配对码，请求配对
-await A.eval(`(() => { document.getElementById('lanAddr').value = '127.0.0.1:${PB}'; document.getElementById('lanCodeInput').value = '${selfB.code}'; return true; })()`);
-await A.click('[data-act="lan-pair"]');
+// 打开两边的同步页
+await A.click('[data-act="open-lan"]');
+await sleep(900);
+await B.click('[data-tab="me"]');
+await sleep(300);
+await B.click('[data-act="open-lan"]');
+await sleep(1200);
+
+const aHome = await A.modal();
+check('A 打开同步页', aHome.includes('局域网同步') && aHome.includes('本机') && aHome.includes('附近设备'), aHome.slice(0, 80));
+check('A 主页只有本机和附近设备两块', !aHome.includes('添加设备') && !aHome.includes('待确认的配对') && !aHome.includes('已配对设备'), aHome.replace(/\n/g, ' | ').slice(0, 200));
+check('A 显示服务已开启（服务由电脑端程序提供）', aHome.includes('正在被发现'), aHome.replace(/\n/g, ' | ').slice(0, 120));
+check('A 显示本机地址', /:8860/.test(aHome) && /192\.168\./.test(aHome), aHome.replace(/\n/g, ' | ').slice(0, 160));
+check('A 有配对码（6 位）', new RegExp(selfA.code).test(aHome));
+check('同步页里能看到自己的账户名', aHome.includes('小王的题库'), aHome.replace(/\n/g, ' | ').slice(0, 120));
+const bHome = await B.modal();
+check('B 打开同步页并显示自己的配对码', bHome.includes('局域网同步') && bHome.includes(selfB.code));
+
+// 点「手动输入地址」→ 进入这台设备的面板
+await A.click('[data-act="lan-manual-addr"]');
+await sleep(300);
+await A.eval(`(() => { const el = document.getElementById('lanAddr'); if (!el) return false; el.value = '127.0.0.1:${PB}'; return true; })()`);
+await A.click('[data-act="lan-manual-go"]');
+let aPick = '';
+for (let i = 0; i < 25; i++) {
+  aPick = await A.modal();
+  if (aPick.includes('连接到「平板测试」')) break;
+  await sleep(300);
+}
+check('点设备后进入发送方式面板', aPick.includes('从它接收') && aPick.includes('发送给它'), aPick.replace(/\n/g, ' | ').slice(0, 180));
+
+// 连接方式二选一：输了码就用码；不想给码就请对方点确认
+await A.click('[data-act="lan-pick-way"][data-way="confirm"]');
+await sleep(300);
+const aMode = await A.eval(`(() => ({
+  noCodeInput: !document.getElementById('lanCodeInput'),
+  btn: [...document.querySelectorAll('[data-act="lan-pick-go"]')].map((b) => b.textContent.trim()).join('|'),
+  tip: [...document.querySelectorAll('.lan-seg-note')].map((n) => n.textContent.trim()).join('|'),
+}))()`);
+check('切到“不用码”后不显示配对码输入框', aMode.noCodeInput === true, aMode);
+check('按钮改成“等对方确认”', aMode.btn.indexOf('等对方确认') >= 0, aMode);
+await A.click('[data-act="lan-pick-way"][data-way="code"]');
+await sleep(300);
+const aBack = await A.eval(`(() => ({ hasCode: !!document.getElementById('lanCodeInput'), btn: [...document.querySelectorAll('[data-act="lan-pick-go"]')].map((b) => b.textContent.trim()).join('|') }))()`);
+check('切回“用配对码”后配对码输入框回来', aBack.hasCode === true && aBack.btn.indexOf('下一步') >= 0, aBack);
+
+// A 填 B 的配对码，点下一步：先配对（等对方接受），配好自动进内容页
+await A.eval(`(() => { document.getElementById('lanCodeInput').value = '${selfB.code}'; return true; })()`);
+await A.click('[data-act="lan-pick-go"]');
 await sleep(1500);
 const aWait = await A.modal();
 check('A 进入等待对方确认', aWait.includes('等对方') || aWait.includes('配对'), aWait.replace(/\n/g, ' | ').slice(0, 100));
 
 let bSeen = '';
-for (let i = 0; i < 20; i++) {
+for (let i = 0; i < 25; i++) {
   bSeen = await B.modal();
-  if (bSeen.includes('待确认的配对')) break;
+  if (bSeen.includes('想和本机配对')) break;
   await sleep(400);
 }
-check('B 收到配对请求并显示', bSeen.includes('待确认的配对'));
+check('B 自动弹到确认页并收到配对请求', bSeen.includes('想和本机配对'), bSeen.replace(/\n/g, ' | ').slice(0, 120));
 check('B 看到请求来自 A', bSeen.includes('这台电脑'), bSeen.replace(/\n/g, ' | ').slice(0, 120));
 check('B 看到对方的账户名', bSeen.includes('小王的题库'), bSeen.replace(/\n/g, ' | ').slice(0, 160));
+await B.shot('lan-b-pair.png');
 
 await B.click('[data-act="lan-pair-yes"]');
 await sleep(1200);
-check('B 接受后列表里有 1 台设备', (await B.modal()).includes('已配对设备') && (await B.modal()).includes('这台电脑'));
+await B.click('[data-act="lan-back-home"]');
+await sleep(600);
+const bAfter = await B.modal();
+check('B 接受后附近设备里出现 A', bAfter.includes('附近设备') && bAfter.includes('这台电脑'), bAfter.replace(/\n/g, ' | ').slice(0, 160));
+check('B 的设备行标着已配对', bAfter.includes('已配对'), bAfter.replace(/\n/g, ' | ').slice(0, 160));
 
-let aOk = '';
-for (let i = 0; i < 25; i++) {
-  aOk = await A.modal();
-  if (aOk.includes('平板测试')) break;
-  await sleep(400);
-}
-check('A 配对成功，出现“平板测试”', aOk.includes('平板测试'), aOk.replace(/\n/g, ' | ').slice(0, 140));
-check('A 显示对方在线', aOk.includes('在线'));
-await A.shot('lan-a-paired.png');
-
-// A 进入同步面板，读对方清单
-await A.click('[data-act="lan-open-sync"]');
+// A 配对成功后自动进内容页（已拉对方清单）
 let aSync = '';
 for (let i = 0; i < 40; i++) {
   aSync = await A.modal();
   if (aSync.includes('预览：2 条记录')) break;
   await sleep(400);
 }
+check('A 配对成功后直接进内容页', aSync.includes('平板测试'), aSync.replace(/\n/g, ' | ').slice(0, 140));
 check('同步面板打开，有方向切换', aSync.includes('从对方拉取') && aSync.includes('推给对方'));
 check('预览显示 2 条记录', aSync.includes('2 条记录'), aSync.replace(/\n/g, ' | ').slice(0, 160));
 check('资料列表里有对方的文件', aSync.includes('线代笔记.txt'));
 check('预览里有前几条内容', aSync.includes('高数期末') || aSync.includes('极限的定义'));
+await A.shot('lan-a-sync.png');
 
 // 勾上那份资料再同步：既传记录也传指定文件
 await A.click('[data-act="lan-toggle-file"]');
@@ -255,12 +274,12 @@ for (let i = 0; i < 20; i++) {
 check('A 进入“等对方确认”', aWaiting.includes('等它确认'));
 
 let bPlan = '';
-for (let i = 0; i < 25; i++) {
+for (let i = 0; i < 30; i++) {
   bPlan = await B.modal();
-  if (bPlan.includes('等待你确认的同步')) break;
+  if (bPlan.includes('想读写本机数据')) break;
   await sleep(400);
 }
-check('B 收到同步请求', bPlan.includes('等待你确认的同步'));
+check('B 收到同步请求', bPlan.includes('想读写本机数据'), bPlan.replace(/\n/g, ' | ').slice(0, 120));
 check('B 看到条数和内容预览', bPlan.includes('2 条记录') && bPlan.includes('1 份资料'), bPlan.replace(/\n/g, ' | ').slice(0, 160));
 check('B 的预览里有具体内容', bPlan.includes('高数期末') || bPlan.includes('极限的定义'));
 await B.shot('lan-b-plan.png');
