@@ -1,0 +1,478 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = 'D:\\Code\\Project\\vibe\\test';
+const PORT = 8733;
+const CDP_PORT = 9225;
+const APP_URL = `http://127.0.0.1:${PORT}/`;
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const outDir = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = path.join(outDir, 'local-test-data-' + Date.now());
+const userData = path.join(outDir, 'chrome-local-' + Date.now());
+
+fs.mkdirSync(dataDir, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const server = spawn(process.execPath, ['server/server.js'], {
+  cwd: ROOT,
+  env: { ...process.env, QUIZBOOK_DATA: dataDir, QUIZBOOK_PORT: String(PORT) },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverLog = '';
+server.stdout.on('data', (d) => { serverLog += d.toString(); });
+server.stderr.on('data', (d) => { serverLog += d.toString(); });
+async function waitServer() {
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(APP_URL + 'api/v1/auth/status')).ok) return; } catch (e) {}
+    await sleep(200);
+  }
+  throw new Error('server not ready: ' + serverLog);
+}
+await waitServer();
+
+const chrome = spawn(CHROME, [
+  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  '--remote-debugging-port=' + CDP_PORT, '--remote-allow-origins=*',
+  '--user-data-dir=' + userData, '--window-size=390,844', APP_URL,
+], { stdio: 'ignore' });
+
+async function getPage() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
+      const page = list.find((x) => x.type === 'page' && x.webSocketDebuggerUrl);
+      if (page) return page;
+    } catch (e) {}
+    await sleep(250);
+  }
+  throw new Error('Chrome CDP page not found');
+}
+const page = await getPage();
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+let seq = 0;
+const pending = new Map();
+const exceptions = [];
+const apiRequests = [];
+ws.onmessage = (ev) => {
+  const msg = JSON.parse(ev.data);
+  if (msg.method === 'Runtime.exceptionThrown') {
+    const d = msg.params.exceptionDetails;
+    exceptions.push((d.exception && (d.exception.description || d.exception.value)) || d.text || 'exception');
+    return;
+  }
+  if (msg.method === 'Network.requestWillBeSent') {
+    const url = msg.params.request.url || '';
+    if (url.includes('/api/')) apiRequests.push(url);
+    return;
+  }
+  if (!msg.id) return;
+  const p = pending.get(msg.id);
+  if (!p) return;
+  pending.delete(msg.id);
+  if (msg.error) p.reject(new Error(msg.error.message));
+  else p.resolve(msg.result);
+};
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evalJs(expression) {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+  if (r.exceptionDetails) {
+    const d = r.exceptionDetails;
+    throw new Error((d.exception && (d.exception.description || d.exception.value)) || d.text || 'evaluate failed');
+  }
+  return r.result && r.result.value;
+}
+await send('Page.enable');
+await send('Runtime.enable');
+await send('Network.enable');
+await send('DOM.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await sleep(2200);
+
+const checks = [];
+const check = (name, ok, extra = '') => {
+  checks.push([name, !!ok, extra]);
+  console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : ''));
+};
+const body = () => evalJs('document.body.innerText');
+const shot = async (name) => {
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(outDir, name), Buffer.from(r.data, 'base64'));
+};
+const modalText = () => evalJs(`(() => { const m = document.getElementById('modal'); return m && !m.classList.contains('hidden') ? document.getElementById('modalBody').innerText : ''; })()`);
+const click = (selector) => evalJs(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+
+let text = await body();
+check('启动就是资料页', text.includes('资料') && text.includes('新建'));
+check('没有登录/服务器界面', !text.includes('登录') && !text.includes('连不上服务器') && !text.includes('6 位 PIN'));
+check('底部有三个入口', text.includes('资料') && text.includes('记录') && text.includes('我的'));
+check('启动未请求服务器 API', apiRequests.length === 0, apiRequests.join(' | '));
+
+await click('[data-act="new-paper"]');
+await sleep(200);
+const newPaperUI = await evalJs(`(() => ({
+  datalist: document.querySelectorAll('#paperCats, datalist').length,
+  chips: document.querySelectorAll('#paperPickCatBar .chip').length,
+  pickZone: !!document.getElementById('pickZone'),
+  kinds: document.querySelectorAll('.kind-card').length,
+}))()`);
+check('新建页不依赖原生下拉', newPaperUI.datalist === 0, JSON.stringify(newPaperUI));
+check('新建页有分类点选与文件区', newPaperUI.chips >= 2 && newPaperUI.pickZone && newPaperUI.kinds === 2, JSON.stringify(newPaperUI));
+
+await evalJs(`(() => { document.getElementById('paperName').value = '本机语文卷'; return true; })()`);
+await click('[data-act="paper-pick-newcat"]');
+await sleep(200);
+await evalJs(`(() => { document.getElementById('paperNewCatName').value = '期末'; return true; })()`);
+await click('[data-act="paper-create-cat"]');
+await sleep(250);
+const catCreatedInline = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const on = document.querySelector('#paperPickCatBar .chip.on');
+  return JSON.stringify({ cats: d.categories || [], on: on ? on.getAttribute('data-cat') : '' });
+})()`);
+check('新建资料可就地建分类并选中', JSON.parse(catCreatedInline).on === '期末' && JSON.parse(catCreatedInline).cats.includes('期末'), catCreatedInline);
+
+await click('[data-act="paper-kind"][data-kind="text"]');
+await sleep(150);
+await evalJs(`(() => { document.getElementById('paperText').value = '一、阅读理解\\n这是完全保存在手机里的试卷。'; return true; })()`);
+await click('[data-act="save-paper"]');
+await sleep(1000);
+text = await body();
+check('文本试卷保存到资料页', text.includes('本机语文卷') && text.includes('期末'));
+
+const saved = await evalJs(`(() => {
+  const db = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const f = (db.filesCache || [])[0] || {};
+  return JSON.stringify({ count: (db.filesCache || []).length, name: f.name, local: f.__local, hasUrl: !!f._url });
+})()`);
+const savedObj = JSON.parse(saved);
+check('本地元数据已写入', savedObj.count === 1 && savedObj.name === '本机语文卷' && savedObj.local === true, saved);
+const idbOk = await evalJs(`new Promise((resolve) => {
+  const req = indexedDB.open('quizbook-local', 1);
+  req.onsuccess = () => {
+    const db = req.result;
+    const tx = db.transaction('files', 'readonly');
+    const all = tx.objectStore('files').getAll();
+    all.onsuccess = () => resolve(!!(all.result && all.result[0] && all.result[0].blob && all.result[0].blob.size > 0));
+    all.onerror = () => resolve(false);
+  };
+  req.onerror = () => resolve(false);
+})`);
+check('文件 Blob 写入 IndexedDB', idbOk);
+
+await click('.paper-row[data-act="file-view"]');
+await sleep(600);
+text = await modalText();
+check('文本试卷可直接阅读', text.includes('完全保存在手机里'));
+
+// 详情弹窗的“打开”以前会走到不支持预览，这里必须同样正常阅读
+await click('[data-act="close-modal"]');
+await sleep(200);
+await click('.file-more');
+await sleep(300);
+text = await modalText();
+check('详情弹窗有打开与编辑', text.includes('打开') && text.includes('编辑'), text.slice(0, 300));
+await click('[data-act="view-file"]');
+await sleep(600);
+text = await modalText();
+check('详情打开 TXT 正常预览', text.includes('完全保存在手机里') && !text.includes('不支持预览'), text.slice(0, 300));
+
+// 编辑 TXT：改名 + 改正文
+await click('[data-act="edit-paper"]');
+await sleep(700);
+const loadedBody = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
+check('编辑弹窗回填 TXT 正文', loadedBody.includes('完全保存在手机里'), loadedBody.slice(0, 80));
+await evalJs(`(() => {
+  document.getElementById('editPaperName').value = '本机语文卷改';
+  document.getElementById('editPaperText').value = '改过的正文，仍然在手机里。';
+  return true;
+})()`);
+await click('[data-act="save-paper-edit"]');
+await sleep(900);
+text = await body();
+check('TXT 可以改名并保存', text.includes('本机语文卷改'), text.slice(0, 300));
+await click('.paper-row[data-act="file-view"]');
+await sleep(600);
+text = await modalText();
+check('TXT 修改后的正文生效', text.includes('改过的正文'), text.slice(0, 300));
+await click('[data-act="close-modal"]');
+await sleep(200);
+
+await evalJs('location.reload()');
+await sleep(1800);
+text = await body();
+check('刷新后资料仍在', text.includes('本机语文卷'));
+check('刷新后仍无 API 请求', apiRequests.length === 0, apiRequests.join(' | '));
+
+// 分类管理：资料页入口、创建、改名、批量合并/删除
+check('资料页有分类管理入口', text.includes('分类管理') && text.includes('分类'));
+await click('[data-act="manage-categories"]');
+await sleep(250);
+let catModal = await modalText();
+check('分类管理弹窗列出已有分类', catModal.includes('分类管理') && catModal.includes('期末'), catModal.slice(0, 400));
+await shot('local-category-manager.png');
+await evalJs(`(() => { document.getElementById('newCatName').value = '阶段测试'; return true; })()`);
+await click('[data-act="create-category"]');
+await sleep(300);
+let catData = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').categories || [])`));
+check('可以手动新建分类', catData.includes('阶段测试'), JSON.stringify(catData));
+await click('[data-act="close-modal"]');
+await sleep(200);
+text = await body();
+check('新建分类显示在资料分类栏', text.includes('阶段测试'));
+await click('[data-act="manage-categories"]');
+await sleep(200);
+await evalJs(`window.prompt = () => '期末复习';`);
+await click('[data-act="rename-category"][data-cat="期末"]');
+await sleep(350);
+const renamedCat = await evalJs(`(() => { const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}'); return d.filesCache[0].category; })()`);
+check('改名分类会同步资料', renamedCat === '期末复习', renamedCat);
+// 单个删除未使用的分类
+await evalJs(`window.confirm = () => true;`);
+await click('[data-act="delete-category"][data-cat="阶段测试"]');
+await sleep(300);
+catData = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').categories || [])`));
+check('可以删除单个分类', !catData.includes('阶段测试'), JSON.stringify(catData));
+// 新建两个分类，演示批量合并
+for (const n of ['批量A', '批量B']) {
+  await evalJs(`(() => { document.getElementById('newCatName').value = ${JSON.stringify(n)}; return true; })()`);
+  await click('[data-act="create-category"]');
+  await sleep(220);
+}
+await evalJs(`(() => {
+  const a = document.querySelector('.cat-check[value="批量A"]');
+  const b = document.querySelector('.cat-check[value="批量B"]');
+  if (a) a.click(); if (b) b.click();
+  return true;
+})()`);
+await sleep(150);
+const batchReady = await evalJs(`(() => ({ disabled: document.getElementById('catBatchRename').disabled, checked: document.querySelectorAll('.cat-check:checked').length }))()`);
+check('分类支持多选批量操作', batchReady.disabled === false && batchReady.checked === 2, JSON.stringify(batchReady));
+await evalJs(`window.prompt = () => '合并分类';`);
+await click('[data-act="batch-rename-categories"]');
+await sleep(350);
+catData = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').categories || [])`));
+check('可以批量合并分类', catData.includes('合并分类') && !catData.includes('批量A') && !catData.includes('批量B'), JSON.stringify(catData));
+await evalJs(`window.confirm = () => true;`);
+await click('.cat-check[value="合并分类"]');
+await sleep(100);
+await click('[data-act="batch-delete-categories"]');
+await sleep(300);
+catData = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').categories || [])`));
+check('可以批量删除分类', !catData.includes('合并分类'), JSON.stringify(catData));
+await click('[data-act="close-modal"]');
+await sleep(250);
+text = await body();
+check('资料页显示改名后的分类', text.includes('期末复习') && text.includes('分类管理'));
+
+// 资料页“＋ 分类”：轻量新建，不打开整个分类管理
+await click('[data-act="new-category"]');
+await sleep(300);
+const quickOpen = await evalJs(`(() => ({
+  asked: !!document.getElementById('quickCatName'),
+  manager: !!document.getElementById('newCatName'),
+}))()`);
+check('＋ 分类 打开轻量新建框', quickOpen.asked === true && quickOpen.manager === false, JSON.stringify(quickOpen));
+await evalJs(`(() => { document.getElementById('quickCatName').value = '快捷分类'; return true; })()`);
+await click('[data-act="create-quick-category"]');
+await sleep(450);
+text = await body();
+check('快捷分类创建成功', text.includes('快捷分类'), text.slice(0, 400));
+await click('.cat-bar .chip[data-cat=""]');
+await sleep(250);
+
+await click('#tabs button[data-tab="records"]');
+await sleep(300);
+await click('[data-act="new-record"]');
+await sleep(250);
+const recordCatUI = await evalJs(`(() => ({
+  datalist: document.querySelectorAll('datalist').length,
+  chips: document.querySelectorAll('#recordPickCatBar .chip').length,
+}))()`);
+check('记录弹窗分类改成点选', recordCatUI.datalist === 0 && recordCatUI.chips >= 2, JSON.stringify(recordCatUI));
+await evalJs(`(() => {
+  const s = document.getElementById('recordPaperSearch');
+  s.value = '本机语文卷';
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(200);
+const comboItems = await evalJs(`document.querySelectorAll('#recordPaperResults .combo-item').length`);
+check('记录弹窗可按名称筛选试卷', comboItems === 1, String(comboItems));
+await click('#recordPaperResults .combo-item');
+await sleep(150);
+await click('[data-act="record-pick-newcat"]');
+await sleep(200);
+await evalJs(`(() => { document.getElementById('recordNewCatName').value = '错题'; return true; })()`);
+await click('[data-act="record-create-cat"]');
+await sleep(200);
+const recCatOn = await evalJs(`(() => { const on = document.querySelector('#recordPickCatBar .chip.on'); return on ? on.getAttribute('data-cat') : ''; })()`);
+check('记录可就地建分类并选中', recCatOn === '错题', recCatOn);
+await evalJs(`(() => {
+  document.getElementById('recordText').value = '本机记录：错题复习。';
+  return true;
+})()`);
+await click('[data-act="save-record"]');
+await sleep(500);
+text = await body();
+check('做题记录保存在本机', text.includes('本机记录：错题复习') && text.includes('本机语文卷') && text.includes('错题'), text.slice(0, 500));
+
+const iconCount = await evalJs(`document.querySelectorAll('svg.ico').length`);
+check('功能按钮使用统一图标', iconCount >= 6, String(iconCount));
+const dangerBg = await evalJs(`(() => { const b = document.querySelector('.btn.danger'); return b ? getComputedStyle(b).backgroundColor : ''; })()`);
+check('删除按钮为红色实心', dangerBg === 'rgb(214, 60, 53)' || dangerBg === 'rgb(229, 72, 77)', dangerBg);
+
+const recCount = await evalJs(`(() => { const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}'); return (d.records || []).length; })()`);
+check('记录写入本地缓存', recCount === 1, String(recCount));
+
+await evalJs(`(() => {
+  const s = document.getElementById('recordSearch');
+  s.value = '错题复习';
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(300);
+text = await body();
+check('记录页支持搜索', text.includes('本机记录：错题复习') && text.includes('错题'), text.slice(0, 500));
+
+await evalJs(`(() => {
+  const s = document.getElementById('recordSearch');
+  s.value = '';
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(250);
+await click('[data-act="new-record"]');
+await sleep(200);
+await click('[data-act="record-pick-newcat"]');
+await sleep(200);
+await evalJs(`(() => { document.getElementById('recordNewCatName').value = '只分类记录'; return true; })()`);
+await click('[data-act="record-create-cat"]');
+await sleep(200);
+await evalJs(`(() => {
+  document.getElementById('recordText').value = '只写分类也能保存。';
+  return true;
+})()`);
+await click('[data-act="save-record"]');
+await sleep(400);
+text = await body();
+check('记录可以只填分类', text.includes('只分类记录') && text.includes('仅分类'), text.slice(0, 600));
+
+// 我的：默认浅色，可切深色，再切回浅色
+await click('#tabs button[data-tab="me"]');
+await sleep(300);
+text = await body();
+check('我的页存在外观与更新', text.includes('我的') && text.includes('外观') && text.includes('检查更新') && text.includes('自动检查更新'), text.slice(0, 600));
+check('我的页有分类管理入口', text.includes('分类管理') && text.includes('管理'), text.slice(0, 600));
+const lightNow = await evalJs(`(() => ({ dark: document.body.classList.contains('theme-dark'), bg: getComputedStyle(document.body).backgroundColor }))()`);
+check('默认是浅色主题', !lightNow.dark && lightNow.bg === 'rgb(243, 246, 250)', JSON.stringify(lightNow));
+await shot('local-my-light.png');
+await click('[data-act="set-theme"][data-theme="dark"]');
+await sleep(300);
+const darkNow = await evalJs(`(() => ({ dark: document.body.classList.contains('theme-dark'), bg: getComputedStyle(document.body).backgroundColor }))()`);
+check('可以切换到深色主题', darkNow.dark, JSON.stringify(darkNow));
+await shot('local-my-dark.png');
+await click('[data-act="set-theme"][data-theme="light"]');
+await sleep(250);
+const lightAgain = await evalJs(`(() => !document.body.classList.contains('theme-dark'))()`);
+check('可以切回浅色主题', lightAgain === true);
+
+const updateStatus = await evalJs(`(() => { const b = document.querySelector('[data-act="check-update"]'); if (b) b.click(); return true; })()`);
+await sleep(250);
+const statusText = await evalJs(`(document.getElementById('updateStatus') || {}).textContent || ''`);
+check('检查更新有明确反馈', /网页预览|检查/.test(statusText), statusText);
+
+await click('[data-act="open-about"]');
+await sleep(300);
+text = await modalText();
+check('关于只保留更新与 GitHub', text.includes('检查更新') && text.includes('GitHub 下载') && !text.includes('服务器') && !text.includes('账号'));
+await click('[data-act="close-modal"]');
+await sleep(200);
+
+await click('#tabs button[data-tab="files"]');
+await sleep(250);
+const png = path.join(outDir, 'local-tiny.png');
+fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl9sAAAAASUVORK5CYII=', 'base64'));
+await click('[data-act="new-paper"]');
+await sleep(200);
+await evalJs(`(() => { document.getElementById('paperName').value = '本机图片卷'; return true; })()`);
+const doc = await send('DOM.getDocument', { depth: -1 });
+const input = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#paperFile' });
+await send('DOM.setFileInputFiles', { files: [png], nodeId: input.nodeId });
+await click('[data-act="save-paper"]');
+await sleep(1200);
+text = await body();
+check('图片试卷保存到本机', text.includes('本机图片卷'));
+
+const ids = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.map((f) => f.id))`));
+const imageId = ids[ids.length - 1];
+await click(`.paper-row[data-id="${imageId}"]`);
+await sleep(1100);
+const imageOpen = await evalJs(`(() => { const v = document.getElementById('viewer'); const c = document.querySelector('#viewerPages .base-canvas'); return { open: !v.classList.contains('hidden'), w: c ? c.width : 0 }; })()`);
+check('本机图片可在应用内打开', imageOpen.open && imageOpen.w > 0, JSON.stringify(imageOpen));
+await click('[data-act="viewer-close"]');
+await sleep(250);
+
+await evalJs('window.confirm = () => true;');
+await click(`.paper-row[data-id="${imageId}"] .file-more`);
+await sleep(250);
+await click(`[data-act="delete-file"][data-id="${imageId}"]`);
+await sleep(500);
+text = await body();
+check('本机文件可移入垃圾站', text.includes('垃圾站'));
+await click('[data-act="open-trash"]');
+await sleep(250);
+await click(`[data-act="restore-file"][data-id="${imageId}"]`);
+await sleep(450);
+text = await body();
+check('垃圾站文件可还原', text.includes('本机图片卷'));
+
+async function addFilePaper(name, filePath) {
+  await click('[data-act="new-paper"]');
+  await sleep(200);
+  await evalJs(`(() => { document.getElementById('paperName').value = ${JSON.stringify(name)}; return true; })()`);
+  const d = await send('DOM.getDocument', { depth: -1 });
+  const inp = await send('DOM.querySelector', { nodeId: d.root.nodeId, selector: '#paperFile' });
+  await send('DOM.setFileInputFiles', { files: [filePath], nodeId: inp.nodeId });
+  await click('[data-act="save-paper"]');
+  await sleep(1300);
+}
+
+await addFilePaper('本机PDF卷', 'D:\\Code\\Project\\vibe\\test\\data\\library\\file_mx5mvkagp7zii\\original.pdf');
+text = await body();
+check('PDF 试卷保存到本机', text.includes('本机PDF卷'));
+let latest = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.slice(-1)[0] || {})`));
+await click(`.paper-row[data-id="${latest.id}"]`);
+await sleep(2200);
+const pdfOpen = await evalJs(`(() => { const v = document.getElementById('viewer'); return { open: !v.classList.contains('hidden'), pages: document.querySelectorAll('#viewerPages .pdf-page').length, text: (document.querySelector('#viewerPages .viewer-error') || {}).textContent || '' }; })()`);
+check('本机 PDF 可在应用内打开', pdfOpen.open && pdfOpen.pages > 0, JSON.stringify(pdfOpen));
+await click('[data-act="viewer-close"]');
+await sleep(250);
+
+await addFilePaper('本机Word卷', 'D:\\Code\\Project\\vibe\\test\\data\\library\\file_mx5ljj2mkfqvr\\original.docx');
+latest = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.slice(-1)[0] || {})`));
+await click(`.paper-row[data-id="${latest.id}"]`);
+await sleep(2600);
+const docxText = String(await evalJs(`(() => (document.querySelector('#viewerPages .docx-body') || {}).innerText || '')`));
+check('本机 Word 可在应用内打开', docxText.length > 0, docxText.slice(0, 40));
+await click('[data-act="viewer-close"]');
+await sleep(250);
+
+const overflow = await evalJs('document.documentElement.scrollWidth - window.innerWidth');
+check('390px 无横向溢出', overflow <= 1, String(overflow));
+check('无 JS 运行时异常', exceptions.length === 0, exceptions.join(' | '));
+
+console.log('API_REQUESTS ' + JSON.stringify(apiRequests));
+console.log('RESULT ' + (checks.every(([, ok]) => ok) ? 'PASS' : 'FAIL') + ' ' + checks.filter(([, ok]) => ok).length + '/' + checks.length);
+ws.close();
+chrome.kill();
+server.kill();
+setTimeout(() => { try { fs.rmSync(userData, { recursive: true, force: true }); } catch (e) {} try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (e) {} }, 400);
+setTimeout(() => process.exit(checks.every(([, ok]) => ok) ? 0 : 1), 600);

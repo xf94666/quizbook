@@ -971,9 +971,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.6';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.7';
     } catch (e) {}
-    return '0.2.6';
+    return '0.2.7';
   }
 
   function renderMe() {
@@ -1013,9 +1013,9 @@
       '<div class="setting-value">' + (catCount ? catCount + ' 个分类，可改名、合并或删除' : '还没有分类，可先创建') + '</div></div>' +
       '<button class="btn small" data-act="manage-categories">' + icon('tag') + '管理</button></div>' +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('folder') + '资料</div>' +
-      '<div class="setting-value">' + db.filesCache.length + ' 份试卷，全部在本机</div></div>' +
+      '<div class="setting-value">' + db.filesCache.length + ' 份资料，全部在本机</div></div>' +
       '<button class="btn small" data-act="go-files">' + icon('eye') + '查看</button></div>' +
-      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('list') + '做题记录</div>' +
+      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('list') + '记录</div>' +
       '<div class="setting-value">' + (db.records || []).length + ' 条记录</div></div>' +
       '<button class="btn small" data-act="go-records">' + icon('eye') + '查看</button></div>' +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('database') + '数据存储</div>' +
@@ -1036,6 +1036,53 @@
     const d = new Date(s);
     if (isNaN(d.getTime())) return '';
     return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  // 每条记录的简易编辑历史：只记时间、这次涨了多少字、写完共多少字
+  function pushRecordHistory(rec, delta, first) {
+    if (!Array.isArray(rec.history)) rec.history = [];
+    rec.history.push({
+      at: new Date().toISOString(),
+      delta: Number(delta) || 0,
+      size: String(rec.content || '').length,
+      first: !!first,
+    });
+    if (rec.history.length > 60) rec.history = rec.history.slice(-60);
+  }
+
+  function recordTodayDelta(r) {
+    const day = today();
+    let n = 0;
+    (r.history || []).forEach((h) => { if (String(h.at || '').slice(0, 10) === day) n += Number(h.delta) || 0; });
+    return n;
+  }
+
+  function fmtDelta(n) {
+    n = Number(n) || 0;
+    if (!n) return '无变化';
+    return (n > 0 ? '+' : '-') + Math.abs(n) + ' 字';
+  }
+
+  function openRecordHistory(id) {
+    const r = (db.records || []).find((x) => x.id === id);
+    if (!r) return;
+    const list = (r.history || []).slice().reverse();
+    let html = '<h3>编辑历史</h3><div class="sub">共 ' + list.length + ' 次 · 今天 ' + fmtDelta(recordTodayDelta(r)) +
+      ' · 现在 ' + String(r.content || '').length + ' 字</div>';
+    if (list.length) {
+      html += '<div class="hist-list">' + list.map((h) => {
+        const delta = Number(h.delta) || 0;
+        const cls = h.first ? 'first' : (delta > 0 ? 'up' : (delta < 0 ? 'down' : ''));
+        const label = h.first ? '首次写入' : fmtDelta(delta);
+        return '<div class="hist-row"><span class="hist-time">' + esc(fmtRecordTime(h.at)) + '</span>' +
+          '<span class="hist-delta ' + cls + '">' + esc(label) + '</span>' +
+          '<span class="hist-size">共 ' + (Number(h.size) || 0) + ' 字</span></div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="hint">这条记录还没有编辑历史。</div>';
+    }
+    html += '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '关闭</button></div>';
+    openModal(html);
   }
 
   function recordCategories(includeEmpty) {
@@ -1064,7 +1111,7 @@
       '<button type="button" class="combo-item" data-act="pick-record-paper" data-id="' + esc(f.id) +
       '" data-name="' + esc(f.name) + '" data-cat="' + esc(f.category || '') + '">' +
       '<b>' + esc(f.name) + '</b><span>' + esc(f.category || '待分类') + ' · ' + esc(extLabel(f)) + '</span></button>'
-    ).join('') : '<div class="combo-empty">没有找到试卷，可以只写分类</div>';
+    ).join('') : '<div class="combo-empty">没有找到资料，可以只写分类</div>';
     box.classList.remove('hidden');
   }
 
@@ -1072,23 +1119,24 @@
     const rec = id ? (db.records || []).find((x) => x.id === id) : null;
     const selected = rec && rec.paperId ? db.filesCache.find((f) => f.id === rec.paperId) : null;
     const paperName = selected ? selected.name : (rec ? rec.paperName || '' : '');
-    const catOptions = categoryNames();
-    const catList = catOptions.map((c) => '<option value="' + esc(c) + '"></option>').join('');
+    const cat = rec ? normalizeCategory(rec.category) : '';
     openModal('<h3>' + (rec ? '编辑记录' : '新建记录') + '</h3>' +
-      '<div class="field"><label>关联试卷（可选）</label>' +
-      '<div class="combo"><input id="recordPaperSearch" class="text" autocomplete="off" placeholder="输入试卷名称查找，不关联可以留空" value="' + esc(paperName) + '">' +
+      '<div class="sub">做题情况、错题、日记都可以写在这里</div>' +
+      '<div class="field"><label>内容</label><textarea id="recordText" class="text" rows="10" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' +
+      esc(rec ? rec.content : '') + '</textarea></div>' +
+      '<div class="field"><label>分类（可选）</label>' + catChipBar('record-pick', cat) +
+      '<input type="hidden" id="recordCategory" value="' + esc(cat) + '">' +
+      '<div class="cat-create hidden" id="recordNewCatBox">' +
+      '<input id="recordNewCatName" class="text" maxlength="20" autocomplete="off" placeholder="新分类名称">' +
+      '<button class="btn primary small" data-act="record-create-cat">' + icon('check') + '创建</button></div></div>' +
+      '<div class="field"><label>关联资料（可选）</label>' +
+      '<div class="combo"><input id="recordPaperSearch" class="text" autocomplete="off" placeholder="输入资料名称查找，不关联可以留空" value="' + esc(paperName) + '">' +
       '<button type="button" class="combo-clear" data-act="clear-record-paper" title="清空">' + icon('close') + '</button>' +
       '<div class="combo-list hidden" id="recordPaperResults"></div></div>' +
       '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
-      '<div class="hint">输入关键字可筛选试卷；也可以只填分类，不关联试卷。</div></div>' +
-      '<div class="field"><label>分类（可选）</label>' +
-      '<input id="recordCategory" class="text" list="recordCategoryList" autocomplete="off" placeholder="例如：错题复习、章节测试" value="' + esc(rec ? rec.category || '' : '') + '">' +
-      '<datalist id="recordCategoryList">' + catList + '</datalist></div>' +
-      '<div class="field"><label>记录内容</label><textarea id="recordText" class="text" rows="9" placeholder="写下这次做题的情况、错的地方、下次要注意什么…">' +
-      esc(rec ? rec.content : '') + '</textarea></div>' +
+      '<div class="hint">日记、笔记可以不关联，直接写内容就行。</div></div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
       '<button class="btn primary" data-act="save-record" data-id="' + (rec ? esc(rec.id) : '') + '">' + icon('check') + '保存</button></div>');
-    setTimeout(() => { const el = $('recordText'); if (el) el.focus(); }, 50);
   }
 
   function renderRecords() {
@@ -1103,10 +1151,10 @@
       list = list.filter((r) => [r.content, r.paperName, r.category].join(' ').toLowerCase().includes(q));
     }
 
-    let html = '<div class="top"><h1>做题记录<span class="sub">' + all.length + ' 条</span></h1>' +
+    let html = '<div class="top"><h1>记录<span class="sub">' + all.length + ' 条</span></h1>' +
       '<button class="btn primary small" data-act="new-record">' + icon('plus') + '新建</button></div>' +
       '<div class="record-tools"><label class="explorer-search">' + icon('search') +
-      '<input id="recordSearch" class="text" placeholder="搜索记录、试卷或分类" value="' + esc(recordQuery) + '"></label></div>';
+      '<input id="recordSearch" class="text" placeholder="搜索记录、资料或分类" value="' + esc(recordQuery) + '"></label></div>';
 
     if (all.length) {
       html += '<div class="cat-bar"><button class="chip ' + (!recordFilter ? 'on' : '') +
@@ -1119,9 +1167,9 @@
     }
 
     if (!list.length) {
-      const empty = all.length ? (q || recordFilter ? '没有匹配的记录' : '这个分类下没有记录') : '还没有做题记录';
+      const empty = all.length ? (q || recordFilter ? '没有匹配的记录' : '这个分类下没有记录') : '还没有记录';
       html += '<div class="empty"><h2>' + empty + '</h2>' +
-        '<p>' + (all.length ? '换个关键词或分类试试。' : '可以关联一份试卷，也可以只写分类和内容。') + '</p>' +
+        '<p>' + (all.length ? '换个关键词或分类试试。' : '可以关联一份资料，也可以只写分类和内容；写日记不用关联。') + '</p>' +
         '<button class="btn primary" data-act="new-record">写第一条记录</button></div>';
       view.innerHTML = html;
       return;
@@ -1129,12 +1177,17 @@
 
     list.forEach((r) => {
       const cat = String(r.category || '').trim();
-      const headLabel = r.paperName || (cat ? '仅分类' : '未关联试卷');
+      const headLabel = r.paperName || (cat ? '仅分类' : '未关联资料');
       html += '<div class="record-card">' +
         '<div class="record-card-head"><span class="record-paper">' + icon('folder') + esc(headLabel) + '</span>' +
         (cat ? '<span class="record-cat">' + icon('tag') + esc(cat) + '</span>' : '') +
         '<span class="record-date">' + esc(fmtRecordTime(r.updatedAt || r.createdAt)) + '</span></div>' +
         '<div class="record-body">' + esc(r.content || '').replace(/\n/g, '<br>') + '</div>' +
+        (Array.isArray(r.history) && r.history.length
+          ? '<div class="record-meta">' + icon('refresh') + '<span>编辑 ' + r.history.length + ' 次</span>' +
+            '<span>今天 ' + esc(fmtDelta(recordTodayDelta(r))) + '</span>' +
+            '<button class="text-btn" data-act="record-history" data-id="' + esc(r.id) + '">历史</button></div>'
+          : '') +
         '<div class="record-actions"><button class="btn ghost small" data-act="edit-record" data-id="' + esc(r.id) + '">' + icon('pencil') + '编辑</button>' +
         '<button class="btn danger small" data-act="delete-record" data-id="' + esc(r.id) + '">' + icon('trash') + '删除</button></div></div>';
     });
@@ -1343,6 +1396,34 @@
     if (opts.focusCreate) setTimeout(() => { const el = $('newCatName'); if (el) el.focus(); }, 50);
   }
 
+  function openQuickCategory() {
+    openModal('<h3>新建分类</h3><div class="sub">只需要一个名字，之后可以改名或合并</div>' +
+      '<div class="field"><input id="quickCatName" class="text" maxlength="20" autocomplete="off" placeholder="例如：期末复习"></div>' +
+      '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
+      '<button class="btn primary" data-act="create-quick-category">' + icon('check') + '创建</button></div>');
+    setTimeout(() => { const el = $('quickCatName'); if (el) { try { el.focus(); } catch (e) {} } }, 80);
+  }
+
+  function createQuickCategory() {
+    const input = $('quickCatName');
+    const name = normalizeCategory(input && input.value);
+    if (!name) { toast('先输入分类名称'); if (input) input.focus(); return; }
+    if (name === '待分类') { toast('“待分类”是默认分类，不能新建'); return; }
+    if (categoryNames().indexOf(name) >= 0) {
+      closeModal();
+      fileCategory = name;
+      renderFiles();
+      toast('分类已存在，已经帮你切过去');
+      return;
+    }
+    ensureCategory(name);
+    save();
+    closeModal();
+    fileCategory = name;
+    renderFiles();
+    toast('分类已创建：' + name);
+  }
+
   function refreshCategoryViews() {
     if (tab === 'files') renderFiles();
     else if (tab === 'records') renderRecords();
@@ -1500,40 +1581,129 @@
     return ext === '.txt' || ext === '.md';
   }
 
+  // 分类选择条：点一下就选中，不用弹出原生的下拉框
+  function catChipBar(prefix, selected) {
+    const cats = categoryNames();
+    const sel = normalizeCategory(selected);
+    if (sel && sel !== '待分类' && cats.indexOf(sel) < 0) cats.push(sel);
+    const barId = prefix.replace(/-([a-z])/g, (m, c) => c.toUpperCase()) + 'CatBar';
+    let html = '<div class="chip-bar" id="' + barId + '">' +
+      '<button class="chip ' + (!sel || sel === '待分类' ? 'on' : '') + '" data-act="' + prefix + '-cat" data-cat="">待分类</button>';
+    cats.forEach((c) => {
+      html += '<button class="chip ' + (sel === c ? 'on' : '') + '" data-act="' + prefix + '-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+    });
+    return html + '<button class="chip add" data-act="' + prefix + '-newcat">' + icon('plus') + '新建</button></div>';
+  }
+
+  function selectCategoryChip(barId, name) {
+    const bar = $(barId);
+    if (!bar) return;
+    const target = normalizeCategory(name);
+    Array.prototype.forEach.call(bar.querySelectorAll('.chip'), (x) => {
+      const v = x.getAttribute('data-cat');
+      if (v === null) return;
+      x.classList.toggle('on', (v || '') === target || (target === '待分类' && !v));
+    });
+    const on = bar.querySelector('.chip.on');
+    if (on && on.scrollIntoView) { try { on.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+  }
+
+  function addCategoryChip(barId, act, name) {
+    const bar = $(barId);
+    if (!bar) return;
+    const c = normalizeCategory(name);
+    if (!c) return;
+    const exist = Array.prototype.some.call(bar.querySelectorAll('.chip[data-cat]'), (x) => x.getAttribute('data-cat') === c);
+    if (exist) return;
+    const el = document.createElement('button');
+    el.className = 'chip';
+    el.setAttribute('data-act', act);
+    el.setAttribute('data-cat', c);
+    el.textContent = c;
+    const add = bar.querySelector('.chip.add');
+    bar.insertBefore(el, add || null);
+  }
+
+  function fmtPickedFile(f) {
+    if (!f) return '';
+    return fmtSize(f.size);
+  }
+
+  function updatePaperPickZone(f) {
+    const zone = $('pickZone');
+    const title = $('pickZoneTitle');
+    const sub = $('pickZoneSub');
+    if (!zone || !title || !sub) return;
+    if (!f) {
+      zone.classList.remove('picked', 'warn');
+      title.textContent = '点这里选择文件';
+      sub.textContent = 'PDF、Word（docx）、图片、txt / md，单个不超过 25MB';
+      return;
+    }
+    const ext = ('.' + String(f.name || '').split('.').pop()).toLowerCase();
+    zone.classList.add('picked');
+    title.textContent = f.name;
+    if (ext === '.doc') {
+      zone.classList.add('warn');
+      sub.textContent = '旧版 .doc 可能打不开，建议另存为 .docx 再传 · ' + fmtPickedFile(f);
+    } else {
+      zone.classList.remove('warn');
+      sub.textContent = '已选 ' + fmtPickedFile(f) + ' · 点一下可以换文件';
+    }
+  }
+
   function openNewPaper(prefill) {
     prefill = prefill || {};
-    const cats = categoryNames();
-    const options = cats.map((c) => '<option value="' + esc(c) + '"></option>').join('');
     const useText = !!prefill.text;
-    openModal('<h3>' + (prefill.title || '新建试卷') + '</h3>' +
-      '<div class="field"><label>试卷名称</label><input id="paperName" class="text" maxlength="80" placeholder="例如：数据库期末卷" value="' + esc(prefill.name || '') + '"></div>' +
-      '<div class="field"><label>分类</label><input id="paperCategory" class="text" list="paperCats" maxlength="20" placeholder="例如：期末试卷" value="' + esc(prefill.category || '') + '"><datalist id="paperCats">' + options + '</datalist></div>' +
-      (useText ? '<input type="hidden" id="paperPrefillText" value="' + esc(prefill.text) + '">' : '') +
+    const cat = normalizeCategory(prefill.category);
+    openModal('<div class="sheet-head"><h3>' + esc(prefill.title || '新建资料') + '</h3>' +
+      '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="sub">试卷、参考资料、笔记、日记都能放</div>' +
+      '<div class="field"><label>名称</label>' +
+      '<input id="paperName" class="text plain" maxlength="80" placeholder="例如：数据库期末卷" value="' + esc(prefill.name || '') + '"></div>' +
+      '<div class="field"><label>分类</label>' + catChipBar('paper-pick', cat) +
+      '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
+      '<div class="cat-create hidden" id="paperNewCatBox">' +
+      '<input id="paperNewCatName" class="text" maxlength="20" autocomplete="off" placeholder="新分类名称">' +
+      '<button class="btn primary small" data-act="paper-create-cat">' + icon('check') + '创建</button></div></div>' +
       '<div class="field"><label>内容</label>' +
-      '<div class="seg"><button class="' + (useText ? '' : 'on') + '" data-act="paper-kind" data-kind="file">上传文件</button>' +
-      '<button class="' + (useText ? 'on' : '') + '" data-act="paper-kind" data-kind="text">粘贴文本</button></div>' +
-      '<div id="paperFileBox" class="' + (useText ? 'hidden' : '') + '"><input type="file" id="paperFile" class="paper-file" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md">' +
-      '<div class="hint">支持 PDF、Word、图片或文本文件，单文件不超过 25MB。</div></div>' +
-      '<div id="paperTextBox" class="' + (useText ? '' : 'hidden') + '"><textarea id="paperText" class="text" rows="8" placeholder="把试卷内容粘贴到这里">' + esc(prefill.text || '') + '</textarea></div></div>' +
+      '<div class="kind-cards">' +
+      '<button class="kind-card' + (useText ? '' : ' on') + '" data-act="paper-kind" data-kind="file">' + icon('upload') +
+      '<b>上传文件</b><span>PDF / Word / 图片</span></button>' +
+      '<button class="kind-card' + (useText ? ' on' : '') + '" data-act="paper-kind" data-kind="text">' + icon('list') +
+      '<b>写文本</b><span>直接输入或粘贴</span></button></div>' +
+      '<div id="paperFileBox"' + (useText ? ' class="hidden"' : '') + '>' +
+      '<label class="pick-zone" id="pickZone" for="paperFile">' + icon('upload') +
+      '<b id="pickZoneTitle">点这里选择文件</b>' +
+      '<span id="pickZoneSub">PDF、Word（docx）、图片、txt / md，单个不超过 25MB</span></label>' +
+      '<input type="file" id="paperFile" class="file-hidden" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md">' +
+      '</div>' +
+      '<div id="paperTextBox"' + (useText ? '' : ' class="hidden"') + '>' +
+      '<textarea id="paperText" class="text" rows="9" placeholder="把内容写在这里，或者从别处粘贴过来">' + esc(prefill.text || '') + '</textarea>' +
+      '<div class="hint">会存成一份文本，之后还能直接改。</div></div></div>' +
+      '<div class="field"><label>备注（可选）</label>' +
+      '<input id="paperNote" class="text plain" maxlength="120" placeholder="一句话说明，比如来源、年份" value="' + esc(prefill.note || '') + '"></div>' +
+      '<div class="hint">也可以在其他 App 里把文件分享到「资料与记录」，会自动存进来。</div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
       '<button class="btn primary" data-act="save-paper">' + icon('check') + '保存</button></div>');
-    setTimeout(() => {
-      const el = $('paperName');
-      if (el && !el.value) el.focus();
-    }, 50);
   }
 
   function openEditPaper(id) {
     const f = db.filesCache.find((x) => x.id === id);
     if (!f) return;
     const textPaper = isTextFile(f);
-    const options = categoryNames().map((c) => '<option value="' + esc(c) + '"></option>').join('');
-    openModal('<h3>编辑试卷</h3>' +
-      '<div class="field"><label>试卷名称</label><input id="editPaperName" class="text" maxlength="80" value="' + esc(f.name) + '"></div>' +
-      '<div class="field"><label>分类</label><input id="editPaperCategory" class="text" list="editPaperCats" maxlength="20" value="' + esc(f.category === '待分类' ? '' : (f.category || '')) + '"><datalist id="editPaperCats">' + options + '</datalist></div>' +
-      (textPaper ? '<div class="field"><label>正文</label><textarea id="editPaperText" class="text" rows="14" placeholder="试卷内容">正在读取…</textarea>' +
-        '<div class="hint">保存后会覆盖这份文本试卷，版本号加 1。</div></div>' : '') +
-      '<div class="field"><label>备注</label><textarea id="editPaperNote" class="text" rows="3" placeholder="可选">' + esc(f.note || '') + '</textarea></div>' +
+    const cat = normalizeCategory(f.category === '待分类' ? '' : (f.category || ''));
+    openModal('<div class="sheet-head"><h3>编辑资料</h3>' +
+      '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="field"><label>名称</label><input id="editPaperName" class="text plain" maxlength="80" value="' + esc(f.name) + '"></div>' +
+      '<div class="field"><label>分类</label>' + catChipBar('edit-pick', cat) +
+      '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
+      '<div class="cat-create hidden" id="editNewCatBox">' +
+      '<input id="editNewCatName" class="text" maxlength="20" autocomplete="off" placeholder="新分类名称">' +
+      '<button class="btn primary small" data-act="edit-create-cat">' + icon('check') + '创建</button></div></div>' +
+      (textPaper ? '<div class="field"><label>正文</label><textarea id="editPaperText" class="text plain" rows="14" placeholder="内容">正在读取…</textarea>' +
+        '<div class="hint">保存后会覆盖这份文本，版本号加 1。</div></div>' : '') +
+      '<div class="field"><label>备注（可选）</label><input id="editPaperNote" class="text plain" maxlength="120" placeholder="一句话说明" value="' + esc(f.note || '') + '"></div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
       '<button class="btn primary" data-act="save-paper-edit" data-id="' + esc(id) + '">' + icon('check') + '保存</button></div>');
     if (textPaper) {
@@ -1602,7 +1772,7 @@
 
     let html = '<div class="top"><h1>资料<span class="sub">' + db.filesCache.length + ' 份</span></h1>' +
       '<button class="btn ghost small" data-act="manage-categories">' + icon('tag') + '分类管理</button></div>' +
-      '<div class="material-actions"><button class="btn primary" data-act="new-paper">' + icon('plus') + '新建试卷</button>' +
+      '<div class="material-actions"><button class="btn primary" data-act="new-paper">' + icon('plus') + '新建</button>' +
       '<button class="icon-btn" data-act="sync-files" title="刷新">' + icon('refresh') + '</button></div>';
 
     html += '<div class="cat-bar"><button class="chip ' + (!fileCategory ? 'on' : '') + '" data-act="paper-cat" data-cat="">全部</button>';
@@ -1612,15 +1782,15 @@
     html += '<button class="chip add" data-act="new-category">' + icon('plus') + '分类</button></div>';
 
     html += '<div class="explorer-toolbar"><label class="explorer-search">' + icon('search') +
-      '<input id="fileSearch" class="text" placeholder="搜索试卷" value="' + esc(fileQuery) + '"></label>' +
+      '<input id="fileSearch" class="text" placeholder="搜索资料" value="' + esc(fileQuery) + '"></label>' +
       (db.trashCache.length ? '<button class="tool-btn" data-act="open-trash">' + icon('trash') + '垃圾站 <b>' + db.trashCache.length + '</b></button>' : '') +
       '</div>';
 
     if (!list.length) {
-      const empty = db.filesCache.length ? '没有匹配的试卷' : '还没有资料';
+      const empty = db.filesCache.length ? '没有匹配的资料' : '还没有资料';
       html += '<div class="empty"><h2>' + empty + '</h2><p>' +
-        (db.filesCache.length ? '换个关键词或分类试试。' : '新建一份试卷，上传 PDF / Word / 图片，或者直接粘贴文本。') + '</p>' +
-        (db.filesCache.length ? '' : '<button class="btn primary" data-act="new-paper">新建第一份试卷</button>') + '</div>';
+        (db.filesCache.length ? '换个关键词或分类试试。' : '新建一份资料，上传 PDF / Word / 图片，或者直接写文本。') + '</p>' +
+        (db.filesCache.length ? '' : '<button class="btn primary" data-act="new-paper">新建第一份资料</button>') + '</div>';
       view.innerHTML = html;
       return;
     }
@@ -1819,7 +1989,7 @@
     meta.category = opts.presetCategory || (old ? old.category : '') || '待分类';
     ensureCategory(meta.category);
     meta.tags = old && Array.isArray(old.tags) ? old.tags : [];
-    meta.note = old ? (old.note || '') : '';
+    meta.note = opts.note != null ? opts.note : (old ? (old.note || '') : '');
     meta.version = old ? (Number(old.version) || 1) + 1 : 1;
     meta.updatedAt = now;
     meta.__local = true;
@@ -1831,7 +2001,7 @@
     return meta;
   }
 
-  async function uploadFile(file, replaceId, presetCategory, deferSync, rawUpload, presetName) {
+  async function uploadFile(file, replaceId, presetCategory, deferSync, rawUpload, presetName, presetNote) {
     if (!file) return false;
     let f = file;
     let savedMsg = rawUpload ? ' · 原图上传' : '';
@@ -1852,6 +2022,7 @@
         replaceId: old ? old.id : null,
         presetCategory: presetCategory,
         presetName: presetName,
+        note: presetNote,
       });
       toast((replaceId ? '已替换，版本 +1' : '已保存到本机') + savedMsg);
       replaceFileId = null;
@@ -2671,7 +2842,8 @@
 
   // ── 弹层 ─────────────────────────────────────────────────
   function openModal(html) {
-    modalBody.innerHTML = html;
+    // 底部操作条是 sticky 的，末尾留出等高的空白，最后一项才不会被按钮压住
+    modalBody.innerHTML = /class="actions"/.test(html) ? html + '<div class="actions-gap" aria-hidden="true"></div>' : html;
     modal.classList.remove('hidden');
   }
   function closeModal() {
@@ -3095,7 +3267,47 @@
     if (act === 'manage-categories') { openCategoryManager(); return; }
     if (act === 'import-shared') { (async () => { await importSharedItems(); })(); return; }
     if (act === 'cancel-shared') { ignoreShared(); return; }
-    if (act === 'new-category') { openCategoryManager({ focusCreate: true }); return; }
+    if (act === 'new-category') { openQuickCategory(); return; }
+    if (act === 'create-quick-category') { createQuickCategory(); return; }
+    const pickCfg = {
+      'paper-pick': { bar: 'paperPickCatBar', hidden: 'paperCategory', box: 'paperNewCatBox', input: 'paperNewCatName', create: 'paper-create-cat' },
+      'record-pick': { bar: 'recordPickCatBar', hidden: 'recordCategory', box: 'recordNewCatBox', input: 'recordNewCatName', create: 'record-create-cat' },
+      'edit-pick': { bar: 'editPickCatBar', hidden: 'editPaperCategory', box: 'editNewCatBox', input: 'editNewCatName', create: 'edit-create-cat' },
+    };
+    const pickPrefix = Object.keys(pickCfg).find((k) =>
+      act === k + '-cat' || act === k + '-newcat' || act === pickCfg[k].create);
+    if (pickPrefix) {
+      const cfg = pickCfg[pickPrefix];
+      const hidden = $(cfg.hidden);
+      if (act === pickPrefix + '-cat') {
+        const v = b.getAttribute('data-cat') || '';
+        if (hidden) hidden.value = v;
+        selectCategoryChip(cfg.bar, v);
+        const box = $(cfg.box);
+        if (box) box.classList.add('hidden');
+        return;
+      }
+      const box = $(cfg.box);
+      const inp = $(cfg.input);
+      if (act === pickPrefix + '-newcat') {
+        if (!box) return;
+        box.classList.remove('hidden');
+        if (inp) { inp.value = ''; setTimeout(() => { try { inp.focus(); } catch (e) {} }, 40); }
+        return;
+      }
+      const name = normalizeCategory(inp ? inp.value : '');
+      if (!name) { toast('先写分类名称'); return; }
+      if (name === '待分类') { toast('“待分类”是默认分类'); return; }
+      ensureCategory(name);
+      save();
+      addCategoryChip(cfg.bar, pickPrefix + '-cat', name);
+      selectCategoryChip(cfg.bar, name);
+      if (hidden) hidden.value = name;
+      if (box) box.classList.add('hidden');
+      if (inp) inp.value = '';
+      toast('分类已就绪：' + name);
+      return;
+    }
     if (act === 'create-category') { createCategoryFromInput(); return; }
     if (act === 'rename-category') {
       const oldName = b.getAttribute('data-cat') || '';
@@ -3149,7 +3361,7 @@
         const f = db.filesCache.find((x) => x.id === id);
         if (!f) return;
         const name = (($('editPaperName') || {}).value || '').trim();
-        if (!name) { toast('试卷名称不能为空'); return; }
+        if (!name) { toast('名称不能为空'); return; }
         const category = (($('editPaperCategory') || {}).value || '').trim() || '待分类';
         const note = (($('editPaperNote') || {}).value || '').trim();
         const now = new Date().toISOString();
@@ -3158,7 +3370,7 @@
           const body = el ? el.value : '';
           if (body === '正在读取…') { toast('正文还在读取，请稍等一下'); return; }
           if (!body.trim()) { toast('正文不能为空'); return; }
-          const base = name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || '试卷';
+          const base = name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || '资料';
           const ext = f.ext === '.md' ? '.md' : '.txt';
           const file = new File([body], base + ext, { type: ext === '.md' ? 'text/markdown' : 'text/plain' });
           try {
@@ -3206,26 +3418,28 @@
       (async () => {
         const name = (($('paperName') || {}).value || '').trim();
         const category = (($('paperCategory') || {}).value || '').trim() || '待分类';
+        const note = (($('paperNote') || {}).value || '').trim();
         const kindBtn = document.querySelector('[data-act="paper-kind"].on');
         const kind = kindBtn ? kindBtn.getAttribute('data-kind') : 'file';
-        if (!name) { toast('先写试卷名称'); return; }
+        if (!name) { toast('先写个名称'); return; }
         if (kind === 'text') {
           const text = (($('paperText') || {}).value || '').trim();
-          if (!text) { toast('先粘贴试卷内容'); return; }
-          const base = name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || '试卷';
+          if (!text) { toast('先写点内容'); return; }
+          const base = name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || '资料';
           const file = new File([text], base + '.txt', { type: 'text/plain' });
-          await uploadFile(file, null, category, false, false, name);
+          await uploadFile(file, null, category, false, false, name, note);
         } else {
           const input = $('paperFile');
           const file = input && input.files && input.files[0];
           if (!file) { toast('先选择要上传的文件'); return; }
-          await uploadFile(file, null, category, false, false, name);
+          await uploadFile(file, null, category, false, false, name, note);
         }
       })();
       return;
     }
     if (act === 'new-record') { openRecordModal(''); return; }
     if (act === 'edit-record') { openRecordModal(b.getAttribute('data-id')); return; }
+    if (act === 'record-history') { openRecordHistory(b.getAttribute('data-id')); return; }
     if (act === 'record-filter') {
       recordFilter = b.getAttribute('data-cat') || '';
       renderRecords();
@@ -3239,7 +3453,8 @@
       if (hidden) { hidden.value = id; hidden.setAttribute('data-name', name); }
       if (input) input.value = name;
       const cat = $('recordCategory');
-      if (cat && !cat.value.trim()) cat.value = b.getAttribute('data-cat') || '';
+      const catName = b.getAttribute('data-cat') || '';
+      if (cat && !cat.value.trim()) { cat.value = catName; selectCategoryChip('recordPickCatBar', catName); }
       const box = $('recordPaperResults');
       if (box) box.classList.add('hidden');
       return;
@@ -3271,12 +3486,18 @@
       const now = new Date().toISOString();
       if (id) {
         const rec = (db.records || []).find((x) => x.id === id);
-        if (rec) Object.assign(rec, { paperId: paperId, paperName: paperName, category: category, content: content, updatedAt: now });
+        if (rec) {
+          const before = String(rec.content || '').length;
+          pushRecordHistory(rec, content.length - before);
+          Object.assign(rec, { paperId: paperId, paperName: paperName, category: category, content: content, updatedAt: now });
+        }
       } else {
-        db.records.push({
+        const rec = {
           id: uid(), paperId: paperId, paperName: paperName, category: category,
           content: content, createdAt: now, updatedAt: now,
-        });
+        };
+        pushRecordHistory(rec, content.length, true);
+        db.records.push(rec);
       }
       save();
       closeModal();
@@ -3668,6 +3889,17 @@
       updateCategorySelection();
       return;
     }
+    if (el.id === 'paperFile') {
+      const f = el.files && el.files[0];
+      updatePaperPickZone(f);
+      if (f) {
+        const nameEl = $('paperName');
+        if (nameEl && !nameEl.value.trim()) {
+          nameEl.value = String(f.name || '').replace(/\.[^.]+$/, '').slice(0, 80);
+        }
+      }
+      return;
+    }
     if (el.classList && el.classList.contains('cat-check')) updateCategorySelection();
   });
 
@@ -3676,6 +3908,23 @@
     if (e.key === 'Enter' && e.target && e.target.id === 'newCatName') {
       e.preventDefault();
       createCategoryFromInput();
+      return;
+    }
+    if (e.key === 'Enter' && e.target && e.target.id === 'quickCatName') {
+      e.preventDefault();
+      createQuickCategory();
+      return;
+    }
+    if (e.key === 'Enter' && e.target && e.target.id === 'paperNewCatName') {
+      e.preventDefault();
+      const btn = document.querySelector('[data-act="paper-create-cat"]');
+      if (btn) btn.click();
+      return;
+    }
+    if (e.key === 'Enter' && e.target && e.target.id === 'recordNewCatName') {
+      e.preventDefault();
+      const btn = document.querySelector('[data-act="record-create-cat"]');
+      if (btn) btn.click();
       return;
     }
     if (e.key === 'Enter' && e.target && ['authName', 'authPin', 'authInvite'].includes(e.target.id)) {

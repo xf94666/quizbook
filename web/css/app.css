@@ -1171,3 +1171,75 @@ body.theme-dark .btn.danger:active { background: #c73338; }
   padding: 10px 0 4px;
   margin-top: 10px;
 }
+
+/* ── 新建页表单（0.2.7）：不弹原生下拉、点选分类、文件区更好按 ── */
+.chip-bar {
+  display: flex; gap: 7px; overflow-x: auto; padding: 2px 0;
+  -webkit-overflow-scrolling: touch;
+}
+.chip-bar::-webkit-scrollbar { display: none; }
+.chip-bar .chip { flex: none; height: 32px; }
+.kind-cards { display: flex; gap: 10px; margin-bottom: 10px; }
+.kind-card {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); color: var(--ink); text-align: left;
+}
+.kind-card .ico { width: 20px; height: 20px; color: var(--muted); margin-bottom: 2px; }
+.kind-card b { font-size: 14px; font-weight: 600; }
+.kind-card span { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.kind-card.on { border-color: var(--green); background: var(--green-soft); }
+.kind-card.on .ico, .kind-card.on b, .kind-card.on span { color: var(--green); }
+.pick-zone {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  padding: 22px 14px; border: 1.5px dashed var(--line); border-radius: 12px;
+  background: #fafcff; text-align: center;
+}
+.pick-zone .ico { width: 24px; height: 24px; color: var(--green); }
+.pick-zone b { font-size: 14px; font-weight: 600; word-break: break-all; line-height: 1.4; }
+.pick-zone span { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.pick-zone.picked { border-style: solid; border-color: var(--green); background: var(--green-soft); }
+.pick-zone.warn b { color: #b45309; }
+body.theme-dark .pick-zone { background: #101a24; }
+body.theme-dark .pick-zone.picked { background: var(--green-soft); }
+
+/* ── 0.2.7 表单留白与下划线输入（参考“添加待办”风格） ── */
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sheet-head h3 { margin: 0; font-size: 19px; }
+.sheet-head .icon-btn { width: 32px; height: 32px; flex: none; }
+input.text.plain, textarea.text.plain {
+  width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  background: transparent; padding: 10px 2px; font-size: 15px; resize: none;
+}
+input.text.plain:focus, textarea.text.plain:focus { border-bottom-color: var(--green); }
+textarea.text.plain { line-height: 1.65; min-height: 140px; }
+body.theme-dark input.text.plain, body.theme-dark textarea.text.plain {
+  background: transparent; border-bottom-color: #2a3846; color: var(--ink);
+}
+body.theme-dark input.text.plain:focus, body.theme-dark textarea.text.plain:focus { border-bottom-color: var(--green); }
+.record-meta {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; color: var(--muted); font-size: 11.5px;
+}
+.record-meta .ico { width: 13px; height: 13px; }
+.record-meta .text-btn { margin-left: auto; color: var(--green); padding: 4px 2px; }
+.hist-list { display: flex; flex-direction: column; margin: 4px 0 6px; max-height: 54vh; overflow: auto; }
+.hist-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 12.5px;
+}
+.hist-row:last-child { border-bottom: 0; }
+.hist-time { color: var(--muted); flex: none; }
+.hist-delta { margin-left: auto; font-weight: 600; color: var(--green); }
+.hist-delta.down { color: #c8372f; }
+.hist-delta.first { color: var(--muted); }
+.hist-size { flex: none; color: var(--muted); }
+
+.actions-gap { height: 68px; }
+body.theme-dark .actions-gap { background: transparent; }
+
+/* 平板/桌面：弹层够高，底部按钮不再悬浮，避免压住最后一项 */
+@media (min-width: 720px) {
+  .modal-body .actions { position: static; background: transparent; padding-bottom: 0; }
+  .actions-gap { display: none; }
+}
