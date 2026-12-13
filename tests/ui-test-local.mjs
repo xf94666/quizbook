@@ -719,6 +719,27 @@ check('关于只保留更新与 GitHub', text.includes('检查更新') && text.i
 await click('[data-act="close-modal"]');
 await sleep(200);
 
+// 设置行整行可点：点左侧文字（不点右边按钮）也应该进分类管理
+const rowHit = await evalJs(`(() => {
+  const row = [...document.querySelectorAll('.setting-row')].find((r) => r.innerText.includes('分类管理'));
+  if (!row) return 'no-row';
+  const t = row.querySelector('.setting-title');
+  if (!t) return 'no-title';
+  t.click();
+  return 'ok';
+})()`);
+await sleep(300);
+text = await modalText();
+check('点设置行左边文字也能进分类管理', rowHit === 'ok' && text.includes('分类管理'), rowHit + ' | ' + text.slice(0, 80));
+
+// 安卓返回键：有弹层先关弹层（不能直接退应用），没有弹层才交回系统
+const backOpen = await evalJs(`window.__qbBack ? window.__qbBack() : 'none'`);
+await sleep(250);
+const modalGone = await evalJs(`(() => document.getElementById('modal').classList.contains('hidden'))()`);
+check('返回键先关掉弹层、不退出应用', backOpen === true && modalGone === true, JSON.stringify({ backOpen, modalGone }));
+const backIdle = await evalJs(`window.__qbBack ? window.__qbBack() : 'none'`);
+check('没有弹层时返回键交回系统', backIdle === false, String(backIdle));
+
 await click('#tabs button[data-tab="files"]');
 await sleep(250);
 const png = path.join(outDir, 'local-tiny.png');
