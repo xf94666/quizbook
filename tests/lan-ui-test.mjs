@@ -185,6 +185,15 @@ await sleep(300);
 const aBack = await A.eval(`(() => ({ hasCode: !!document.getElementById('lanCodeInput'), btn: [...document.querySelectorAll('[data-act="lan-pair"]')].map((b) => b.textContent.trim()).join('|') }))()`);
 check('切回“用配对码”后配对码输入框回来', aBack.hasCode === true && aBack.btn.indexOf('请求配对') >= 0, aBack);
 
+// A 先给账户起个名，局域网里对方应该看到这个名字
+await A.click('[data-act="account-rename"]');
+await sleep(300);
+await A.eval(`(() => { document.getElementById('accountNameInput').value = '小王的题库'; return true; })()`);
+await A.click('[data-act="account-rename-save"]');
+await sleep(500);
+const aAcc = await A.modal();
+check('同步页里能看到自己的账户名', aAcc.includes('小王的题库'), aAcc.replace(/\n/g, ' | ').slice(0, 120));
+
 // A 填 B 的地址和配对码，请求配对
 await A.eval(`(() => { document.getElementById('lanAddr').value = '127.0.0.1:${PB}'; document.getElementById('lanCodeInput').value = '${selfB.code}'; return true; })()`);
 await A.click('[data-act="lan-pair"]');
@@ -200,6 +209,7 @@ for (let i = 0; i < 20; i++) {
 }
 check('B 收到配对请求并显示', bSeen.includes('待确认的配对'));
 check('B 看到请求来自 A', bSeen.includes('这台电脑'), bSeen.replace(/\n/g, ' | ').slice(0, 120));
+check('B 看到对方的账户名', bSeen.includes('小王的题库'), bSeen.replace(/\n/g, ' | ').slice(0, 160));
 
 await B.click('[data-act="lan-pair-yes"]');
 await sleep(1200);

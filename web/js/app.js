@@ -76,6 +76,7 @@
 
   const ICON_PATHS = {
     plus: '<path d="M12 5v14M5 12h14"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6 7-6s7 2 7 6"/>',
     tag: '<path d="M20.5 12.5 12.5 20.5 3.5 11.5V3.5h8l9 9z"/><circle cx="7.5" cy="7.5" r="1.3"/>',
     pencil: '<path d="m4 20 4-1 10-10-3-3-10 10-1 4z"/><path d="m12 6 3 3"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
@@ -1155,9 +1156,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.3';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.4';
     } catch (e) {}
-    return '0.4.3';
+    return '0.4.4';
   }
 
   function renderMe() {
@@ -1168,10 +1169,17 @@
     const installOk = canInstallUpdates();
     const nativeApp = QB.hasNative();
     const catCount = categoryNames().length;
+    const accName = accountName();
+    const accTitle = accName || '未命名账户';
+    const accSub = '账户 ID · ' + accountShortId() + ' · 资料与记录只保存在这台设备';
     let html = '<div class="top"><h1>我的</h1></div>' +
-      '<div class="me-card"><span class="me-avatar">本</span>' +
-      '<div class="me-id"><b>本机</b><span>资料与记录只保存在这台手机</span></div></div>' +
+      '<div class="me-card"><span class="me-avatar">' + esc((accName || '账').slice(0, 1)) + '</span>' +
+      '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div>' +
+      '<button class="btn small" data-act="account-rename">改名</button></div>' +
       '<div class="settings-group">' +
+      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('user') + '账户名</div>' +
+      '<div class="setting-value">' + esc(accName || '还没命名，局域网里显示设备名') + ' · 局域网同步中对方会看到这个名字</div></div>' +
+      '<button class="btn small" data-act="account-rename">修改</button></div>' +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('palette') + '外观</div>' +
       '<div class="setting-value">默认浅色，可切换深色</div></div>' +
       '<div class="seg theme-seg">' +
@@ -3622,6 +3630,16 @@
     if (act === 'go-me') { showTab('me'); return; }
     if (act === 'go-files') { showTab('files'); return; }
     if (act === 'go-records') { showTab('records'); return; }
+    if (act === 'account-rename') { openAccountRename(); return; }
+    if (act === 'account-rename-save') {
+      const v = String(($('accountNameInput') || {}).value || '').trim();
+      accountSaveName(v);
+      closePicker();
+      if (tab === 'me') renderMe();
+      if (lanPage) renderLanPage();
+      toast(v ? '账户名已改成 ' + v : '已清空账户名，局域网里显示设备名');
+      return;
+    }
     if (act === 'set-theme') {
       applyTheme(b.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', true);
       if (tab === 'me') renderMe();
@@ -4418,6 +4436,47 @@
     }
   });
 
+  // ── 账户（单机）：账户名会出现在局域网里，让对面认得出是同一个账户 ─────────
+  // 现在只有名字和 id；以后多设备同步（服务器时间戳）会用同一个 id 串起来
+  const ACCOUNT_KEY = 'qb.account.v1';
+  let accountDb = null;
+  function accountLoad() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(ACCOUNT_KEY) || 'null'); } catch (e) {}
+    if (!d || typeof d !== 'object') d = {};
+    if (!d.id) d.id = 'ac-' + uid();
+    if (typeof d.name !== 'string') d.name = '';
+    if (!d.createdAt) d.createdAt = Date.now();
+    return d;
+  }
+  function accountSave() {
+    try { localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accountDb)); } catch (e) {}
+  }
+  function accountName() { return String((accountDb && accountDb.name) || '').trim(); }
+  function accountShortId() { return String((accountDb && accountDb.id) || '').replace(/^ac-/, '').slice(-6); }
+  // 没命名时退回设备名，保证哪里都有个能看懂的称呼
+  function accountLabel() { return accountName() || (lanDb && lanDb.name) || '未命名账户'; }
+  function accountForLan() { return { id: accountDb ? accountDb.id : '', name: accountLabel() }; }
+
+  function openAccountRename() {
+    const cur = accountName();
+    showPicker('<div class="picker-head"><b>账户名</b></div>' +
+      '<div class="picker-body"><div class="field"><label>名字</label>' +
+      '<input id="accountNameInput" class="text" maxlength="20" autocomplete="off" placeholder="例如 小王的题库" value="' + esc(cur) + '">' +
+      '<div class="hint">这个名字会显示在局域网同步里，对方靠它认出是哪台设备。留空则显示设备名。</div></div></div>' +
+      '<div class="picker-new"><button class="btn" data-act="close-picker">取消</button>' +
+      '<button class="btn primary" data-act="account-rename-save">保存</button></div>');
+  }
+  function accountSaveName(name) {
+    accountDb.name = String(name || '').trim().slice(0, 20);
+    accountDb.updatedAt = Date.now();
+    accountSave();
+    // 电脑端页面：同步给正在跑的服务，平板读 /qb/info 才能看到这个名字
+    if (lanHost) {
+      try { lanHttp('/host/code', 'POST', { account: accountDb.name, accountId: accountDb.id }); } catch (e) {}
+    }
+  }
+
   // ── 局域网同步：配对 → 选方向/文件 → 双方确认 → 传数据 ────────────
   const LAN_KEY = 'qb.lan.v1';
   const LAN_PORT = 8787;
@@ -4449,6 +4508,7 @@
     return d;
   }
   if (!lanDb) lanDb = lanLoad();
+  if (!accountDb) accountDb = accountLoad();
 
   // 电脑端：页面由 tools/lan-host.mjs 提供（地址就是 8787），服务由 Node 进程跑，
   // 这里页面自己不能再开端口，需要把"本机服务"切到那个进程上。
@@ -4468,6 +4528,8 @@
       if (r.code) lanDb.code = String(r.code);
       if (r.id) lanDb.id = r.id;
       if (r.name) lanDb.name = r.name;
+      if (r.account && !accountName()) { accountDb.name = String(r.account).slice(0, 20); accountSave(); }
+      if (r.accountId && !accountDb.syncedId) { accountDb.syncedId = String(r.accountId); accountSave(); }
       lanDb.port = LAN_PORT;
       const pr = await lanHttp('/host/peers', 'GET');
       if (pr && Array.isArray(pr.peers)) {
@@ -4703,6 +4765,7 @@
         // 不返回配对码：配对码只显示在本机屏幕上，不能让局域网里任何人一问就有
         lanReplyTo(id, 200, {
           ok: true, id: lanDb.id, name: lanDb.name, port: lanDb.port,
+          account: accountLabel(), accountId: accountDb ? accountDb.id : '',
           version: appVersion(),
           records: (db.records || []).length,
           files: (db.filesCache || []).length,
@@ -4942,6 +5005,8 @@
       (srv.running ? '服务已开启' : '服务未开启') + '</span></div>' +
       '<div class="lan-line"><span>设备名</span><em>' + esc(lanDb.name) + '</em>' +
       '<button class="text-btn" data-act="lan-rename">改名</button></div>' +
+      '<div class="lan-line"><span>账户</span><em>' + esc(accountLabel()) + '</em>' +
+      '<button class="text-btn" data-act="account-rename">改名</button></div>' +
       '<div class="lan-line"><span>地址</span><em>' + esc(srv.running ? (lanSelfAddr() + ':' + (srv.port || LAN_PORT)) : '开启后显示') + '</em></div>' +
       '<div class="lan-line"><span>配对码</span><em class="lan-code">' + esc(lanDb.code) + '</em>' +
       '<button class="text-btn" data-act="lan-new-code">换一个</button></div>' +
@@ -4978,13 +5043,18 @@
 
     if (pairReqs.length) {
       html += '<div class="lan-card"><div class="lan-card-head"><b>待确认的配对</b><span>' + pairReqs.length + ' 个</span></div>' +
-        pairReqs.map((it) => '<div class="lan-pending' + (it.via === 'confirm' ? ' needs-eye' : '') + '">' +
-          '<div class="lan-pending-main"><b>' + esc((it.from && it.from.name) || '一台设备') + '</b>' +
-          '<span>' + esc((it.from && it.from.addr) || '局域网内设备') + ' 想和这台设备配对' +
-          (it.via === 'confirm' ? '（对方没有输入配对码，直接请求确认；不认识就别接受）' : '') + '</span></div>' +
-          '<div class="lan-acts"><button class="btn small" data-act="lan-pair-no" data-id="' + esc(it.requestId) + '">拒绝</button>' +
-          '<button class="btn primary small" data-act="lan-pair-yes" data-id="' + esc(it.requestId) + '">接受</button></div>' +
-          '</div>').join('') + '</div>';
+        pairReqs.map((it) => {
+          const accName = (it.from && it.from.account && it.from.account.name) || '';
+          const devName = (it.from && it.from.name) || '';
+          return '<div class="lan-pending' + (it.via === 'confirm' ? ' needs-eye' : '') + '">' +
+            '<div class="lan-pending-main"><b>' + esc(accName || devName || '一台设备') + '</b>' +
+            '<span>' + (accName && devName ? esc(devName) + ' · ' : '') +
+            esc((it.from && it.from.addr) || '局域网内设备') + ' 想和这台设备配对' +
+            (it.via === 'confirm' ? '（对方没有输入配对码，直接请求确认；不认识就别接受）' : '') + '</span></div>' +
+            '<div class="lan-acts"><button class="btn small" data-act="lan-pair-no" data-id="' + esc(it.requestId) + '">拒绝</button>' +
+            '<button class="btn primary small" data-act="lan-pair-yes" data-id="' + esc(it.requestId) + '">接受</button></div>' +
+            '</div>';
+        }).join('') + '</div>';
     }
 
     if (planReqs.length) {
@@ -5010,7 +5080,7 @@
     html += '<div class="lan-card"><div class="lan-card-head"><b>已配对设备</b><span>' + peers.length + ' 台</span></div>' +
       (peers.length
         ? peers.map((p) => '<div class="lan-peer">' +
-          '<div class="lan-peer-main"><b>' + esc(p.name || '设备') + '</b>' +
+          '<div class="lan-peer-main"><b>' + esc((p.account ? p.account + ' · ' : '') + (p.name || '设备')) + '</b>' +
           '<span>' + esc(p.addr || '') + ':' + (p.port || LAN_PORT) + ' · ' +
           (lanOnline[p.id] ? '在线' : '未发现') + '</span></div>' +
           '<div class="lan-acts"><button class="btn small" data-act="lan-remove-peer" data-id="' + esc(p.id) + '">移除</button>' +
@@ -5133,7 +5203,7 @@
       const r = await lanHttp(base + '/qb/pair/request', 'POST', {
         mode,
         code: mode === 'code' ? code : '',
-        from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port },
+        from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
       });
       lanPage.message = mode === 'code'
         ? '已发出配对请求，正在等对方点“接受”…'
@@ -5144,6 +5214,7 @@
       const peer = {
         id: info.id || ('peer-' + uid()),
         name: info.name || '设备',
+        account: (info.account && String(info.account)) || '',
         addr: base.replace(/^https?:\/\//, '').replace(/:\d+$/, ''),
         port: Number(m && m[1]) || LAN_PORT,
         key,
@@ -5216,7 +5287,7 @@
     try {
       const r = await lanHttp(lanPeerUrl(peer, '/qb/sync/plan'), 'POST', {
         dir: p.dir,
-        from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port },
+        from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
         items,
         preview,
       }, peer.key);
@@ -5345,6 +5416,7 @@
         const peer = {
           id: from.id || ('peer-' + uid()),
           name: from.name || '设备',
+          account: (from.account && from.account.name) || '',
           addr: from.addr || '',
           port: Number(from.port) || LAN_PORT,
           key,

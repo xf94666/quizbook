@@ -694,6 +694,34 @@ await sleep(300);
 text = await body();
 check('我的页存在外观与更新', text.includes('我的') && text.includes('外观') && text.includes('检查更新') && text.includes('自动检查更新'), text.slice(0, 600));
 check('我的页有分类管理入口', text.includes('分类管理') && text.includes('管理'), text.slice(0, 600));
+check('我的页有账户名入口', text.includes('账户名') && /账户 ID · /.test(text), text.slice(0, 300));
+
+// 账户改名：走独立小窗，保存后写进 qb.account.v1，页面上换成新名字
+await click('[data-act="account-rename"]');
+await sleep(300);
+const accPicker = await evalJs(`(() => {
+  const w = document.getElementById('picker');
+  return JSON.stringify({ open: !!w && !w.classList.contains('hidden'), text: (document.getElementById('pickerBox') || {}).innerText || '' });
+})()`);
+check('账户改名是独立小窗', JSON.parse(accPicker).open && /账户名/.test(JSON.parse(accPicker).text), accPicker.slice(0, 120));
+await evalJs(`(() => { document.getElementById('accountNameInput').value = '期末复习账户'; return true; })()`);
+await click('[data-act="account-rename-save"]');
+await sleep(400);
+const accStored = await evalJs(`(() => {
+  const a = JSON.parse(localStorage.getItem('qb.account.v1') || '{}');
+  return JSON.stringify({ name: a.name, hasId: /^ac-/.test(a.id || '') });
+})()`);
+const accShow = await body();
+const accShowParsed = JSON.parse(accStored);
+check('账户名存下来了（带账户 id）', accShowParsed.name === '期末复习账户' && accShowParsed.hasId, accStored);
+check('我的页显示新账户名', accShow.includes('期末复习账户') && accShow.includes('局域网同步中对方会看到这个名字'), accShow.slice(0, 200));
+await click('[data-act="account-rename"]');
+await sleep(250);
+await evalJs(`(() => { document.getElementById('accountNameInput').value = '   '; return true; })()`);
+await click('[data-act="account-rename-save"]');
+await sleep(300);
+const accCleared = await evalJs(`(() => JSON.parse(localStorage.getItem('qb.account.v1') || '{}').name)()`);
+check('账户名留空会退回设备名', accCleared === '' && (await body()).includes('还没命名'), String(accCleared));
 const lightNow = await evalJs(`(() => ({ dark: document.body.classList.contains('theme-dark'), bg: getComputedStyle(document.body).backgroundColor }))()`);
 check('默认是浅色主题', !lightNow.dark && lightNow.bg === 'rgb(243, 246, 250)', JSON.stringify(lightNow));
 await shot('local-my-light.png');
