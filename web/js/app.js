@@ -1155,9 +1155,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.1';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.2';
     } catch (e) {}
-    return '0.4.1';
+    return '0.4.2';
   }
 
   function renderMe() {
@@ -3186,15 +3186,8 @@
   }
 
   // ── 弹层 ─────────────────────────────────────────────────
-  // closeModal 自己触发的 history.back() 会晚一步投递 popstate；
-  // 这时如果用户已经打开了新页面，那个事件不能再去关它（否则新页会闪一下消失）。
-  let popIgnore = false;
-  let popIgnoreTimer = 0;
-  function markPopIgnore() {
-    popIgnore = true;
-    if (popIgnoreTimer) clearTimeout(popIgnoreTimer);
-    popIgnoreTimer = setTimeout(function () { popIgnore = false; }, 400);
-  }
+  // 返回键统一由 JS 先判断：有弹层就先关弹层，安卓端拿到 false 才走系统返回。
+  // （历史记录方式已经去掉：弹层没入栈时按返回会直接把 App 甩出去。）
   // opts.full：占满整屏的编辑页，不再是居中弹窗
   // 编辑页高度锁定：键盘弹起时窗口会被 resize（adjustResize），如果编辑页跟着变矮，页面就会整体被压缩/上顶。
   // 这里把编辑页高度钉在打开那一刻，键盘只在下面盖住一块，正文照旧内部滚动，Markdown 工具条固定在视口底部（键盘上沿）。
@@ -3228,13 +3221,7 @@
     modal.classList.toggle('full', full);
     modalBody.classList.toggle('has-mdbar', full && html.indexOf('class="md-bar"') >= 0);
     modal.classList.remove('hidden');
-    if (full) {
-      lockEditorViewport();
-      try {
-        if (window.history && history.state && history.state.qbEditor) history.replaceState({ qbEditor: true }, '');
-        else if (window.history) history.pushState({ qbEditor: true }, '');
-      } catch (e) {}
-    }
+    if (full) lockEditorViewport();
   }
   function closeModal() {
     if (uploadModeResolve) {
@@ -3252,10 +3239,6 @@
     unlockEditorViewport();
     lanPage = null;
     if (lanPollTimer) { clearInterval(lanPollTimer); lanPollTimer = 0; }
-    if (window.history && history.state && history.state.qbEditor) {
-      markPopIgnore();
-      try { history.back(); } catch (e) {}
-    }
     if (pendingSharedCheck) {
       pendingSharedCheck = false;
       setTimeout(maybeOpenSharedImport, 80);
@@ -3535,22 +3518,15 @@
   });
   window.addEventListener('pagehide', function () { flushDraft(); });
 
-  // 安卓返回键：编辑页开着时不要把用户直接甩出 App，补回历史再走“退出确认”
-  window.addEventListener('popstate', function () {
-    if (popIgnore) { popIgnore = false; return; }
+  // 安卓返回键：先关掉最上面的弹层（选择器 / 文件查看器 / 弹窗），关完才让系统决定退不退
+  window.__qbBack = function () {
     const pk = $('picker');
-    if (pk && !pk.classList.contains('hidden')) {
-      closePicker();
-      if (!modal.classList.contains('hidden')) {
-        try { history.pushState({ qbEditor: true }, ''); } catch (e) {}
-      }
-      return;
-    }
-    if (!modal.classList.contains('hidden')) {
-      try { history.pushState({ qbEditor: true }, ''); } catch (e) {}
-      tryCloseModal();
-    }
-  });
+    if (pk && !pk.classList.contains('hidden')) { closePicker(); return true; }
+    const vw = $('viewer');
+    if (vw && !vw.classList.contains('hidden')) { closeViewer(); return true; }
+    if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
+    return false;
+  };
 
   document.addEventListener('click', function (e) {
     const vm = $('viewerMenu');
@@ -3573,7 +3549,17 @@
       return;
     }
 
-    const b = e.target.closest('[data-act]');
+    let b = e.target.closest('[data-act]');
+    if (!b) {
+      // 设置类的一行只有右侧一个可用按钮时，点这一行的任意位置都算点它
+      const row = e.target.closest('.setting-row, .about-row');
+      if (row) {
+        const acts = Array.prototype.filter.call(row.querySelectorAll('[data-act]'), function (el) {
+          return !el.disabled && !el.classList.contains('hidden');
+        });
+        if (acts.length === 1) b = acts[0];
+      }
+    }
     if (!b) {
       if (e.target === modal) tryCloseModal();
       return;

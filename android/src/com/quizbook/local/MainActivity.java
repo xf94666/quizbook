@@ -372,11 +372,28 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {
-            web.goBack();
-        } else {
-            super.onBackPressed();
+        final WebView w = web;
+        if (w == null) {
+            systemBack();
+            return;
         }
+        // 先问网页：有弹层（编辑页 / 选择器 / 查看器）就先关掉它，别一按返回就把 App 退出去
+        w.evaluateJavascript("window.__qbBack ? (window.__qbBack() ? '1' : '0') : '0'",
+                new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value != null && value.indexOf('1') >= 0) return;
+                        if (w.canGoBack()) {
+                            w.goBack();
+                        } else {
+                            systemBack();
+                        }
+                    }
+                });
+    }
+
+    private void systemBack() {
+        super.onBackPressed();
     }
 
     @Override
