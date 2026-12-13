@@ -804,6 +804,54 @@ check('本机 Word 可在应用内打开', docxText.length > 0, docxText.slice(0
 await click('[data-act="viewer-close"]');
 await sleep(250);
 
+// 列表卡片只留一小段：塞一条超长记录，确认卡片不会被整段正文撑长
+await evalJs(`(() => {
+  const db = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  db.records = db.records || [];
+  const now = new Date().toISOString();
+  db.records.push({
+    id: 'long-1',
+    title: '很长很长的标题'.repeat(25),
+    category: 'Study',
+    content: '这是一段很长的正文内容，用来验证列表卡片不会把全文都铺出来。'.repeat(60),
+    createdAt: now,
+    updatedAt: now,
+  });
+  localStorage.setItem('qb.local.v1', JSON.stringify(db));
+  return db.records.length;
+})()`);
+await evalJs('location.reload()');
+await send('Runtime.enable');
+await sleep(2600);
+await click('[data-tab="records"]');
+await sleep(700);
+const longCard = await evalJs(`(() => {
+  const bodyEl = document.querySelector('.record-body');
+  const title = document.querySelector('.record-title');
+  const card = document.querySelector('.record-card');
+  if (!bodyEl || !card) return null;
+  const cs = getComputedStyle(bodyEl);
+  return {
+    text: bodyEl.innerText,
+    len: (bodyEl.innerText || '').length,
+    bodyH: Math.round(bodyEl.getBoundingClientRect().height),
+    lineH: Math.round(parseFloat(cs.lineHeight) || 0),
+    clamp: cs.webkitLineClamp,
+    cardH: Math.round(card.getBoundingClientRect().height),
+    vh: window.innerHeight,
+    titleOverflow: title ? title.scrollWidth > title.clientWidth + 1 : false,
+    rawLen: JSON.parse(localStorage.getItem('qb.local.v1')).records.find((r) => r.id === 'long-1').content.length,
+  };
+})()`);
+check('长记录在列表里只显示一小段（≤60 字 + 省略号）',
+  !!longCard && longCard.rawLen > 1000 && longCard.len <= 64 && /…$/.test(longCard.text),
+  longCard ? '原文 ' + longCard.rawLen + ' 字，卡片 ' + longCard.len + ' 字' : 'no card');
+check('长记录卡片最多三行，不会撑成一屏',
+  !!longCard && longCard.bodyH <= longCard.lineH * 3 + 2 && longCard.cardH < longCard.vh * 0.45,
+  longCard ? 'body ' + longCard.bodyH + 'px / 行高 ' + longCard.lineH + ' / 卡 ' + longCard.cardH + 'px / 屏 ' + longCard.vh : 'no card');
+check('超长标题在卡片里单行省略', !!longCard && longCard.titleOverflow, String(longCard && longCard.titleOverflow));
+await shot('local-long-card.png');
+
 const overflow = await evalJs('document.documentElement.scrollWidth - window.innerWidth');
 check('390px 无横向溢出', overflow <= 1, String(overflow));
 check('无 JS 运行时异常', exceptions.length === 0, exceptions.join(' | '));
