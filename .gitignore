@@ -3,3 +3,9 @@ node_modules/
 android/.build/
 android/dist/
 *.log
+tests/local-test-data-*
+tests/chrome-local-*
+tests/debug-data-*
+tests/debug-chrome-*
+tests/last-run.txt
+android/dist/
