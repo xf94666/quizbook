@@ -153,6 +153,183 @@
     } catch (e) { toast('本地存储不足，请清理数据'); }
   }
 
+  // ── 表单草稿：忘记点保存时，把写过的内容先落在本机 ────────
+  const DRAFT_KEY = 'qb.drafts.v1';
+  const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000;   // 超过 7 天的草稿自动丢掉
+  const DRAFT_MAX = 100 * 1024;                // 单个字段最多存 100KB 文字
+  const draft = { key: '', baseline: {}, timer: 0, restored: false };
+
+  function readDrafts() {
+    let all = null;
+    try { all = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) {}
+    if (!all || typeof all !== 'object') return {};
+    const now = Date.now();
+    const live = {};
+    Object.keys(all).forEach((k) => {
+      const d = all[k];
+      if (!d || typeof d !== 'object' || !d.fields) return;
+      if (now - (Number(d.at) || 0) > DRAFT_TTL) return;
+      live[k] = d;
+    });
+    return live;
+  }
+  function writeDrafts(all) {
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+  function dropDraft(key) {
+    if (!key) return;
+    const all = readDrafts();
+    if (!all[key]) return;
+    delete all[key];
+    writeDrafts(all);
+  }
+  // 当前表单的所有值：输入框、文本域、隐藏的分类/关联资料，再补上“文件/文本”这个切换状态
+  function formState() {
+    const out = {};
+    if (!modalBody) return out;
+    Array.prototype.forEach.call(modalBody.querySelectorAll('input, textarea'), (el) => {
+      if (!el.id || el.type === 'file') return;
+      if (el.type === 'checkbox' || el.type === 'radio') { out[el.id] = el.checked ? '1' : ''; return; }
+      out[el.id] = String(el.value || '');
+    });
+    const kind = modalBody.querySelector('[data-act="paper-kind"].on');
+    if (kind) out.__kind = kind.getAttribute('data-kind') || 'file';
+    const pf = $('paperFile');
+    if (pf && pf.files && pf.files[0]) out.__file = pf.files[0].name;
+    return out;
+  }
+  function sameForm(a, b) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => a[k] === b[k]);
+  }
+  function flushDraft() {
+    if (draft.timer) { clearTimeout(draft.timer); draft.timer = 0; }
+    if (!draft.key || !modalBody || !modalBody.firstChild) return;
+    const cur = formState();
+    if (sameForm(cur, draft.baseline)) { dropDraft(draft.key); return; }
+    const all = readDrafts();
+    const fields = {};
+    let cut = false;
+    Object.keys(cur).forEach((k) => {
+      const v = cur[k];
+      if (typeof v === 'string' && v.length > DRAFT_MAX) { fields[k] = v.slice(0, DRAFT_MAX); cut = true; }
+      else fields[k] = v;
+    });
+    all[draft.key] = { fields: fields, at: Date.now(), cut: cut };
+    writeDrafts(all);
+  }
+  function scheduleDraft() {
+    if (!draft.key) return;
+    if (draft.timer) clearTimeout(draft.timer);
+    draft.timer = setTimeout(flushDraft, 900);
+  }
+  function clearDraft() {
+    if (draft.timer) { clearTimeout(draft.timer); draft.timer = 0; }
+    dropDraft(draft.key);
+    draft.key = '';
+    draft.baseline = {};
+    draft.restored = false;
+    const note = $('draftNote');
+    if (note) note.remove();
+  }
+  function syncDraftLabels() {
+    [['paperCategory', 'paperCatLabel'], ['editPaperCategory', 'editCatLabel'], ['recordCategory', 'recordCatLabel']]
+      .forEach((p) => {
+        const h = $(p[0]), l = $(p[1]);
+        if (h && l) l.textContent = h.value || '待分类';
+      });
+    const ph = $('recordPaper'), pl = $('recordPaperLabel');
+    if (ph && pl) {
+      const f = ph.value ? db.filesCache.find((x) => x.id === ph.value) : null;
+      const name = f ? f.name : (ph.getAttribute('data-name') || '');
+      ph.setAttribute('data-name', name);
+      pl.textContent = name || '未关联资料';
+    }
+  }
+  function applyDraftKind(kind) {
+    const k = kind === 'text' ? 'text' : 'file';
+    const fileBtn = modalBody.querySelector('[data-act="paper-kind"][data-kind="file"]');
+    const textBtn = modalBody.querySelector('[data-act="paper-kind"][data-kind="text"]');
+    if (fileBtn) fileBtn.classList.toggle('on', k === 'file');
+    if (textBtn) textBtn.classList.toggle('on', k === 'text');
+    const fb = $('paperFileBox'), tb = $('paperTextBox');
+    if (fb) fb.classList.toggle('hidden', k !== 'file');
+    if (tb) tb.classList.toggle('hidden', k !== 'text');
+  }
+  function showDraftNote(saved) {
+    const old = $('draftNote');
+    if (old) old.remove();
+    const box = document.createElement('div');
+    box.id = 'draftNote';
+    box.className = 'draft-note';
+    const when = saved.at ? fmtRecordTime(new Date(saved.at).toISOString()) : '';
+    const extra = (saved.fields.__file ? ' · 上次选的「' + saved.fields.__file + '」需要重新选一次' : '') +
+      (saved.cut ? ' · 超长内容只保留了开头' : '');
+    box.innerHTML = '<span>' + icon('refresh') + '已恢复上次没保存的内容' + (when ? '（' + esc(when) + '）' : '') + esc(extra) + '</span>' +
+      '<button class="text-btn" data-act="drop-draft">清空</button>';
+    const head = modalBody.querySelector('.sheet-head');
+    if (head) head.parentNode.insertBefore(box, head.nextSibling);
+    else modalBody.insertBefore(box, modalBody.firstChild);
+  }
+  function restoreDraftBaseline() {
+    const base = draft.baseline;
+    Object.keys(base).forEach((k) => {
+      if (k === '__kind' || k === '__file') return;
+      const el = $(k);
+      if (!el) return;
+      if (el.type === 'checkbox' || el.type === 'radio') el.checked = base[k] === '1';
+      else el.value = base[k];
+    });
+    syncDraftLabels();
+    applyDraftKind(base.__kind);
+    draft.restored = false;
+    const note = $('draftNote');
+    if (note) note.remove();
+    flushDraft();
+  }
+  // 打开表单后调用：记下“库里的样子”，若上次有草稿且确实不一样，就回填并提示
+  function initDraft(key) {
+    draft.key = key || '';
+    draft.baseline = key ? formState() : {};
+    draft.restored = false;
+    const note = $('draftNote');
+    if (note) note.remove();
+    if (!key) return;
+    const saved = readDrafts()[key];
+    if (!saved || !saved.fields) return;
+    const diff = Object.keys(saved.fields).some((k) => saved.fields[k] !== draft.baseline[k]);
+    if (!diff) { dropDraft(key); return; }
+    Object.keys(saved.fields).forEach((k) => {
+      if (k === '__kind' || k === '__file') return;
+      const el = $(k);
+      if (!el) return;
+      if (el.type === 'checkbox' || el.type === 'radio') { el.checked = saved.fields[k] === '1'; return; }
+      el.value = saved.fields[k];
+    });
+    syncDraftLabels();
+    applyDraftKind(saved.fields.__kind || 'file');
+    showDraftNote(saved);
+    draft.restored = true;
+  }
+  function hasUnsavedForm() {
+    if (!draft.key || !modalBody) return false;
+    return !sameForm(formState(), draft.baseline);
+  }
+  // 用户主动关闭表单：有没存的内容就先落盘，并确认一次
+  function tryCloseModal() {
+    if (!hasUnsavedForm()) {
+      flushDraft();
+      closeModal();
+      return;
+    }
+    flushDraft();
+    showPicker('<div class="picker-head"><b>还有内容没保存</b></div>' +
+      '<div class="picker-body"><div class="draft-confirm">已经存成草稿，下次打开这个表单可以接着写。</div></div>' +
+      '<div class="picker-new"><button class="btn" data-act="draft-back">继续写</button>' +
+      '<button class="btn primary" data-act="draft-leave">关掉表单</button></div>');
+  }
+
   // ── 本机文件库（IndexedDB，存原始 Blob）──────────────────
   const LOCAL_DB = 'quizbook-local';
   const LOCAL_STORE = 'files';
@@ -971,9 +1148,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.2.9';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.0';
     } catch (e) {}
-    return '0.2.9';
+    return '0.3.0';
   }
 
   function renderMe() {
@@ -1123,6 +1300,7 @@
       '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
       '<button class="btn primary" data-act="save-record" data-id="' + (rec ? esc(rec.id) : '') + '">' + icon('check') + '保存</button></div>');
+    initDraft(rec ? 'record-edit:' + rec.id : 'record-new');
   }
 
   function renderRecords() {
@@ -1622,6 +1800,7 @@
     if (hidden) hidden.value = name || '';
     const label = $(cfg.label);
     if (label) label.textContent = name || '待分类';
+    scheduleDraft();
   }
 
   function openPaperPicker(target) {
@@ -1654,6 +1833,7 @@
     if (hidden) { hidden.value = id || ''; hidden.setAttribute('data-name', name || ''); }
     const label = $(cfg.label);
     if (label) label.textContent = name || '未关联资料';
+    scheduleDraft();
   }
 
 
@@ -1716,6 +1896,7 @@
       '<div class="hint">也可以在其他 App 里把文件分享到「资料与记录」，会自动存进来。</div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
       '<button class="btn primary" data-act="save-paper">' + icon('check') + '保存</button></div>');
+    initDraft('paper-new');
   }
 
   function openEditPaper(id) {
@@ -1754,7 +1935,11 @@
           if (el) el.value = '';
           toast('读取正文失败：' + e.message);
         }
+        // 正文读完再记基线，避免把“正在读取…”当成用户改过的内容
+        initDraft('paper-edit:' + id);
       })();
+    } else {
+      initDraft('paper-edit:' + id);
     }
   }
 
@@ -2053,6 +2238,7 @@
       });
       toast((replaceId ? '已替换，版本 +1' : '已保存到本机') + savedMsg);
       replaceFileId = null;
+      clearDraft();
       closeModal();
       if (tab === 'files') renderFiles();
       return true;
@@ -2882,6 +3068,10 @@
       uploadModeResolve = null;
       cb({ ok: false, raw: false });
     }
+    if (draft.timer) { clearTimeout(draft.timer); draft.timer = 0; }
+    draft.key = '';
+    draft.baseline = {};
+    draft.restored = false;
     modal.classList.add('hidden');
     modalBody.innerHTML = '';
     if (pendingSharedCheck) {
@@ -3139,6 +3329,18 @@
   }
 
   // ── 事件 ─────────────────────────────────────────────────
+  // 输入就慢慢存草稿；切后台、离开页面时再补一次，防止进程被系统回收时内容丢失
+  ['input', 'change'].forEach((evt) => {
+    document.addEventListener(evt, function (e) {
+      if (!draft.key || !modalBody || !modalBody.contains(e.target)) return;
+      scheduleDraft();
+    }, true);
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') flushDraft();
+  });
+  window.addEventListener('pagehide', function () { flushDraft(); });
+
   document.addEventListener('click', function (e) {
     const vm = $('viewerMenu');
     if (vm && !vm.classList.contains('hidden') && !e.target.closest('#viewerMenu') && !e.target.closest('[data-act="viewer-more"]')) vm.classList.add('hidden');
@@ -3155,7 +3357,7 @@
 
     const b = e.target.closest('[data-act]');
     if (!b) {
-      if (e.target === modal) closeModal();
+      if (e.target === modal) tryCloseModal();
       return;
     }
     const act = b.getAttribute('data-act');
@@ -3411,6 +3613,7 @@
         f.updatedAt = now;
         delete db.fileEdits[id];
         save();
+        clearDraft();
         closeModal();
         if (tab === 'files') renderFiles();
         toast('已保存修改');
@@ -3426,6 +3629,7 @@
       const textBox = $('paperTextBox');
       if (fileBox) fileBox.classList.toggle('hidden', kind !== 'file');
       if (textBox) textBox.classList.toggle('hidden', kind !== 'text');
+      scheduleDraft();
       return;
     }
     if (act === 'paper-cat') {
@@ -3491,6 +3695,7 @@
         db.records.push(rec);
       }
       save();
+      clearDraft();
       closeModal();
       renderRecords();
       toast(id ? '记录已更新' : '记录已保存');
@@ -3711,7 +3916,10 @@
       return;
     }
 
-    if (act === 'close-modal') { closeModal(); return; }
+    if (act === 'close-modal') { tryCloseModal(); return; }
+    if (act === 'drop-draft') { restoreDraftBaseline(); return; }
+    if (act === 'draft-back') { closePicker(); return; }
+    if (act === 'draft-leave') { closePicker(); closeModal(); toast('已存草稿，下次打开还能接着写'); return; }
     if (act === 'edit-server') { openServerModal(); return; }
     if (act === 'save-server') {
       const val = ($('serverInput') || {}).value || '';

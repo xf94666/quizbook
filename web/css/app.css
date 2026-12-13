@@ -1291,6 +1291,20 @@ body.theme-dark .actions-gap { background: transparent; }
 .record-title { margin: 2px 0 4px; font-size: 15px; font-weight: 700; word-break: break-word; }
 .record-title.no-title { font-size: 13px; font-weight: 500; color: var(--muted); }
 
+/* ── 草稿恢复提示（忘记点保存时先落在本机）── */
+.draft-note {
+  display: flex; align-items: center; gap: 8px;
+  margin: 8px 0 4px; padding: 9px 11px; border-radius: 10px;
+  background: #eef7f1; color: #2f6b52; font-size: 12px; line-height: 1.5;
+}
+.draft-note .ico { width: 14px; height: 14px; flex: none; color: #2f6b52; }
+.draft-note span { flex: 1; min-width: 0; }
+.draft-note .text-btn { flex: none; color: #2f6b52; font-size: 12px; padding: 2px 0; }
+.draft-confirm { padding: 0 0 4px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+body.theme-dark .draft-note { background: #17281f; color: #8fc3a7; }
+body.theme-dark .draft-note .ico,
+body.theme-dark .draft-note .text-btn { color: #8fc3a7; }
+
 body.theme-dark .picker-box { background: #141d27; }
 body.theme-dark .pick-row { background: #101a24; }
 body.theme-dark .picker-item { border-bottom-color: #22303d; }
