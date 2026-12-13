@@ -95,7 +95,8 @@
     upload: '<path d="M12 20V9M8 13l4-4 4 4M5 4h14"/>',
     settings: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="17" r="1.6"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5"/>',
-    back: '<path d="M19 12H6M11 6l-6 6 6 6"/>'
+    back: '<path d="M19 12H6M11 6l-6 6 6 6"/>',
+    more: '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>'
   };
 
   function icon(name, cls) {
@@ -1153,9 +1154,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.1';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.2';
     } catch (e) {}
-    return '0.3.1';
+    return '0.3.2';
   }
 
   function renderMe() {
@@ -1307,6 +1308,7 @@
       pickChip('资料', 'recordPaperLabel', paperName || '未关联资料', 'pick-paper', 'record') +
       '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
       '</div></div>' +
+      mdBar('recordText') +
       '<input id="recordTitle" class="editor-title" maxlength="60" placeholder="标题（可不填）" value="' + esc(title) + '">' +
       '<textarea id="recordText" class="editor-text" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' + esc(content) + '</textarea>' +
       '<div class="editor-count" id="recordCount">共 ' + content.length + ' 字</div>', { full: true });
@@ -1325,8 +1327,7 @@
       list = list.filter((r) => [r.title, r.content, r.paperName, r.category].join(' ').toLowerCase().includes(q));
     }
 
-    let html = '<div class="top"><h1>记录<span class="sub">' + all.length + ' 条</span></h1>' +
-      '<button class="btn primary small" data-act="new-record">' + icon('plus') + '新建</button></div>' +
+    let html = '<div class="top"><h1>记录<span class="sub">' + all.length + ' 条</span></h1></div>' +
       '<div class="record-tools"><label class="explorer-search">' + icon('search') +
       '<input id="recordSearch" class="text" placeholder="搜索记录、资料或分类" value="' + esc(recordQuery) + '"></label></div>';
 
@@ -1346,27 +1347,36 @@
         '<p>' + (all.length ? '换个关键词或分类试试。' : '可以关联一份资料，也可以只写分类和内容；写日记不用关联。') + '</p>' +
         '<button class="btn primary" data-act="new-record">写第一条记录</button></div>';
       view.innerHTML = html;
+      view.insertAdjacentHTML('beforeend',
+        '<button class="fab" data-act="new-record" title="新建记录">' + icon('plus') + '</button>');
       return;
     }
 
     list.forEach((r) => {
       const cat = String(r.category || '').trim();
       const headLabel = r.paperName || (cat ? '仅分类' : '未关联资料');
-      html += '<div class="record-card">' +
+      const hasHist = Array.isArray(r.history) && r.history.length;
+      html += '<div class="record-card" data-act="edit-record" data-id="' + esc(r.id) + '">' +
         '<div class="record-card-head"><span class="record-paper">' + icon('folder') + esc(headLabel) + '</span>' +
         (cat ? '<span class="record-cat">' + icon('tag') + esc(cat) + '</span>' : '') +
-        '<span class="record-date">' + esc(fmtRecordTime(r.updatedAt || r.createdAt)) + '</span></div>' +
+        '<span class="record-date">' + esc(fmtRecordTime(r.updatedAt || r.createdAt)) + '</span>' +
+        '<button class="card-more" data-act="card-menu-toggle" title="更多">' + icon('more') + '</button></div>' +
         '<div class="record-title' + (String(r.title || '').trim() ? '' : ' no-title') + '">' +
         (String(r.title || '').trim() ? esc(r.title) : '暂无标题') + '</div>' +
-        '<div class="record-body">' + esc(r.content || '').replace(/\n/g, '<br>') + '</div>' +        (Array.isArray(r.history) && r.history.length
+        '<div class="record-body">' + esc(r.content || '').replace(/\n/g, '<br>') + '</div>' +
+        (hasHist
           ? '<div class="record-meta">' + icon('refresh') + '<span>编辑 ' + r.history.length + ' 次</span>' +
-            '<span>今天 ' + esc(fmtDelta(recordTodayDelta(r))) + '</span>' +
-            '<button class="text-btn" data-act="record-history" data-id="' + esc(r.id) + '">历史</button></div>'
+            '<span>今天 ' + esc(fmtDelta(recordTodayDelta(r))) + '</span></div>'
           : '') +
-        '<div class="record-actions"><button class="btn ghost small" data-act="edit-record" data-id="' + esc(r.id) + '">' + icon('pencil') + '编辑</button>' +
-        '<button class="btn danger small" data-act="delete-record" data-id="' + esc(r.id) + '">' + icon('trash') + '删除</button></div></div>';
+        '<div class="card-menu hidden">' +
+        '<button data-act="edit-record" data-id="' + esc(r.id) + '">' + icon('pencil') + '编辑</button>' +
+        (hasHist ? '<button data-act="record-history" data-id="' + esc(r.id) + '">' + icon('refresh') + '历史</button>' : '') +
+        '<button class="danger" data-act="delete-record" data-id="' + esc(r.id) + '">' + icon('trash') + '删除</button>' +
+        '</div></div>';
     });
     view.innerHTML = html;
+    view.insertAdjacentHTML('beforeend',
+      '<button class="fab" data-act="new-record" title="新建记录">' + icon('plus') + '</button>');
   }
 
   // ── 资料库 ───────────────────────────────────────────────
@@ -1780,6 +1790,77 @@
       '<i>' + label + '</i><span id="' + labelId + '">' + esc(text) + '</span></button>';
   }
 
+  // ── Markdown 快捷格式条：放在正文上方，键盘从下面升起也挡不到 ────────
+  function mdBar(targetId) {
+    const b = (label, kind) => '<button type="button" class="md-btn" data-act="md" data-md="' + kind +
+      '" data-target="' + targetId + '">' + label + '</button>';
+    return '<div class="md-bar">' + b('时间', 'time') + b('H1', 'h1') +
+      '<button type="button" class="md-btn md-strong" data-act="md" data-md="bold" data-target="' + targetId + '">B</button>' +
+      '<button type="button" class="md-btn md-em" data-act="md" data-md="italic" data-target="' + targetId + '">I</button>' +
+      b('列表', 'bullet') + '<span class="md-tip">Markdown</span></div>';
+  }
+
+  // 卡片三点菜单：用 fixed 贴着按钮展开，免得被列表容器的圆角/溢出裁掉
+  function placeCardMenu(menu, btn) {
+    menu.style.position = 'fixed';
+    menu.style.right = 'auto';
+    const r = btn.getBoundingClientRect();
+    const mh = menu.offsetHeight || 0;
+    const mw = menu.offsetWidth || 0;
+    let top = r.bottom + 4;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+    const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
+    menu.style.top = Math.round(top) + 'px';
+    menu.style.left = Math.round(left) + 'px';
+  }
+  function clearCardMenuPos(menu) {
+    menu.style.position = '';
+    menu.style.top = '';
+    menu.style.left = '';
+    menu.style.right = '';
+  }
+
+  function nowText() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function applyMdFormat(id, kind) {
+    const ta = $(id);
+    if (!ta) return;
+    const v = ta.value || '';
+    const start = ta.selectionStart == null ? v.length : ta.selectionStart;
+    const end = ta.selectionEnd == null ? start : ta.selectionEnd;
+    const sel = v.slice(start, end);
+    const lineStart = v.lastIndexOf('\n', start - 1) + 1;
+    let caret = start;
+    if (kind === 'time') {
+      const ins = nowText() + ' ';
+      ta.setRangeText(ins, start, end, 'end');
+      caret = start + ins.length;
+    } else if (kind === 'h1') {
+      if (v.slice(lineStart, lineStart + 2) === '# ') { toast('这一行已经是标题'); return; }
+      ta.setRangeText('# ', lineStart, lineStart, 'end');
+      caret = start + 2;
+    } else if (kind === 'bullet') {
+      if (v.slice(lineStart, lineStart + 2) === '- ') { toast('这一行已经是列表'); return; }
+      ta.setRangeText('- ', lineStart, lineStart, 'end');
+      caret = start + 2;
+    } else if (kind === 'bold' || kind === 'italic') {
+      const m = kind === 'bold' ? '**' : '*';
+      if (sel) {
+        ta.setRangeText(m + sel + m, start, end, 'select');
+        caret = start + m.length + sel.length + m.length;
+      } else {
+        ta.setRangeText(m + m, start, end, 'end');
+        caret = start + m.length;
+      }
+    }
+    try { ta.focus(); ta.setSelectionRange(caret, caret); } catch (e) {}
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   function showPicker(html) {
     const box = $('pickerBox');
     const wrap = $('picker');
@@ -1897,6 +1978,7 @@
       '</div></div>' +
       '<input id="paperName" class="editor-title" maxlength="80" placeholder="名称，例如：数据库期末卷" value="' + esc(prefill.name || '') + '">' +
       '<div id="paperTextBox"' + (useText ? '' : ' class="hidden"') + '>' +
+      mdBar('paperText') +
       '<textarea id="paperText" class="editor-text" placeholder="把内容写在这里，或者从别处粘贴过来">' + esc(prefill.text || '') + '</textarea></div>' +
       '<div id="paperFileBox"' + (useText ? ' class="hidden"' : '') + '>' +
       '<label class="pick-zone" id="pickZone" for="paperFile">' + icon('upload') +
@@ -1934,7 +2016,7 @@
       '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
       '</div></div>' +
       '<input id="editPaperName" class="editor-title" maxlength="80" placeholder="名称" value="' + esc(f.name) + '">' +
-      (textPaper ? '<textarea id="editPaperText" class="editor-text" placeholder="内容">正在读取…</textarea>' +
+      (textPaper ? mdBar('editPaperText') + '<textarea id="editPaperText" class="editor-text" placeholder="内容">正在读取…</textarea>' +
         '<div class="editor-count" id="paperCount"></div>'
         : '<div class="editor-note-hint">这份资料是文件，正文在文件里改不了；名称、分类和备注可以改。</div>') +
       '<div class="editor-foot">' +
@@ -2012,9 +2094,8 @@
     }
 
     let html = '<div class="top"><h1>资料<span class="sub">' + db.filesCache.length + ' 份</span></h1>' +
-      '<button class="btn ghost small" data-act="manage-categories">' + icon('tag') + '分类管理</button></div>' +
-      '<div class="material-actions"><button class="btn primary" data-act="new-paper">' + icon('plus') + '新建</button>' +
-      '<button class="icon-btn" data-act="sync-files" title="刷新">' + icon('refresh') + '</button></div>';
+      '<button class="icon-btn" data-act="sync-files" title="刷新">' + icon('refresh') + '</button>' +
+      '<button class="btn ghost small" data-act="manage-categories">' + icon('tag') + '分类管理</button></div>';
 
     html += '<div class="cat-bar"><button class="chip ' + (!fileCategory ? 'on' : '') + '" data-act="paper-cat" data-cat="">全部</button>';
     cats.forEach((c) => {
@@ -2033,20 +2114,30 @@
         (db.filesCache.length ? '换个关键词或分类试试。' : '新建一份资料，上传 PDF / Word / 图片，或者直接写文本。') + '</p>' +
         (db.filesCache.length ? '' : '<button class="btn primary" data-act="new-paper">新建第一份资料</button>') + '</div>';
       view.innerHTML = html;
+      view.insertAdjacentHTML('beforeend',
+        '<button class="fab" data-act="new-paper" title="新建资料">' + icon('plus') + '</button>');
       return;
     }
 
     html += '<div class="paper-list">';
     list.forEach((f) => {
       const badge = fileBadge(f);
-      html += '<div class="paper-row" data-act="file-view" data-id="' + esc(f.id) + '">' +
+      const mine = !f.ownerId || !currentUser || f.ownerId === currentUser.id;
+      html += '<div class="paper-row" data-act="' + (mine ? 'edit-paper' : 'file-view') + '" data-id="' + esc(f.id) + '">' +
         '<span class="ftype ' + badge.cls + '">' + badge.label + '</span>' +
         '<div class="paper-main"><div class="paper-name">' + esc(f.name) + '</div>' +
         '<div class="paper-sub">' + esc(f.category || '待分类') + ' · ' + esc(fmtDate(f.updatedAt)) + ' · ' + esc(fmtSize(f.size)) + '</div></div>' +
-        '<button class="file-more" data-act="file-detail" data-id="' + esc(f.id) + '" title="更多">⋯</button></div>';
+        '<button class="card-more" data-act="card-menu-toggle" title="更多">' + icon('more') + '</button>' +
+        '<div class="card-menu hidden">' +
+        '<button data-act="view-file" data-id="' + esc(f.id) + '">' + icon('eye') + '查看内容</button>' +
+        (mine ? '<button data-act="edit-paper" data-id="' + esc(f.id) + '">' + icon('pencil') + '编辑</button>' +
+          '<button class="danger" data-act="delete-file" data-id="' + esc(f.id) + '">' + icon('trash') + '删除</button>' : '') +
+        '</div></div>';
     });
     html += '</div><div class="explorer-status">共 ' + list.length + ' 份</div>';
     view.innerHTML = html;
+    view.insertAdjacentHTML('beforeend',
+      '<button class="fab" data-act="new-paper" title="新建资料">' + icon('plus') + '</button>');
   }
 
   function renderTrash() {
@@ -3093,6 +3184,24 @@
     popIgnoreTimer = setTimeout(function () { popIgnore = false; }, 400);
   }
   // opts.full：占满整屏的编辑页，不再是居中弹窗
+  // 编辑页高度锁定：键盘弹起时窗口会被 resize（adjustResize），如果编辑页跟着变矮，页面就会整体被压缩/上顶。
+  // 这里把编辑页高度钉在打开那一刻，键盘只在下面盖住一块，正文照旧内部滚动，Markdown 工具条固定在视口底部（键盘上沿）。
+  let editorLockH = 0;
+  function lockEditorViewport() {
+    editorLockH = window.innerHeight || 0;
+    if (editorLockH) modal.style.height = editorLockH + 'px';
+  }
+  function unlockEditorViewport() {
+    editorLockH = 0;
+    modal.style.height = '';
+  }
+  function syncEditorViewport() {
+    if (!editorLockH || !modal.classList.contains('full')) return;
+    modal.style.height = editorLockH + 'px';
+  }
+  window.addEventListener('resize', syncEditorViewport);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', syncEditorViewport);
+
   function openModal(html, opts) {
     const full = !!(opts && opts.full);
     if (full) {
@@ -3105,8 +3214,10 @@
         : html;
     }
     modal.classList.toggle('full', full);
+    modalBody.classList.toggle('has-mdbar', full && html.indexOf('class="md-bar"') >= 0);
     modal.classList.remove('hidden');
     if (full) {
+      lockEditorViewport();
       try {
         if (window.history && history.state && history.state.qbEditor) history.replaceState({ qbEditor: true }, '');
         else if (window.history) history.pushState({ qbEditor: true }, '');
@@ -3126,6 +3237,7 @@
     modal.classList.add('hidden');
     modal.classList.remove('full');
     modalBody.innerHTML = '';
+    unlockEditorViewport();
     if (window.history && history.state && history.state.qbEditor) {
       markPopIgnore();
       try { history.back(); } catch (e) {}
@@ -3429,6 +3541,13 @@
   document.addEventListener('click', function (e) {
     const vm = $('viewerMenu');
     if (vm && !vm.classList.contains('hidden') && !e.target.closest('#viewerMenu') && !e.target.closest('[data-act="viewer-more"]')) vm.classList.add('hidden');
+    document.querySelectorAll('.card-menu').forEach(function (m) {
+      if (!m.classList.contains('hidden') && !e.target.closest('.card-menu') &&
+        !e.target.closest('[data-act="card-menu-toggle"]')) {
+        m.classList.add('hidden');
+        clearCardMenuPos(m);
+      }
+    });
     const pickerWrap = $('picker');
     if (pickerWrap && !pickerWrap.classList.contains('hidden') && e.target === pickerWrap) { closePicker(); return; }
     const tabBtn = e.target.closest('#tabs button[data-tab], .side-nav button[data-tab]');
@@ -3446,6 +3565,37 @@
       return;
     }
     const act = b.getAttribute('data-act');
+
+    // 卡片三点菜单：执行任何动作前先收起所有菜单
+    if (act !== 'card-menu-toggle') {
+      document.querySelectorAll('.card-menu:not(.hidden)').forEach(function (m) {
+        m.classList.add('hidden');
+        clearCardMenuPos(m);
+      });
+    }
+    if (act === 'card-menu-toggle') {
+      const card = b.closest('.record-card, .paper-row');
+      const menu = card && card.querySelector('.card-menu');
+      document.querySelectorAll('.card-menu').forEach(function (m) {
+        if (m !== menu) {
+          m.classList.add('hidden');
+          m.style.position = '';
+          m.style.top = '';
+          m.style.left = '';
+          m.style.right = '';
+        }
+      });
+      if (menu) {
+        const wasOpen = !menu.classList.contains('hidden');
+        menu.classList.toggle('hidden');
+        if (!wasOpen) placeCardMenu(menu, b); else clearCardMenuPos(menu);
+      }
+      return;
+    }
+    if (act === 'md') {
+      applyMdFormat(b.getAttribute('data-target') || '', b.getAttribute('data-md') || '');
+      return;
+    }
 
     if (act === 'auth-mode') {
       authMode = b.getAttribute('data-mode') || 'login';

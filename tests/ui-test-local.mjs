@@ -175,41 +175,59 @@ const idbOk = await evalJs(`new Promise((resolve) => {
 })`);
 check('文件 Blob 写入 IndexedDB', idbOk);
 
-await click('.paper-row[data-act="file-view"]');
-await sleep(600);
+await click('.paper-row');
+await sleep(800);
 text = await modalText();
-check('文本试卷可直接阅读', text.includes('完全保存在手机里'));
+const editorDbg = await evalJs(`(() => {
+  const m = document.getElementById('modal');
+  const b = document.getElementById('modalBody');
+  return JSON.stringify({ hidden: m.classList.contains('hidden'), full: m.classList.contains('full'), title: (b.querySelector('.editor-head-title') || {}).textContent, save: (b.querySelector('.editor-save') || {}).textContent, taVal: (document.getElementById('editPaperText') || {}).value, name: (document.getElementById('editPaperName') || {}).value });
+})()`);
+const editorDbgObj = JSON.parse(editorDbg);
+check('点资料行直接进编辑页，正文可读',
+  editorDbgObj.hidden === false && editorDbgObj.full === true && editorDbgObj.title === '资料'
+    && String(editorDbgObj.taVal || '').includes('完全保存在手机里'),
+  editorDbg);
 
-// 详情弹窗的“打开”以前会走到不支持预览，这里必须同样正常阅读
+// 三点菜单里保留“查看内容”，文本资料仍走原来的纯文本预览
 await click('[data-act="close-modal"]');
-await sleep(200);
-await click('.file-more');
-await sleep(300);
-text = await modalText();
-check('详情弹窗有打开与编辑', text.includes('打开') && text.includes('编辑'), text.slice(0, 300));
+await sleep(250);
+await click('.card-more');
+await sleep(350);
+const paperMenu = await evalJs(`(() => {
+  const m = document.querySelector('.paper-row .card-menu');
+  if (!m) return null;
+  return { open: !m.classList.contains('hidden'), items: [...m.querySelectorAll('button')].map((b) => b.textContent.trim()).join('|') };
+})()`);
+check('资料三点菜单有查看内容与编辑',
+  !!paperMenu && paperMenu.open && paperMenu.items.includes('查看内容') && paperMenu.items.includes('编辑'),
+  JSON.stringify(paperMenu));
 await click('[data-act="view-file"]');
-await sleep(600);
+await sleep(700);
 text = await modalText();
-check('详情打开 TXT 正常预览', text.includes('完全保存在手机里') && !text.includes('不支持预览'), text.slice(0, 300));
+check('菜单里的查看内容能正常预览', text.includes('完全保存在手机里') && !text.includes('不支持预览'), text.slice(0, 300));
 
 // 编辑 TXT：改名 + 改正文
-await click('[data-act="edit-paper"]');
-await sleep(700);
+await click('[data-act="close-modal"]');
+await sleep(250);
+await click('.paper-row');
+await sleep(800);
 const loadedBody = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
-check('编辑弹窗回填 TXT 正文', loadedBody.includes('完全保存在手机里'), loadedBody.slice(0, 80));
+check('编辑页回填 TXT 正文', loadedBody.includes('完全保存在手机里'), loadedBody.slice(0, 80));
 await evalJs(`(() => {
   document.getElementById('editPaperName').value = '本机语文卷改';
   document.getElementById('editPaperText').value = '改过的正文，仍然在手机里。';
+  document.getElementById('editPaperText').dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 })()`);
 await click('[data-act="save-paper-edit"]');
 await sleep(900);
 text = await body();
 check('TXT 可以改名并保存', text.includes('本机语文卷改'), text.slice(0, 300));
-await click('.paper-row[data-act="file-view"]');
-await sleep(600);
-text = await modalText();
-check('TXT 修改后的正文生效', text.includes('改过的正文'), text.slice(0, 300));
+await click('.paper-row');
+await sleep(900);
+const editedTa = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
+check('TXT 修改后的正文生效', editedTa.includes('改过的正文'), editedTa.slice(0, 80));
 await click('[data-act="close-modal"]');
 await sleep(200);
 
@@ -530,8 +548,27 @@ await sleep(350);
 
 const iconCount = await evalJs(`document.querySelectorAll('svg.ico').length`);
 check('功能按钮使用统一图标', iconCount >= 6, String(iconCount));
-const dangerBg = await evalJs(`(() => { const b = document.querySelector('.btn.danger'); return b ? getComputedStyle(b).backgroundColor : ''; })()`);
-check('删除按钮为红色实心', dangerBg === 'rgb(214, 60, 53)' || dangerBg === 'rgb(229, 72, 77)', dangerBg);
+const recCardUI = await evalJs(`(() => {
+  const c = document.querySelector('.record-card');
+  const m = document.querySelector('.record-card .card-more');
+  const f = document.querySelector('.fab');
+  return { act: c ? c.getAttribute('data-act') : '', more: !!m, fab: !!f, fabAct: f ? f.getAttribute('data-act') : '' };
+})()`);
+check('记录卡片整卡就是编辑入口，右侧三点、右下角圆形新建',
+  recCardUI.act === 'edit-record' && recCardUI.more && recCardUI.fab && recCardUI.fabAct === 'new-record',
+  JSON.stringify(recCardUI));
+const recMenuUI = await evalJs(`(() => {
+  const btn = document.querySelector('.record-card .card-more');
+  if (btn) btn.click();
+  const m = document.querySelector('.record-card .card-menu');
+  const del = m && m.querySelector('button.danger');
+  return { open: !!m && !m.classList.contains('hidden'), danger: del ? getComputedStyle(del).color : '' };
+})()`);
+check('记录三点菜单展开且删除是红色',
+  recMenuUI.open && /^rgb\(2\d\d, \d{1,2}, \d{1,2}\)$/.test(recMenuUI.danger) && Number(recMenuUI.danger.split(',')[1]) < 120,
+  JSON.stringify(recMenuUI));
+await evalJs(`(() => { document.querySelectorAll('.card-menu').forEach((m) => m.classList.add('hidden')); return true; })()`);
+await sleep(150);
 
 const recCount = await evalJs(`(() => { const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}'); return (d.records || []).length; })()`);
 check('记录写入本地缓存', recCount === 1, String(recCount));
@@ -592,6 +629,60 @@ check('编辑已有记录也是整屏页',
 check('编辑页标题上方有一行时间元信息、字数按原文算',
   editRecUI.meta.length > 6 && editRecUI.count.includes('共'), JSON.stringify(editRecUI));
 await shot('local-editor-edit.png');
+
+// 纯文本编辑页的 Markdown 快捷格式条：固定在屏幕底部，键盘弹起时正好在键盘上沿
+const mdUI = await evalJs(`(() => {
+  const bar = document.querySelector('.md-bar');
+  if (!bar) return { ok: false };
+  const cs = getComputedStyle(bar);
+  const r = bar.getBoundingClientRect();
+  return {
+    ok: true,
+    pos: cs.position,
+    bottom: cs.bottom,
+    nearBottom: Math.abs(r.bottom - window.innerHeight) <= 2,
+    btns: [...bar.querySelectorAll('.md-btn')].map((b) => b.getAttribute('data-md')).join(','),
+  };
+})()`);
+check('记录编辑页有 Markdown 格式条，钉在屏幕底部',
+  mdUI.ok && mdUI.pos === 'fixed' && mdUI.bottom === '0px' && mdUI.nearBottom, JSON.stringify(mdUI));
+check('格式条只有常用的几种：时间 / H1 / 粗体 / 斜体 / 列表',
+  mdUI.btns === 'time,h1,bold,italic,bullet', mdUI.btns);
+
+await evalJs(`(() => {
+  const ta = document.getElementById('recordText');
+  ta.value = '粗体测试';
+  ta.setSelectionRange(0, 4);
+  ta.focus();
+  return true;
+})()`);
+await click('[data-act="md"][data-md="bold"]');
+await sleep(250);
+let taVal = await evalJs(`document.getElementById('recordText').value`);
+check('粗体按钮把选中文字包成 **…**', taVal.startsWith('**粗体测试**'), taVal);
+await click('[data-act="md"][data-md="time"]');
+await sleep(250);
+taVal = await evalJs(`document.getElementById('recordText').value`);
+check('时间按钮插入当时的时间', /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(taVal), taVal.slice(0, 80));
+
+// 键盘弹起效果：窗口高度变小，编辑页高度不跟着缩，格式条落到新的视口底部（键盘上沿）
+const beforeKb = await evalJs(`(() => ({ h: Math.round(document.getElementById('modalBody').getBoundingClientRect().height), vh: window.innerHeight }))()`);
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 480, deviceScaleFactor: 1, mobile: true });
+await sleep(400);
+const afterKb = await evalJs(`(() => {
+  const body = document.getElementById('modalBody');
+  const bar = document.querySelector('.md-bar');
+  return {
+    h: Math.round(body.getBoundingClientRect().height),
+    vh: window.innerHeight,
+    barBottom: Math.round(bar.getBoundingClientRect().bottom),
+  };
+})()`);
+check('键盘弹起时编辑页不缩、页面不被上顶，格式条贴在键盘上沿',
+  afterKb.vh < beforeKb.vh && afterKb.h >= beforeKb.h - 2 && Math.abs(afterKb.barBottom - afterKb.vh) <= 2,
+  JSON.stringify({ before: beforeKb, after: afterKb }));
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await sleep(350);
 await click('[data-act="close-modal"]');
 await sleep(250);
 await click('[data-act="draft-discard"]');
@@ -643,9 +734,25 @@ await sleep(1200);
 text = await body();
 check('图片试卷保存到本机', text.includes('本机图片卷'));
 
+// 查看文件内容统一走卡片三点菜单里的“查看内容”
+async function viewFileById(id) {
+  await evalJs(`(() => {
+    const row = document.querySelector('.paper-row[data-id="${id}"]');
+    const more = row && row.querySelector('.card-more');
+    if (more) more.click();
+    return true;
+  })()`);
+  await sleep(300);
+  await evalJs(`(() => {
+    const b = document.querySelector('[data-act="view-file"][data-id="${id}"]');
+    if (b) b.click();
+    return true;
+  })()`);
+}
+
 const ids = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.map((f) => f.id))`));
 const imageId = ids[ids.length - 1];
-await click(`.paper-row[data-id="${imageId}"]`);
+await viewFileById(imageId);
 await sleep(1100);
 const imageOpen = await evalJs(`(() => { const v = document.getElementById('viewer'); const c = document.querySelector('#viewerPages .base-canvas'); return { open: !v.classList.contains('hidden'), w: c ? c.width : 0 }; })()`);
 check('本机图片可在应用内打开', imageOpen.open && imageOpen.w > 0, JSON.stringify(imageOpen));
@@ -653,7 +760,7 @@ await click('[data-act="viewer-close"]');
 await sleep(250);
 
 await evalJs('window.confirm = () => true;');
-await click(`.paper-row[data-id="${imageId}"] .file-more`);
+await click(`.paper-row[data-id="${imageId}"] .card-more`);
 await sleep(250);
 await click(`[data-act="delete-file"][data-id="${imageId}"]`);
 await sleep(500);
@@ -681,7 +788,7 @@ await addFilePaper('本机PDF卷', 'D:\\Code\\Project\\vibe\\test\\data\\library
 text = await body();
 check('PDF 试卷保存到本机', text.includes('本机PDF卷'));
 let latest = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.slice(-1)[0] || {})`));
-await click(`.paper-row[data-id="${latest.id}"]`);
+await viewFileById(latest.id);
 await sleep(2200);
 const pdfOpen = await evalJs(`(() => { const v = document.getElementById('viewer'); return { open: !v.classList.contains('hidden'), pages: document.querySelectorAll('#viewerPages .pdf-page').length, text: (document.querySelector('#viewerPages .viewer-error') || {}).textContent || '' }; })()`);
 check('本机 PDF 可在应用内打开', pdfOpen.open && pdfOpen.pages > 0, JSON.stringify(pdfOpen));
@@ -690,7 +797,7 @@ await sleep(250);
 
 await addFilePaper('本机Word卷', 'D:\\Code\\Project\\vibe\\test\\data\\library\\file_mx5ljj2mkfqvr\\original.docx');
 latest = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.slice(-1)[0] || {})`));
-await click(`.paper-row[data-id="${latest.id}"]`);
+await viewFileById(latest.id);
 await sleep(2600);
 const docxText = String(await evalJs(`(() => (document.querySelector('#viewerPages .docx-body') || {}).innerText || '')`));
 check('本机 Word 可在应用内打开', docxText.length > 0, docxText.slice(0, 40));

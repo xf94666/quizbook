@@ -11,6 +11,7 @@
   --amber: #a9761e;
   --amber-soft: #fbf1dc;
   --tab-h: 58px;
+  --mdbar-h: 52px;
   --shadow: 0 1px 2px rgba(24, 27, 31, .04), 0 10px 30px rgba(24, 27, 31, .05);
 }
 
@@ -925,6 +926,63 @@ select.text:focus { border-color: var(--green); }
 .record-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .text-paper { max-height: 58vh; overflow: auto; margin: 12px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfd; color: var(--ink); font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
+/* 列表卡片：整卡点一下直接进编辑页，右边三点才放删除 / 查看这类次要动作 */
+.paper-row, .record-card { position: relative; }
+.card-more {
+  flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; padding: 0;
+  background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center;
+}
+.card-more .ico { width: 18px; height: 18px; }
+.card-more:active { background: var(--green-soft); }
+.card-menu {
+  position: absolute; right: 8px; top: 34px; z-index: 31; min-width: 140px; padding: 5px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(24, 27, 31, .16);
+}
+.card-menu.hidden { display: none; }
+.card-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-radius: 8px;
+  background: none; padding: 9px 10px; font-size: 13.5px; color: var(--ink); text-align: left;
+}
+.card-menu button .ico { width: 16px; height: 16px; color: var(--muted); }
+.card-menu button:active { background: var(--green-soft); }
+.card-menu button.danger { color: var(--red); }
+.card-menu button.danger .ico { color: var(--red); }
+
+/* 右下角圆形新建 */
+.fab {
+  position: fixed; z-index: 22; right: 20px;
+  bottom: calc(var(--tab-h) + 26px + env(safe-area-inset-bottom));
+  width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--green); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 12px 26px rgba(35, 121, 90, .34);
+  transition: transform .12s ease;
+}
+.fab .ico { width: 26px; height: 26px; }
+.fab:active { transform: scale(.95); }
+@media (min-width: 900px) { .fab { bottom: 28px; right: 40px; } }
+
+/* Markdown 快捷格式条：钉在屏幕底部；键盘（adjustResize）弹起时窗口底边就是键盘上沿，所以它自动贴在键盘上面 */
+.md-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 46;
+  margin: 0 auto; width: 100%; max-width: 760px;
+  display: flex; align-items: center; gap: 6px;
+  height: var(--mdbar-h); padding: 0 14px;
+  background: var(--card); border-top: 1px solid var(--line);
+  overflow-x: auto; scrollbar-width: none;
+}
+.md-bar::-webkit-scrollbar { display: none; }
+.md-btn {
+  flex: none; height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink); font-size: 12.5px; line-height: 1;
+}
+.md-btn:active { background: var(--green-soft); border-color: transparent; }
+.md-strong { font-weight: 700; }
+.md-em { font-style: italic; }
+.md-tip { margin-left: auto; flex: none; padding-left: 8px; color: var(--muted); font-size: 11px; letter-spacing: .3px; }
+
 /* 关于 */
 .about-version { font-size: 13px; color: var(--muted); margin: -2px 0 12px; }
 .about-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #eef1f5; }
@@ -1298,6 +1356,8 @@ body.theme-dark .actions-gap { background: transparent; }
   border-radius: 0; padding: 0; background: var(--card);
   display: flex; flex-direction: column; overflow: hidden;
 }
+/* 有格式条的编辑页底部留出它的高度，正文最后一行不会被压住 */
+.modal.full .modal-body.has-mdbar { padding-bottom: var(--mdbar-h); }
 .editor-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px; }
 .editor-back {
   width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px;
@@ -1368,12 +1428,15 @@ body.theme-dark .modal.full { background: var(--bg); }
 body.theme-dark .modal.full .modal-body { background: #101a24; }
 body.theme-dark .editor-foot { background: #101a24; }
 body.theme-dark .chip-btn { background: #101a24; border-color: #2a3846; }
+body.theme-dark .card-menu { background: #141d27; border-color: #2a3846; }
+body.theme-dark .card-menu button { color: var(--ink); }
+body.theme-dark .md-btn { background: #101a24; border-color: #2a3846; color: var(--ink); }
 body.theme-dark .editor-title, body.theme-dark .editor-text, body.theme-dark .editor-note { color: var(--ink); }
 body.theme-dark .editor-title::placeholder, body.theme-dark .editor-text::placeholder { color: #6a7b8b; }
 
 /* 平板/宽屏：编辑页仍占满整屏（顶栏、底栏通条），正文限制在一页纸宽内，避免一行拉太长读不下去 */
 @media (min-width: 1000px) {
-  .editor-head, .editor-bar, .editor-title, .editor-text, .editor-count, .editor-note-hint, .editor-foot-inner, #draftNote,
+  .editor-head, .editor-bar, .editor-title, .editor-text, .editor-count, .editor-note-hint, .editor-foot-inner, .md-bar, #draftNote,
   #paperTextBox, #paperFileBox { max-width: 880px; margin-left: auto; margin-right: auto; width: 100%; }
 }
 
