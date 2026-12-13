@@ -347,7 +347,7 @@ const draftAfterSave = await evalJs(`(() => {
 })()`);
 check('保存成功后不残留草稿', draftAfterSave === 0, String(draftAfterSave));
 
-// 草稿保护：写一半没保存也不会丢
+// 草稿保护：写一半的改动，先自动落在本机
 await click('[data-act="new-record"]');
 await sleep(250);
 await evalJs(`(() => {
@@ -367,71 +367,18 @@ await sleep(300);
 const leaveTip = await evalJs(`(() => {
   const w = document.getElementById('picker');
   const box = document.getElementById('pickerBox');
-  return { open: !w.classList.contains('hidden'), ask: box.textContent.includes('还有内容没保存') };
+  const acts = Array.from(box.querySelectorAll('[data-act]')).map((b) => b.getAttribute('data-act'));
+  return { open: !w.classList.contains('hidden'), title: box.textContent.includes('还没保存'), acts: acts.join(',') };
 })()`);
-check('关闭前提示还有内容没保存', leaveTip.open && leaveTip.ask, JSON.stringify(leaveTip));
-await click('[data-act="draft-leave"]');
-await sleep(300);
-const draftKept = await evalJs(`(() => {
-  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
-  return !!(all['record-new'] && all['record-new'].fields.recordText === '草稿里的半句话');
-})()`);
-check('关掉弹层后草稿仍留在本机', draftKept === true, String(draftKept));
-await click('[data-act="new-record"]');
-await sleep(350);
-const draftBack = await evalJs(`(() => ({
-  text: (document.getElementById('recordText') || {}).value || '',
-  note: !!document.getElementById('draftNote'),
-}))()`);
-check('再次打开会恢复上次的草稿', draftBack.text === '草稿里的半句话' && draftBack.note, JSON.stringify(draftBack));
-await click('[data-act="drop-draft"]');
-await sleep(300);
-const draftDropped = await evalJs(`(() => {
-  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
-  return { text: (document.getElementById('recordText') || {}).value || '', kept: !!all['record-new'] };
-})()`);
-check('可以清空草稿', draftDropped.text === '' && !draftDropped.kept, JSON.stringify(draftDropped));
-await click('[data-act="close-modal"]');
-await sleep(250);
-
-// 资料表单：草稿要连同“写文本”这个切换状态一起恢复
-await click('#tabs button[data-tab="files"]');
-await sleep(300);
-await click('[data-act="new-paper"]');
-await sleep(300);
-await click('[data-act="paper-kind"][data-kind="text"]');
-await sleep(200);
-await evalJs(`(() => {
-  const n = document.getElementById('paperName');
-  n.value = '草稿资料';
-  n.dispatchEvent(new Event('input', { bubbles: true }));
-  const t = document.getElementById('paperText');
-  t.value = '草稿正文内容';
-  t.dispatchEvent(new Event('input', { bubbles: true }));
-  return true;
-})()`);
-await sleep(1100);
-await click('[data-act="close-modal"]');
-await sleep(300);
-await click('[data-act="draft-leave"]');
-await sleep(300);
-await click('[data-act="new-paper"]');
+check('退出前给出“丢弃修改 / 保存修改”', leaveTip.open && leaveTip.title && leaveTip.acts === 'draft-discard,draft-save', JSON.stringify(leaveTip));
+await click('[data-act="draft-discard"]');
 await sleep(400);
-const paperDraft = await evalJs(`(() => {
-  const tb = document.getElementById('paperTextBox');
-  return {
-    name: (document.getElementById('paperName') || {}).value || '',
-    text: (document.getElementById('paperText') || {}).value || '',
-    textVisible: !!(tb && !tb.classList.contains('hidden')),
-  };
+const discarded = await evalJs(`(() => {
+  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  return { kept: !!all['record-new'], recs: (d.records || []).length };
 })()`);
-check('资料草稿连同“写文本”状态一起恢复', paperDraft.name === '草稿资料' && paperDraft.text === '草稿正文内容' && paperDraft.textVisible, JSON.stringify(paperDraft));
-await click('[data-act="drop-draft"]');
-await sleep(300);
-await click('[data-act="close-modal"]');
-await sleep(250);
-await click('#tabs button[data-tab="records"]');
-await sleep(350);
+check('丢弃修改后草稿清掉、记录不增加', !discarded.kept && discarded.recs === 1, JSON.stringify(discarded));
 
 // 相当于系统把 WebView 回收：页面刷新后草稿也还在
 await click('[data-act="new-record"]');
@@ -458,6 +405,74 @@ await click('[data-act="drop-draft"]');
 await sleep(300);
 await click('[data-act="close-modal"]');
 await sleep(250);
+
+// 退出确认里点“保存修改”，等于直接按了表单里的保存
+await evalJs('window.confirm = () => true;');
+await click('[data-act="new-record"]');
+await sleep(250);
+await evalJs(`(() => {
+  const t = document.getElementById('recordText');
+  t.value = '确认框里保存的内容';
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(1100);
+await click('[data-act="close-modal"]');
+await sleep(300);
+await click('[data-act="draft-save"]');
+await sleep(700);
+const savedByConfirm = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const all = JSON.parse(localStorage.getItem('qb.drafts.v1') || '{}');
+  return {
+    recs: (d.records || []).filter((r) => r.content === '确认框里保存的内容').length,
+    draft: !!all['record-new'],
+  };
+})()`);
+check('确认框里能直接保存修改', savedByConfirm.recs === 1 && !savedByConfirm.draft, JSON.stringify(savedByConfirm));
+await evalJs(`(() => {
+  const btn = document.querySelector('[data-act="delete-record"]');
+  if (btn) btn.click();
+  return 1;
+})()`);
+await sleep(450);
+
+// 资料表单：草稿要连同“写文本”这个切换状态一起恢复
+await click('#tabs button[data-tab="files"]');
+await sleep(300);
+await click('[data-act="new-paper"]');
+await sleep(300);
+await click('[data-act="paper-kind"][data-kind="text"]');
+await sleep(200);
+await evalJs(`(() => {
+  const n = document.getElementById('paperName');
+  n.value = '草稿资料';
+  n.dispatchEvent(new Event('input', { bubbles: true }));
+  const t = document.getElementById('paperText');
+  t.value = '草稿正文内容';
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(1100);
+await evalJs('location.reload()');
+await sleep(1800);
+await click('[data-act="new-paper"]');
+await sleep(400);
+const paperDraft = await evalJs(`(() => {
+  const tb = document.getElementById('paperTextBox');
+  return {
+    name: (document.getElementById('paperName') || {}).value || '',
+    text: (document.getElementById('paperText') || {}).value || '',
+    textVisible: !!(tb && !tb.classList.contains('hidden')),
+  };
+})()`);
+check('资料草稿连同“写文本”状态一起恢复', paperDraft.name === '草稿资料' && paperDraft.text === '草稿正文内容' && paperDraft.textVisible, JSON.stringify(paperDraft));
+await click('[data-act="drop-draft"]');
+await sleep(300);
+await click('[data-act="close-modal"]');
+await sleep(250);
+await click('#tabs button[data-tab="records"]');
+await sleep(350);
 
 const iconCount = await evalJs(`document.querySelectorAll('svg.ico').length`);
 check('功能按钮使用统一图标', iconCount >= 6, String(iconCount));
