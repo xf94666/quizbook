@@ -9,3 +9,4 @@ tests/debug-data-*
 tests/debug-chrome-*
 tests/last-run.txt
 android/dist/
+tests/*.png
