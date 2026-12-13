@@ -125,6 +125,7 @@ const newPaperUI = await evalJs(`(() => ({
 }))()`);
 check('新建页不依赖原生下拉', newPaperUI.datalist === 0, JSON.stringify(newPaperUI));
 check('新建页分类是独立小窗入口', newPaperUI.catRow && newPaperUI.pickZone && newPaperUI.kinds === 2, JSON.stringify(newPaperUI));
+await shot('local-editor-paper-file.png');
 
 await evalJs(`(() => { document.getElementById('paperName').value = '本机语文卷'; return true; })()`);
 await click('[data-act="pick-cat"][data-target="paper"]');
@@ -147,7 +148,8 @@ check('新建资料可就地建分类并选中', JSON.parse(catCreatedInline).on
 
 await click('[data-act="paper-kind"][data-kind="text"]');
 await sleep(150);
-await evalJs(`(() => { document.getElementById('paperText').value = '一、阅读理解\\n这是完全保存在手机里的试卷。'; return true; })()`);
+await evalJs(`(() => { document.getElementById('paperText').value = '一、阅读理解\\n这是完全保存在手机里的试卷。'; document.getElementById('paperText').dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+await shot('local-editor-paper.png');
 await click('[data-act="save-paper"]');
 await sleep(1000);
 text = await body();
@@ -304,6 +306,31 @@ const recordCatUI = await evalJs(`(() => ({
   catRow: !!document.querySelector('[data-act="pick-cat"][data-target="record"]'),
 }))()`);
 check('记录弹窗有标题与分类入口', recordCatUI.datalist === 0 && recordCatUI.title && recordCatUI.catRow, JSON.stringify(recordCatUI));
+
+const editorUI = await evalJs(`(() => {
+  const m = document.getElementById('modal');
+  const b = document.getElementById('modalBody');
+  const r = b.getBoundingClientRect();
+  const back = document.querySelector('.editor-back');
+  const save = document.querySelector('.editor-save');
+  return {
+    full: m.classList.contains('full'),
+    w: Math.round(r.width), h: Math.round(r.height),
+    vw: window.innerWidth, vh: window.innerHeight,
+    radius: getComputedStyle(b).borderTopLeftRadius,
+    backIcon: !!back,
+    saveText: save ? save.textContent.trim() : '',
+    titleCls: (document.getElementById('recordTitle') || {}).className || '',
+    foot: !!document.querySelector('.editor-foot'),
+  };
+})()`);
+check('记录编辑页整屏铺满而不是居中小窗',
+  editorUI.full && editorUI.w >= editorUI.vw - 2 && editorUI.h >= editorUI.vh - 2 && editorUI.radius === '0px',
+  JSON.stringify(editorUI));
+check('编辑页顶栏是返回箭头 + 文字保存',
+  editorUI.backIcon && editorUI.saveText === '保存' && editorUI.titleCls.includes('editor-title') && editorUI.foot,
+  JSON.stringify(editorUI));
+await shot('local-editor-new.png');
 await click('[data-act="pick-paper"][data-target="record"]');
 await sleep(250);
 await evalJs(`(() => {
@@ -326,8 +353,11 @@ const recCatOn = await evalJs(`(() => { const l = document.getElementById('recor
 check('记录可就地建分类并选中', recCatOn === '错题', recCatOn);
 await evalJs(`(() => {
   document.getElementById('recordText').value = '本机记录：错题复习。';
+  document.getElementById('recordText').dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 })()`);
+const countText = await evalJs(`(() => { const c = document.getElementById('recordCount'); return c ? c.textContent.trim() : ''; })()`);
+check('编辑页底部实时显示共 N 字', countText === '共 10 字', countText);
 await click('[data-act="save-record"]');
 await sleep(500);
 text = await body();
@@ -379,6 +409,22 @@ const discarded = await evalJs(`(() => {
   return { kept: !!all['record-new'], recs: (d.records || []).length };
 })()`);
 check('丢弃修改后草稿清掉、记录不增加', !discarded.kept && discarded.recs === 1, JSON.stringify(discarded));
+
+// 关掉一个空编辑页后立刻再开一个：新页必须还在，不能被上一步的 history 回退顺手关掉
+await click('[data-act="new-record"]');
+await sleep(200);
+await click('[data-act="close-modal"]');
+await sleep(120);
+await click('[data-act="new-record"]');
+await sleep(450);
+const reopened = await evalJs(`(() => {
+  const m = document.getElementById('modal');
+  const b = document.getElementById('modalBody');
+  return { open: !m.classList.contains('hidden'), full: m.classList.contains('full'), b: b.innerText.slice(0, 40) };
+})()`);
+check('关掉编辑页后马上再开，新页不会被回退误关', reopened.open && reopened.full && reopened.b.includes('新建记录'), JSON.stringify(reopened));
+await click('[data-act="close-modal"]');
+await sleep(300);
 
 // 相当于系统把 WebView 回收：页面刷新后草稿也还在
 await click('[data-act="new-record"]');
@@ -514,6 +560,34 @@ await click('[data-act="save-record"]');
 await sleep(400);
 text = await body();
 check('记录可以只填分类', text.includes('只分类记录') && text.includes('仅分类'), text.slice(0, 600));
+
+// 编辑已有记录：同样是整屏页，元信息在标题上方，底部字数按已有内容算
+await click('[data-act="edit-record"]');
+await sleep(500);
+const editRecUI = await evalJs(`(() => {
+  const m = document.getElementById('modal');
+  const b = document.getElementById('modalBody');
+  const r = b.getBoundingClientRect();
+  const meta = document.querySelector('.editor-meta');
+  return {
+    full: m.classList.contains('full'),
+    w: Math.round(r.width), h: Math.round(r.height),
+    vw: window.innerWidth, vh: window.innerHeight,
+    meta: meta ? meta.textContent.trim() : '',
+    count: (document.getElementById('recordCount') || {}).textContent || '',
+    save: (document.querySelector('.editor-save') || {}).textContent || '',
+  };
+})()`);
+check('编辑已有记录也是整屏页',
+  editRecUI.full && editRecUI.w >= editRecUI.vw - 2 && editRecUI.h >= editRecUI.vh - 2 && editRecUI.save.trim() === '保存',
+  JSON.stringify(editRecUI));
+check('编辑页标题上方有一行时间元信息、字数按原文算',
+  editRecUI.meta.length > 6 && editRecUI.count.includes('共'), JSON.stringify(editRecUI));
+await shot('local-editor-edit.png');
+await click('[data-act="close-modal"]');
+await sleep(250);
+await click('[data-act="draft-discard"]');
+await sleep(300);
 
 // 我的：默认浅色，可切深色，再切回浅色
 await click('#tabs button[data-tab="me"]');
