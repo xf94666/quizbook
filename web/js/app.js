@@ -94,7 +94,8 @@
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
     upload: '<path d="M12 20V9M8 13l4-4 4 4M5 4h14"/>',
     settings: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="17" r="1.6"/>',
-    external: '<path d="M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5"/>'
+    external: '<path d="M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5"/>',
+    back: '<path d="M19 12H6M11 6l-6 6 6 6"/>'
   };
 
   function icon(name, cls) {
@@ -268,7 +269,7 @@
       (saved.cut ? ' · 超长内容只保留了开头' : '');
     box.innerHTML = '<span>' + icon('refresh') + '已恢复上次没保存的内容' + (when ? '（' + esc(when) + '）' : '') + esc(extra) + '</span>' +
       '<button class="text-btn" data-act="drop-draft">清空</button>';
-    const head = modalBody.querySelector('.sheet-head');
+    const head = modalBody.querySelector('.editor-head') || modalBody.querySelector('.sheet-head');
     if (head) head.parentNode.insertBefore(box, head.nextSibling);
     else modalBody.insertBefore(box, modalBody.firstChild);
   }
@@ -1152,9 +1153,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.0';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.1';
     } catch (e) {}
-    return '0.3.0';
+    return '0.3.1';
   }
 
   function renderMe() {
@@ -1291,19 +1292,24 @@
     const paperName = selected ? selected.name : (rec ? rec.paperName || '' : '');
     const cat = rec ? normalizeCategory(rec.category) : '';
     const title = rec ? String(rec.title || '') : '';
-    openModal('<div class="sheet-head"><h3>' + (rec ? '编辑记录' : '新建记录') + '</h3>' +
-      '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
-      '<div class="sub">做题情况、错题、日记都可以写在这里</div>' +
-      '<div class="field"><label>标题（可选）</label>' +
-      '<input id="recordTitle" class="text plain" maxlength="60" placeholder="不填就显示「暂无标题」" value="' + esc(title) + '"></div>' +
-      '<div class="field"><label>内容</label><textarea id="recordText" class="text" rows="8" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' +
-      esc(rec ? rec.content : '') + '</textarea></div>' +
-      pickRow('分类（可选）', 'recordCatLabel', cat || '待分类', 'pick-cat', 'record') +
+    const stamp = rec ? (rec.updatedAt || rec.createdAt) : new Date().toISOString();
+    const edited = rec && Array.isArray(rec.history) ? rec.history.length : 0;
+    const content = rec ? String(rec.content || '') : '';
+    openModal('<div class="editor-head">' +
+      '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
+      '<span class="editor-head-title">' + (rec ? '记录' : '新建记录') + '</span>' +
+      '<button class="editor-save" data-act="save-record" data-id="' + (rec ? esc(rec.id) : '') + '">保存</button></div>' +
+      '<div class="editor-meta">' + esc(fmtRecordTime(stamp)) + (edited ? ' · 编辑 ' + edited + ' 次' : '') + '</div>' +
+      '<input id="recordTitle" class="editor-title" maxlength="60" placeholder="标题（可不填）" value="' + esc(title) + '">' +
+      '<textarea id="recordText" class="editor-text" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' + esc(content) + '</textarea>' +
+      '<div class="editor-count" id="recordCount">共 ' + content.length + ' 字</div>' +
+      '<div class="editor-foot">' +
+      '<div class="editor-foot-inner">' +
+      pickRow('分类', 'recordCatLabel', cat || '待分类', 'pick-cat', 'record') +
       '<input type="hidden" id="recordCategory" value="' + esc(cat) + '">' +
-      pickRow('关联资料（可选）', 'recordPaperLabel', paperName || '未关联资料', 'pick-paper', 'record') +
+      pickRow('关联资料', 'recordPaperLabel', paperName || '未关联资料', 'pick-paper', 'record') +
       '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
-      '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
-      '<button class="btn primary" data-act="save-record" data-id="' + (rec ? esc(rec.id) : '') + '">' + icon('check') + '保存</button></div>');
+      '</div></div>', { full: true });
     initDraft(rec ? 'record-edit:' + rec.id : 'record-new');
   }
 
@@ -1873,33 +1879,32 @@
     prefill = prefill || {};
     const useText = !!prefill.text;
     const cat = normalizeCategory(prefill.category);
-    openModal('<div class="sheet-head"><h3>' + esc(prefill.title || '新建资料') + '</h3>' +
-      '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
-      '<div class="sub">试卷、参考资料、笔记、日记都能放</div>' +
-      '<div class="field"><label>名称</label>' +
-      '<input id="paperName" class="text plain" maxlength="80" placeholder="例如：数据库期末卷" value="' + esc(prefill.name || '') + '"></div>' +
-      pickRow('分类', 'paperCatLabel', cat || '待分类', 'pick-cat', 'paper') +
-      '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
-      '<div class="field"><label>内容</label>' +
-      '<div class="kind-cards">' +
-      '<button class="kind-card' + (useText ? '' : ' on') + '" data-act="paper-kind" data-kind="file">' + icon('upload') +
-      '<b>上传文件</b><span>PDF / Word / 图片</span></button>' +
-      '<button class="kind-card' + (useText ? ' on' : '') + '" data-act="paper-kind" data-kind="text">' + icon('list') +
-      '<b>写文本</b><span>直接输入或粘贴</span></button></div>' +
+    openModal('<div class="editor-head">' +
+      '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
+      '<span class="editor-head-title">' + esc(prefill.title || '新建资料') + '</span>' +
+      '<button class="editor-save" data-act="save-paper">保存</button></div>' +
+      '<div class="editor-meta">试卷、参考资料、笔记、日记都能放</div>' +
+      '<input id="paperName" class="editor-title" maxlength="80" placeholder="名称，例如：数据库期末卷" value="' + esc(prefill.name || '') + '">' +
+      '<div id="paperTextBox"' + (useText ? '' : ' class="hidden"') + '>' +
+      '<textarea id="paperText" class="editor-text" placeholder="把内容写在这里，或者从别处粘贴过来">' + esc(prefill.text || '') + '</textarea></div>' +
       '<div id="paperFileBox"' + (useText ? ' class="hidden"' : '') + '>' +
       '<label class="pick-zone" id="pickZone" for="paperFile">' + icon('upload') +
       '<b id="pickZoneTitle">点这里选择文件</b>' +
       '<span id="pickZoneSub">PDF、Word（docx）、图片、txt / md，单个不超过 25MB</span></label>' +
       '<input type="file" id="paperFile" class="file-hidden" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md">' +
       '</div>' +
-      '<div id="paperTextBox"' + (useText ? '' : ' class="hidden"') + '>' +
-      '<textarea id="paperText" class="text" rows="9" placeholder="把内容写在这里，或者从别处粘贴过来">' + esc(prefill.text || '') + '</textarea>' +
-      '<div class="hint">会存成一份文本，之后还能直接改。</div></div></div>' +
-      '<div class="field"><label>备注（可选）</label>' +
-      '<input id="paperNote" class="text plain" maxlength="120" placeholder="一句话说明，比如来源、年份" value="' + esc(prefill.note || '') + '"></div>' +
-      '<div class="hint">也可以在其他 App 里把文件分享到「资料与记录」，会自动存进来。</div>' +
-      '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
-      '<button class="btn primary" data-act="save-paper">' + icon('check') + '保存</button></div>');
+      '<div class="editor-count" id="paperCount">' + (useText ? '共 ' + String(prefill.text || '').length + ' 字' : '') + '</div>' +
+      '<div class="editor-foot">' +
+      '<div class="editor-foot-inner">' +
+      '<div class="kind-cards">' +
+      '<button class="kind-card' + (useText ? '' : ' on') + '" data-act="paper-kind" data-kind="file">' + icon('upload') +
+      '<b>上传文件</b><span>PDF / Word / 图片</span></button>' +
+      '<button class="kind-card' + (useText ? ' on' : '') + '" data-act="paper-kind" data-kind="text">' + icon('list') +
+      '<b>写文本</b><span>直接输入或粘贴</span></button></div>' +
+      pickRow('分类', 'paperCatLabel', cat || '待分类', 'pick-cat', 'paper') +
+      '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
+      '<label class="editor-note-row">备注<input id="paperNote" class="editor-note" maxlength="120" placeholder="一句话说明，比如来源、年份" value="' + esc(prefill.note || '') + '"></label>' +
+      '</div></div>', { full: true });
     initDraft('paper-new');
   }
 
@@ -1908,16 +1913,22 @@
     if (!f) return;
     const textPaper = isTextFile(f);
     const cat = normalizeCategory(f.category === '待分类' ? '' : (f.category || ''));
-    openModal('<div class="sheet-head"><h3>编辑资料</h3>' +
-      '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
-      '<div class="field"><label>名称</label><input id="editPaperName" class="text plain" maxlength="80" value="' + esc(f.name) + '"></div>' +
+    openModal('<div class="editor-head">' +
+      '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
+      '<span class="editor-head-title">资料</span>' +
+      '<button class="editor-save" data-act="save-paper-edit" data-id="' + esc(id) + '">保存</button></div>' +
+      '<div class="editor-meta">' + esc(fmtRecordTime(f.updatedAt || f.createdAt)) +
+      (Number(f.version) ? ' · 第 ' + Number(f.version) + ' 版' : '') + '</div>' +
+      '<input id="editPaperName" class="editor-title" maxlength="80" placeholder="名称" value="' + esc(f.name) + '">' +
+      (textPaper ? '<textarea id="editPaperText" class="editor-text" placeholder="内容">正在读取…</textarea>' +
+        '<div class="editor-count" id="paperCount"></div>'
+        : '<div class="editor-note-hint">这份资料是文件，正文在文件里改不了；名称、分类和备注可以改。</div>') +
+      '<div class="editor-foot">' +
+      '<div class="editor-foot-inner">' +
       pickRow('分类', 'editCatLabel', cat || '待分类', 'pick-cat', 'edit') +
       '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
-      (textPaper ? '<div class="field"><label>正文</label><textarea id="editPaperText" class="text plain" rows="14" placeholder="内容">正在读取…</textarea>' +
-        '<div class="hint">保存后会覆盖这份文本，版本号加 1。</div></div>' : '') +
-      '<div class="field"><label>备注（可选）</label><input id="editPaperNote" class="text plain" maxlength="120" placeholder="一句话说明" value="' + esc(f.note || '') + '"></div>' +
-      '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '取消</button>' +
-      '<button class="btn primary" data-act="save-paper-edit" data-id="' + esc(id) + '">' + icon('check') + '保存</button></div>');
+      '<label class="editor-note-row">备注<input id="editPaperNote" class="editor-note" maxlength="120" placeholder="一句话说明" value="' + esc(f.note || '') + '"></label>' +
+      '</div></div>', { full: true });
     if (textPaper) {
       (async () => {
         try {
@@ -1934,6 +1945,8 @@
           }
           const el = $('editPaperText');
           if (el) el.value = body;
+          const c = $('paperCount');
+          if (c) c.textContent = '共 ' + body.length + ' 字';
         } catch (e) {
           const el = $('editPaperText');
           if (el) el.value = '';
@@ -3058,13 +3071,35 @@
   }
 
   // ── 弹层 ─────────────────────────────────────────────────
-  function openModal(html) {
-    // 有底部操作条时，把内容放进独立滚动区，按钮固定在最下面，长表单也不会被压住
-    const at = html.lastIndexOf('<div class="actions">');
-    modalBody.innerHTML = at >= 0
-      ? '<div class="sheet-scroll">' + html.slice(0, at) + '</div>' + html.slice(at)
-      : html;
+  // closeModal 自己触发的 history.back() 会晚一步投递 popstate；
+  // 这时如果用户已经打开了新页面，那个事件不能再去关它（否则新页会闪一下消失）。
+  let popIgnore = false;
+  let popIgnoreTimer = 0;
+  function markPopIgnore() {
+    popIgnore = true;
+    if (popIgnoreTimer) clearTimeout(popIgnoreTimer);
+    popIgnoreTimer = setTimeout(function () { popIgnore = false; }, 400);
+  }
+  // opts.full：占满整屏的编辑页，不再是居中弹窗
+  function openModal(html, opts) {
+    const full = !!(opts && opts.full);
+    if (full) {
+      modalBody.innerHTML = html;
+    } else {
+      // 有底部操作条时，把内容放进独立滚动区，按钮固定在最下面，长表单也不会被压住
+      const at = html.lastIndexOf('<div class="actions">');
+      modalBody.innerHTML = at >= 0
+        ? '<div class="sheet-scroll">' + html.slice(0, at) + '</div>' + html.slice(at)
+        : html;
+    }
+    modal.classList.toggle('full', full);
     modal.classList.remove('hidden');
+    if (full) {
+      try {
+        if (window.history && history.state && history.state.qbEditor) history.replaceState({ qbEditor: true }, '');
+        else if (window.history) history.pushState({ qbEditor: true }, '');
+      } catch (e) {}
+    }
   }
   function closeModal() {
     if (uploadModeResolve) {
@@ -3077,7 +3112,12 @@
     draft.baseline = {};
     draft.restored = false;
     modal.classList.add('hidden');
+    modal.classList.remove('full');
     modalBody.innerHTML = '';
+    if (window.history && history.state && history.state.qbEditor) {
+      markPopIgnore();
+      try { history.back(); } catch (e) {}
+    }
     if (pendingSharedCheck) {
       pendingSharedCheck = false;
       setTimeout(maybeOpenSharedImport, 80);
@@ -3336,6 +3376,18 @@
   // 输入就慢慢存草稿；切后台、离开页面时再补一次，防止进程被系统回收时内容丢失
   ['input', 'change'].forEach((evt) => {
     document.addEventListener(evt, function (e) {
+      if (e.target && e.target.id === 'recordText') {
+        const c = $('recordCount');
+        if (c) c.textContent = '共 ' + String(e.target.value || '').length + ' 字';
+      }
+      if (e.target && e.target.id === 'editPaperText') {
+        const c = $('paperCount');
+        if (c) c.textContent = '共 ' + String(e.target.value || '').length + ' 字';
+      }
+      if (e.target && e.target.id === 'paperText') {
+        const c = $('paperCount');
+        if (c) c.textContent = '共 ' + String(e.target.value || '').length + ' 字';
+      }
       if (!draft.key || !modalBody || !modalBody.contains(e.target)) return;
       scheduleDraft();
     }, true);
@@ -3344,6 +3396,23 @@
     if (document.visibilityState === 'hidden') flushDraft();
   });
   window.addEventListener('pagehide', function () { flushDraft(); });
+
+  // 安卓返回键：编辑页开着时不要把用户直接甩出 App，补回历史再走“退出确认”
+  window.addEventListener('popstate', function () {
+    if (popIgnore) { popIgnore = false; return; }
+    const pk = $('picker');
+    if (pk && !pk.classList.contains('hidden')) {
+      closePicker();
+      if (!modal.classList.contains('hidden')) {
+        try { history.pushState({ qbEditor: true }, ''); } catch (e) {}
+      }
+      return;
+    }
+    if (!modal.classList.contains('hidden')) {
+      try { history.pushState({ qbEditor: true }, ''); } catch (e) {}
+      tryCloseModal();
+    }
+  });
 
   document.addEventListener('click', function (e) {
     const vm = $('viewerMenu');
@@ -3633,6 +3702,11 @@
       const textBox = $('paperTextBox');
       if (fileBox) fileBox.classList.toggle('hidden', kind !== 'file');
       if (textBox) textBox.classList.toggle('hidden', kind !== 'text');
+      const pc = $('paperCount');
+      if (pc) {
+        const pt = $('paperText');
+        pc.textContent = kind === 'text' && pt ? '共 ' + String(pt.value || '').length + ' 字' : '';
+      }
       scheduleDraft();
       return;
     }

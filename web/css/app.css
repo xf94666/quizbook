@@ -1291,7 +1291,78 @@ body.theme-dark .actions-gap { background: transparent; }
 .record-title { margin: 2px 0 4px; font-size: 15px; font-weight: 700; word-break: break-word; }
 .record-title.no-title { font-size: 13px; font-weight: 500; color: var(--muted); }
 
+/* ── 0.3.1 编辑页：整屏铺满，不再是居中弹窗 ── */
+.modal.full { background: var(--bg); padding: 0; align-items: stretch; justify-content: stretch; }
+.modal.full .modal-body {
+  width: 100%; max-width: none; max-height: none; height: 100%;
+  border-radius: 0; padding: 0; background: var(--card);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.editor-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px; }
+.editor-back {
+  width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px;
+  background: none; color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+}
+.editor-back .ico { width: 20px; height: 20px; }
+.editor-back:active { background: var(--green-soft); }
+.editor-head-title {
+  flex: 1; min-width: 0; text-align: center; font-size: 13px; font-weight: 500; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.editor-save {
+  flex: none; border: 0; background: none; color: var(--green);
+  font-size: 15px; font-weight: 600; padding: 9px 12px; border-radius: 10px;
+}
+.editor-save:active { background: var(--green-soft); }
+.editor-meta { flex: none; padding: 2px 20px 10px; color: var(--muted); font-size: 12.5px; }
+.editor-title {
+  flex: none; width: 100%; border: 0; background: none; color: var(--ink);
+  padding: 8px 20px 4px; font-size: 20px; font-weight: 600; line-height: 1.4;
+}
+.editor-title::placeholder { color: #b6c0cb; font-weight: 500; }
+.editor-title:focus, .editor-text:focus, .editor-note:focus { outline: none; box-shadow: none; }
+.editor-text {
+  flex: 1 1 auto; min-height: 140px; width: 100%; border: 0; background: none; color: var(--ink);
+  padding: 10px 20px 16px; font-size: 17px; line-height: 1.75; resize: none;
+}
+.editor-text::placeholder { color: #b6c0cb; }
+.editor-note-hint { flex: 1 1 auto; padding: 6px 20px; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+/* 新建资料：正文 / 选文件区自己撑满剩余高度，点按区域更大 */
+.modal.full #paperTextBox, .modal.full #paperFileBox {
+  flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column;
+}
+.modal.full #paperTextBox.hidden, .modal.full #paperFileBox.hidden { display: none; }
+.modal.full #paperTextBox .editor-text { flex: 1 1 auto; min-height: 0; }
+.modal.full #paperFileBox { padding: 0 20px; justify-content: center; }
+.modal.full #paperFileBox .pick-zone { flex: 0 0 auto; }
+.editor-foot {
+  flex: none; padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: var(--card);
+}
+.editor-foot-inner { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.editor-foot .pick-row { padding: 10px 12px; font-size: 13.5px; }
+.editor-note-row { display: flex; align-items: center; gap: 10px; padding: 0 2px; font-size: 12.5px; color: var(--muted); }
+.editor-note { flex: 1; min-width: 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font-size: 13px; padding: 7px 0; border-radius: 0; }
+.editor-count {
+  flex: none; align-self: stretch; text-align: right;
+  padding: 0 20px 2px; font-size: 11.5px; color: var(--muted); line-height: 1.6;
+}
+.editor-count:empty { display: none; }
+.editor-foot .kind-cards { margin: 0; }
+body.theme-dark .modal.full { background: var(--bg); }
+body.theme-dark .modal.full .modal-body { background: #101a24; }
+body.theme-dark .editor-foot { background: #101a24; }
+body.theme-dark .editor-title, body.theme-dark .editor-text, body.theme-dark .editor-note { color: var(--ink); }
+body.theme-dark .editor-title::placeholder, body.theme-dark .editor-text::placeholder { color: #6a7b8b; }
+
+/* 平板/宽屏：编辑页仍占满整屏（顶栏、底栏通条），正文限制在一页纸宽内，避免一行拉太长读不下去 */
+@media (min-width: 1000px) {
+  .editor-head, .editor-meta, .editor-title, .editor-text, .editor-count, .editor-note-hint, .editor-foot-inner, #draftNote,
+  #paperTextBox, #paperFileBox { max-width: 880px; margin-left: auto; margin-right: auto; width: 100%; }
+}
+
 /* ── 草稿恢复提示（忘记点保存时先落在本机）── */
+
 .draft-note {
   display: flex; align-items: center; gap: 8px;
   margin: 8px 0 4px; padding: 9px 11px; border-radius: 10px;
