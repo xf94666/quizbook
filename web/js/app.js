@@ -1153,9 +1153,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.1';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.0';
     } catch (e) {}
-    return '0.3.1';
+    return '0.3.0';
   }
 
   function renderMe() {
