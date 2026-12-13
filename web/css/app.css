@@ -520,8 +520,9 @@ textarea.text:focus { border-color: var(--green); }
   font-size: 19px; font-weight: 700;
 }
 .me-id { flex: 1; min-width: 0; }
-.me-id b { display: block; font-size: 16px; line-height: 1.3; }
-.me-id span { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.me-id b { display: block; font-size: 16px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-id span { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-card .btn { flex: none; }
 .text-btn { border: 0; background: none; color: var(--muted); font-size: 12px; padding: 6px 0 6px 8px; }
 
 .settings-group {

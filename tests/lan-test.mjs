@@ -71,6 +71,7 @@ const main = async () => {
   ok(!('code' in info) || info.code === undefined, '对外 /qb/info 不再返回配对码（不然谁都能读到）');
   ok(!!host.obj.code && String(host.obj.code).length === 6, '本机页面上配对码是 6 位，实际 ' + host.obj.code);
   ok(info.name === '这台电脑', '设备名默认是“这台电脑”，实际 ' + info.name);
+  ok(info.account === '这台电脑', '对外 /qb/info 带上账户名（没命名时用设备名），实际 ' + info.account);
 
   console.log('\n[2] 配对码校验');
   const bad = await call('/qb/pair/request', { method: 'POST', body: { code: '000000', from: { id: 'pad-1', name: '平板' } } });
@@ -81,7 +82,7 @@ const main = async () => {
   console.log('\n[2b] 无配对码配对：不输码，等电脑上的人点接受');
   const reqC = await call('/qb/pair/request', {
     method: 'POST',
-    body: { mode: 'confirm', from: { id: 'pad-2', name: '平板（无码）', addr: '192.168.1.21', port: 8852 } },
+    body: { mode: 'confirm', from: { id: 'pad-2', name: '平板（无码）', addr: '192.168.1.21', port: 8852, account: { id: 'ac-test', name: '小王的题库' } } },
   });
   ok(reqC.obj.ok === true && !!reqC.obj.requestId, '无码配对请求被受理');
   const pendC = await call('/qb/pair/status?requestId=' + reqC.obj.requestId);
@@ -89,6 +90,8 @@ const main = async () => {
   const incC = await call('/host/incoming');
   const incPair = (incC.obj.items || []).find((x) => x.kind === 'pair' && x.requestId === reqC.obj.requestId);
   ok(!!incPair && incPair.via === 'confirm', '电脑端待确认列表里标出这是“无配对码”请求', incPair);
+  ok(!!incPair && incPair.from && incPair.from.account && incPair.from.account.name === '小王的题库',
+    '请求里带着账户名，电脑端认得出是谁', incPair && incPair.from && incPair.from.account);
   const cC = await call('/host/confirm', { method: 'POST', body: { kind: 'pair', id: reqC.obj.requestId, action: 'accept' } });
   ok(cC.obj.ok && cC.obj.peer && cC.obj.peer.key, '电脑端点接受后生成了密钥');
   const keyC = cC.obj.peer.key;

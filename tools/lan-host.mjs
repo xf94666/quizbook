@@ -46,10 +46,11 @@ function newId() {
 
 let state = readJson('state.json', null);
 if (!state || !state.code) {
-  state = { id: newId(), name: '这台电脑', code: newCode(), peers: [], createdAt: Date.now() };
+  state = { id: newId(), name: '这台电脑', code: newCode(), peers: [], account: '', accountId: '', createdAt: Date.now() };
   writeJson('state.json', state);
 }
 if (!Array.isArray(state.peers)) state.peers = [];
+if (typeof state.account !== 'string') state.account = '';
 
 let store = readJson('store.json', null);
 if (!store) store = { records: [], categories: [], files: [], updatedAt: 0, syncAt: 0, mirrorAt: 0 };
@@ -146,9 +147,12 @@ function info() {
   return {
     id: state.id,
     name: state.name,
+    // 账户名会显示在对面设备的局域网页里，好认出是同一个账户；没命名就用设备名
+    account: state.account || state.name,
+    accountId: state.accountId || '',
     // 配对码只在本机页面显示（/host/info），对外不公开
     port: PORT,
-    version: '0.4.3',
+    version: '0.4.4',
     records: store.records.length,
     files: store.files.length,
   };
@@ -343,6 +347,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/host/info') {
     return ok(res, {
       id: state.id, name: state.name, code: state.code, port: PORT, running: true,
+      account: state.account || '', accountId: state.accountId || '',
       ips: lanIpList(), records: store.records.length, files: store.files.length,
     });
   }
@@ -428,9 +433,11 @@ const server = http.createServer(async (req, res) => {
   if (p === '/host/code' && method === 'POST') {
     const body = await readBody(req);
     if (body.name) state.name = String(body.name).slice(0, 20);
+    if (typeof body.account === 'string') state.account = body.account.trim().slice(0, 20);
+    if (body.accountId) state.accountId = String(body.accountId).slice(0, 40);
     if (body.newCode) state.code = newCode();
     touchState();
-    return ok(res, { id: state.id, name: state.name, code: state.code });
+    return ok(res, { id: state.id, name: state.name, code: state.code, account: state.account || '' });
   }
 
   if (p === '/qb/info.json') return ok(res, info());
@@ -445,6 +452,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('QuizBook 局域网对端已启动');
   console.log('  本机页面：http://127.0.0.1:' + PORT + '/');
   console.log('  配对码：' + state.code + '（设备名 ' + state.name + '）');
+  console.log('  账户名：' + (state.account || '（未设置，局域网里显示设备名）'));
   if (ips.length) console.log('  局域网地址：' + ips.map((ip) => 'http://' + ip + ':' + PORT).join('  '));
   console.log('  数据目录：' + DATA);
 });
