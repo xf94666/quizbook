@@ -1315,6 +1315,21 @@ body.theme-dark .actions-gap { background: transparent; }
 }
 .editor-save:active { background: var(--green-soft); }
 .editor-meta { flex: none; padding: 2px 20px 10px; color: var(--muted); font-size: 12.5px; }
+/* 编辑页顶栏下那一行：左边时间，右边分类 / 关联资料的小胶囊（入口在最前面，不用滚到底） */
+.editor-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 6px 12px; flex-wrap: wrap; padding: 0 20px 8px;
+}
+.editor-bar .editor-meta { padding: 0; }
+.editor-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; max-width: 100%; }
+.chip-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 100%;
+  padding: 0 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink); font-size: 12.5px; line-height: 1;
+}
+.chip-btn i { font-style: normal; flex: none; color: var(--muted); font-size: 11.5px; }
+.chip-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.chip-btn:active { background: var(--green-soft); border-color: transparent; }
 .editor-title {
   flex: none; width: 100%; border: 0; background: none; color: var(--ink);
   padding: 8px 20px 4px; font-size: 20px; font-weight: 600; line-height: 1.4;
@@ -1352,12 +1367,13 @@ body.theme-dark .actions-gap { background: transparent; }
 body.theme-dark .modal.full { background: var(--bg); }
 body.theme-dark .modal.full .modal-body { background: #101a24; }
 body.theme-dark .editor-foot { background: #101a24; }
+body.theme-dark .chip-btn { background: #101a24; border-color: #2a3846; }
 body.theme-dark .editor-title, body.theme-dark .editor-text, body.theme-dark .editor-note { color: var(--ink); }
 body.theme-dark .editor-title::placeholder, body.theme-dark .editor-text::placeholder { color: #6a7b8b; }
 
 /* 平板/宽屏：编辑页仍占满整屏（顶栏、底栏通条），正文限制在一页纸宽内，避免一行拉太长读不下去 */
 @media (min-width: 1000px) {
-  .editor-head, .editor-meta, .editor-title, .editor-text, .editor-count, .editor-note-hint, .editor-foot-inner, #draftNote,
+  .editor-head, .editor-bar, .editor-title, .editor-text, .editor-count, .editor-note-hint, .editor-foot-inner, #draftNote,
   #paperTextBox, #paperFileBox { max-width: 880px; margin-left: auto; margin-right: auto; width: 100%; }
 }
 

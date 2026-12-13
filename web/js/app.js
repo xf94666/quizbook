@@ -1153,9 +1153,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.0';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.1';
     } catch (e) {}
-    return '0.3.0';
+    return '0.3.1';
   }
 
   function renderMe() {
@@ -1299,17 +1299,17 @@
       '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
       '<span class="editor-head-title">' + (rec ? '记录' : '新建记录') + '</span>' +
       '<button class="editor-save" data-act="save-record" data-id="' + (rec ? esc(rec.id) : '') + '">保存</button></div>' +
+      '<div class="editor-bar">' +
       '<div class="editor-meta">' + esc(fmtRecordTime(stamp)) + (edited ? ' · 编辑 ' + edited + ' 次' : '') + '</div>' +
+      '<div class="editor-chips">' +
+      pickChip('分类', 'recordCatLabel', cat || '待分类', 'pick-cat', 'record') +
+      '<input type="hidden" id="recordCategory" value="' + esc(cat) + '">' +
+      pickChip('资料', 'recordPaperLabel', paperName || '未关联资料', 'pick-paper', 'record') +
+      '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
+      '</div></div>' +
       '<input id="recordTitle" class="editor-title" maxlength="60" placeholder="标题（可不填）" value="' + esc(title) + '">' +
       '<textarea id="recordText" class="editor-text" placeholder="今天做了什么，哪里卡住了，下次注意什么…">' + esc(content) + '</textarea>' +
-      '<div class="editor-count" id="recordCount">共 ' + content.length + ' 字</div>' +
-      '<div class="editor-foot">' +
-      '<div class="editor-foot-inner">' +
-      pickRow('分类', 'recordCatLabel', cat || '待分类', 'pick-cat', 'record') +
-      '<input type="hidden" id="recordCategory" value="' + esc(cat) + '">' +
-      pickRow('关联资料', 'recordPaperLabel', paperName || '未关联资料', 'pick-paper', 'record') +
-      '<input type="hidden" id="recordPaper" value="' + esc(rec && rec.paperId ? rec.paperId : '') + '" data-name="' + esc(paperName) + '">' +
-      '</div></div>', { full: true });
+      '<div class="editor-count" id="recordCount">共 ' + content.length + ' 字</div>', { full: true });
     initDraft(rec ? 'record-edit:' + rec.id : 'record-new');
   }
 
@@ -1774,6 +1774,12 @@
       '<span id="' + labelId + '">' + esc(text) + '</span><em>选择 ›</em></button></div>';
   }
 
+  // 编辑页顶部的紧凑小胶囊：分类 / 关联资料还是点开居中小窗，但入口挪到最前面
+  function pickChip(label, labelId, text, act, target) {
+    return '<button type="button" class="chip-btn" data-act="' + act + '" data-target="' + target + '">' +
+      '<i>' + label + '</i><span id="' + labelId + '">' + esc(text) + '</span></button>';
+  }
+
   function showPicker(html) {
     const box = $('pickerBox');
     const wrap = $('picker');
@@ -1883,7 +1889,12 @@
       '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
       '<span class="editor-head-title">' + esc(prefill.title || '新建资料') + '</span>' +
       '<button class="editor-save" data-act="save-paper">保存</button></div>' +
+      '<div class="editor-bar">' +
       '<div class="editor-meta">试卷、参考资料、笔记、日记都能放</div>' +
+      '<div class="editor-chips">' +
+      pickChip('分类', 'paperCatLabel', cat || '待分类', 'pick-cat', 'paper') +
+      '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
+      '</div></div>' +
       '<input id="paperName" class="editor-title" maxlength="80" placeholder="名称，例如：数据库期末卷" value="' + esc(prefill.name || '') + '">' +
       '<div id="paperTextBox"' + (useText ? '' : ' class="hidden"') + '>' +
       '<textarea id="paperText" class="editor-text" placeholder="把内容写在这里，或者从别处粘贴过来">' + esc(prefill.text || '') + '</textarea></div>' +
@@ -1901,8 +1912,6 @@
       '<b>上传文件</b><span>PDF / Word / 图片</span></button>' +
       '<button class="kind-card' + (useText ? ' on' : '') + '" data-act="paper-kind" data-kind="text">' + icon('list') +
       '<b>写文本</b><span>直接输入或粘贴</span></button></div>' +
-      pickRow('分类', 'paperCatLabel', cat || '待分类', 'pick-cat', 'paper') +
-      '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
       '<label class="editor-note-row">备注<input id="paperNote" class="editor-note" maxlength="120" placeholder="一句话说明，比如来源、年份" value="' + esc(prefill.note || '') + '"></label>' +
       '</div></div>', { full: true });
     initDraft('paper-new');
@@ -1917,16 +1926,19 @@
       '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
       '<span class="editor-head-title">资料</span>' +
       '<button class="editor-save" data-act="save-paper-edit" data-id="' + esc(id) + '">保存</button></div>' +
+      '<div class="editor-bar">' +
       '<div class="editor-meta">' + esc(fmtRecordTime(f.updatedAt || f.createdAt)) +
       (Number(f.version) ? ' · 第 ' + Number(f.version) + ' 版' : '') + '</div>' +
+      '<div class="editor-chips">' +
+      pickChip('分类', 'editCatLabel', cat || '待分类', 'pick-cat', 'edit') +
+      '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
+      '</div></div>' +
       '<input id="editPaperName" class="editor-title" maxlength="80" placeholder="名称" value="' + esc(f.name) + '">' +
       (textPaper ? '<textarea id="editPaperText" class="editor-text" placeholder="内容">正在读取…</textarea>' +
         '<div class="editor-count" id="paperCount"></div>'
         : '<div class="editor-note-hint">这份资料是文件，正文在文件里改不了；名称、分类和备注可以改。</div>') +
       '<div class="editor-foot">' +
       '<div class="editor-foot-inner">' +
-      pickRow('分类', 'editCatLabel', cat || '待分类', 'pick-cat', 'edit') +
-      '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
       '<label class="editor-note-row">备注<input id="editPaperNote" class="editor-note" maxlength="120" placeholder="一句话说明" value="' + esc(f.note || '') + '"></label>' +
       '</div></div>', { full: true });
     if (textPaper) {

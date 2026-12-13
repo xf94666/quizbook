@@ -321,15 +321,23 @@ const editorUI = await evalJs(`(() => {
     backIcon: !!back,
     saveText: save ? save.textContent.trim() : '',
     titleCls: (document.getElementById('recordTitle') || {}).className || '',
-    foot: !!document.querySelector('.editor-foot'),
+    chips: !!document.querySelector('.editor-bar .editor-chips'),
+    chipsAboveText: (() => {
+      const c = document.querySelector('.editor-bar .editor-chips');
+      const t = document.getElementById('recordText');
+      if (!c || !t) return false;
+      return Math.round(c.getBoundingClientRect().bottom) <= Math.round(t.getBoundingClientRect().top) + 1;
+    })(),
   };
 })()`);
 check('记录编辑页整屏铺满而不是居中小窗',
   editorUI.full && editorUI.w >= editorUI.vw - 2 && editorUI.h >= editorUI.vh - 2 && editorUI.radius === '0px',
   JSON.stringify(editorUI));
 check('编辑页顶栏是返回箭头 + 文字保存',
-  editorUI.backIcon && editorUI.saveText === '保存' && editorUI.titleCls.includes('editor-title') && editorUI.foot,
+  editorUI.backIcon && editorUI.saveText === '保存' && editorUI.titleCls.includes('editor-title') && editorUI.chips,
   JSON.stringify(editorUI));
+check('分类与关联资料在顶部一行小按钮，正文之前',
+  editorUI.chips && editorUI.chipsAboveText, JSON.stringify(editorUI));
 await shot('local-editor-new.png');
 await click('[data-act="pick-paper"][data-target="record"]');
 await sleep(250);
