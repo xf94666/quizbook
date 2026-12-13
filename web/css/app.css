@@ -544,6 +544,16 @@ textarea.text:focus { border-color: var(--green); }
 .setting-title { font-size: 14.5px; font-weight: 500; }
 .setting-value { color: var(--muted); font-size: 12px; margin-top: 2px; word-break: break-all; }
 .setting-row .btn { flex: none; min-width: 72px; }
+/* 0.4.5 设置行右侧：只放当前值 + 箭头，整行点即进 */
+.setting-side {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  max-width: 46%; font-size: 12.5px; color: var(--muted);
+}
+.setting-side > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-side > i { font-style: normal; }
+.up-cta { color: var(--green); font-weight: 600; }
+.setting-row[data-act] { cursor: pointer; }
+.setting-row[data-act]:active { background: var(--green-soft); }
 
 .detail-head { display: flex; align-items: flex-start; gap: 10px; }
 .detail-head h3 { flex: 1; margin: 0 0 6px; }
@@ -1479,6 +1489,65 @@ body.theme-dark .picker-clear { border-color: #2a3846; }
 .picker-body { scrollbar-width: thin; }
 
 /* ── 0.4.0 局域网同步：配对 → 选方向 → 勾内容 → 预览 → 双方确认 ── */
+
+/* 0.4.5 两卡片式主页：本机 / 附近设备 都用整行可点的设置行 */
+.lan-rows { padding: 0; gap: 0; overflow: hidden; }
+.lan-rows .lan-card-head { padding: 12px 14px 10px; }
+.lan-rows .lan-card-head b { font-size: 13px; }
+.lan-row {
+  display: flex; align-items: center; gap: 10px; padding: 11px 14px;
+  border-top: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.lan-row:active { background: rgba(0, 0, 0, .035); }
+.lan-row-t {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  font-size: 13.5px; color: var(--ink);
+}
+.lan-row-v {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--muted); font-style: normal;
+}
+.lan-row-v b { font-weight: 600; }
+.lan-arrow { display: inline-flex; align-items: center; color: #b9c3cd; }
+.lan-arrow .ico { width: 16px; height: 16px; }
+.lan-sw {
+  flex: none; width: 36px; height: 20px; border-radius: 10px; background: #d6dbe1;
+  position: relative; display: inline-block; transition: background .16s;
+}
+.lan-sw.on { background: var(--green); }
+.lan-sw::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 8px; background: #fff; transition: left .16s;
+}
+.lan-sw.on::after { left: 18px; }
+.lan-dev-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.lan-dev-sub { font-style: normal; font-size: 11.5px; color: var(--muted); }
+.lan-empty { padding: 12px 14px; font-size: 12.5px; line-height: 1.7; color: var(--muted); border-top: 1px solid var(--line); }
+.lan-row-warn .lan-row-t { color: #b7791f; font-weight: 600; }
+.lan-row-warn .lan-row-v { color: #b7791f; }
+
+/* 点设备之后的面板：方向 / 连接方式 */
+.lan-dir {
+  display: block; width: 100%; text-align: left; padding: 11px 12px;
+  border-radius: 11px; border: 1px solid var(--line); background: var(--card);
+}
+.lan-dir.on { border-color: var(--green); background: var(--green-soft); }
+.lan-dir b { display: block; font-size: 13.5px; color: var(--ink); }
+.lan-dir i { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); line-height: 1.55; margin-top: 3px; }
+.lan-ways { display: flex; flex-direction: column; gap: 8px; }
+.lan-way {
+  display: block; width: 100%; text-align: left; padding: 11px 12px;
+  border-radius: 11px; border: 1px solid var(--line); background: var(--card);
+}
+.lan-way.on { border-color: var(--green); background: var(--green-soft); }
+.lan-way b { display: block; font-size: 13px; color: var(--ink); }
+.lan-way i { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); line-height: 1.55; margin-top: 3px; }
+body.theme-dark .lan-row:active { background: rgba(255, 255, 255, .05); }
+body.theme-dark .lan-dir, body.theme-dark .lan-way { background: #0f1720; }
+body.theme-dark .lan-dir.on, body.theme-dark .lan-way.on { background: #16271f; }
+body.theme-dark .lan-sw { background: #2a3846; }
+body.theme-dark .lan-arrow { color: #4a5a6a; }
+
 .lan-body {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   display: flex; flex-direction: column; padding-bottom: 10px;
@@ -1568,4 +1637,5 @@ body.theme-dark .lan-input { background: #101a24; border-color: #2a3846; color: 
 @media (min-width: 1000px) {
   .lan-card, .lan-preview, .lan-note, .lan-actions { max-width: 700px; margin-left: auto; margin-right: auto; width: 100%; }
   .lan-actions { padding-bottom: 18px; }
+  .lan-body .hint { max-width: 700px; margin-left: auto; margin-right: auto; }
 }

@@ -5,6 +5,7 @@
 // 数据目录：%USERPROFILE%\.quizbook-sync
 
 import http from 'node:http';
+import dgram from 'node:dgram';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -152,7 +153,7 @@ function info() {
     accountId: state.accountId || '',
     // 配对码只在本机页面显示（/host/info），对外不公开
     port: PORT,
-    version: '0.4.4',
+    version: '0.4.5',
     records: store.records.length,
     files: store.files.length,
   };
@@ -456,3 +457,22 @@ server.listen(PORT, '0.0.0.0', () => {
   if (ips.length) console.log('  局域网地址：' + ips.map((ip) => 'http://' + ip + ':' + PORT).join('  '));
   console.log('  数据目录：' + DATA);
 });
+
+// UDP 发现应答：和平板一样用 8738，收到 "QB_DISCOVER_V1" 就回一条（不含配对码）
+const UDP_PORT = Number(process.env.QB_UDP_PORT || 8738);
+if (UDP_PORT > 0) {
+  const beacon = dgram.createSocket('udp4');
+  beacon.on('message', (msg, rinfo) => {
+    if (String(msg).trim() !== 'QB_DISCOVER_V1') return;
+    const reply = Buffer.from(JSON.stringify({
+      app: 'quizbook',
+      id: state.id,
+      name: state.name,
+      account: state.account || '',
+      port: PORT,
+    }));
+    beacon.send(reply, rinfo.port, rinfo.address, () => {});
+  });
+  beacon.on('error', (e) => console.log('  UDP 发现未启动：' + e.message));
+  beacon.bind(UDP_PORT);
+}

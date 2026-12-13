@@ -1,6 +1,7 @@
 // 局域网同步协议自测：真实 Node 对端服务 + 一个模拟平板的客户端
 // 跑法：node tests\lan-test.mjs
 import { spawn } from 'node:child_process';
+import dgram from 'node:dgram';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,8 +39,19 @@ async function call(pathname, { method = 'GET', body, key } = {}) {
   return { status: res.status, obj };
 }
 
+function udpProbe(port) {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket('udp4');
+    let got = null;
+    const done = () => { try { s.close(); } catch (e) {} resolve(got); };
+    s.on('message', (m) => { got = String(m); done(); });
+    s.on('error', () => done());
+    setTimeout(done, 2500);
+    s.send(Buffer.from('QB_DISCOVER_V1'), port, '127.0.0.1');
+  });
+}
 const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'lan-host.mjs'), String(PORT)], {
-  env: { ...process.env, QB_DATA: DATADIR },
+  env: { ...process.env, QB_DATA: DATADIR, QB_UDP_PORT: '8858' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 child.stdout.on('data', (d) => process.stdout.write('  [host] ' + d.toString()));
@@ -72,6 +84,11 @@ const main = async () => {
   ok(!!host.obj.code && String(host.obj.code).length === 6, '本机页面上配对码是 6 位，实际 ' + host.obj.code);
   ok(info.name === '这台电脑', '设备名默认是“这台电脑”，实际 ' + info.name);
   ok(info.account === '这台电脑', '对外 /qb/info 带上账户名（没命名时用设备名），实际 ' + info.account);
+  const udp = await udpProbe(8858);
+  let uj = null;
+  try { uj = JSON.parse(udp || '{}'); } catch (e) { uj = null; }
+  ok(uj && uj.app === 'quizbook' && uj.port === PORT, 'UDP 发现能应答（app/port 正确），实际 ' + (udp || '无应答'));
+  ok(!uj || !('code' in uj), 'UDP 应答里不带配对码');
 
   console.log('\n[2] 配对码校验');
   const bad = await call('/qb/pair/request', { method: 'POST', body: { code: '000000', from: { id: 'pad-1', name: '平板' } } });
