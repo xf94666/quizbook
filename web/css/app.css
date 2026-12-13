@@ -1534,6 +1534,8 @@ body.theme-dark .picker-clear { border-color: #2a3846; }
 .lan-preview .hint { margin: 0; }
 .lan-note { margin: 8px 14px 0; font-size: 12.5px; line-height: 1.65; color: var(--green); }
 .lan-pending, .lan-peer { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+/* 没输配对码、直接请求确认的那种，整条要显眼一点 */
+.lan-pending.needs-eye { border-top: 0; padding: 10px; border-radius: 10px; background: #fff8ec; box-shadow: inset 0 0 0 1px #f3d9b0; margin-bottom: 6px; }
 .lan-pending:first-child, .lan-peer:first-child { border-top: 0; padding-top: 0; }
 .lan-pending-main, .lan-peer-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lan-pending-main b, .lan-peer-main b { font-size: 13.5px; color: var(--ink); }

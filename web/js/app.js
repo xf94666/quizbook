@@ -1155,9 +1155,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.2';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.3';
     } catch (e) {}
-    return '0.4.2';
+    return '0.4.3';
   }
 
   function renderMe() {
@@ -4700,8 +4700,9 @@
 
     try {
       if (p === '/qb/info' && method === 'GET') {
+        // 不返回配对码：配对码只显示在本机屏幕上，不能让局域网里任何人一问就有
         lanReplyTo(id, 200, {
-          ok: true, id: lanDb.id, name: lanDb.name, port: lanDb.port, code: lanDb.code,
+          ok: true, id: lanDb.id, name: lanDb.name, port: lanDb.port,
           version: appVersion(),
           records: (db.records || []).length,
           files: (db.filesCache || []).length,
@@ -4709,13 +4710,15 @@
         return;
       }
       if (p === '/qb/pair/request' && method === 'POST') {
-        if (String(bodyObj.code || '') !== String(lanDb.code)) {
+        // 两种配对方式：code=输对屏幕上的配对码；confirm=不输码，等本机的人点“接受”
+        const via = bodyObj.mode === 'confirm' ? 'confirm' : 'code';
+        if (via === 'code' && String(bodyObj.code || '') !== String(lanDb.code)) {
           lanReplyTo(id, 403, { ok: false, error: '配对码不对' });
           return;
         }
         const requestId = 'pair-' + uid();
         const from = bodyObj.from || {};
-        lanIncoming.push({ kind: 'pair', requestId, from, at: Date.now(), status: 'pending', key: '' });
+        lanIncoming.push({ kind: 'pair', requestId, from, via, at: Date.now(), status: 'pending', key: '' });
         lanRefreshUiSoon();
         if (!lanPage || lanPage.step !== 'home') toast('有设备想配对，请在「我的 → 局域网同步」里确认');
         lanReplyTo(id, 200, { ok: true, requestId });
@@ -4872,6 +4875,7 @@
     lanPage = {
       step: 'home', peer: null, dir: 'pull', wantRecords: true, wantCategories: false,
       files: [], snapshot: null, planId: '', message: '', busy: false, result: '', pairWait: '',
+      pairMode: 'code', draftAddr: '', draftCode: '',
     };
     openModal(lanPageHtml(), { full: true });
     lanStartPoll();
@@ -4947,13 +4951,23 @@
           (canServe ? '' : '<div class="hint">网页预览只能主动去连别人；装到手机上才能被别的设备连。</div>')) +
       '</div>';
 
+    const pairMode = lanPage.pairMode === 'confirm' ? 'confirm' : 'code';
     html += '<div class="lan-card">' +
-      '<div class="lan-card-head"><b>添加设备</b><span>输入对方屏幕上的地址和配对码</span></div>' +
-      '<label class="lan-field"><span>地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.8" autocomplete="off"></label>' +
-      '<label class="lan-field"><span>配对码</span><input id="lanCodeInput" class="lan-input" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="off"></label>' +
+      '<div class="lan-card-head"><b>添加设备</b><span>' +
+      (pairMode === 'code' ? '输入对方屏幕上的地址和配对码' : '不用配对码，连上后请对方点一下确认') + '</span></div>' +
+      '<label class="lan-field"><span>地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.8" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
+      '<div class="lan-seg"><button type="button" data-act="lan-pair-mode" data-mode="code"' +
+      (pairMode === 'code' ? ' class="on"' : '') + '>用配对码</button>' +
+      '<button type="button" data-act="lan-pair-mode" data-mode="confirm"' +
+      (pairMode === 'confirm' ? ' class="on"' : '') + '>请对方确认</button></div>' +
+      (pairMode === 'code'
+        ? '<label class="lan-field"><span>配对码</span><input id="lanCodeInput" class="lan-input" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="off" value="' + esc(lanPage.draftCode || '') + '"></label>'
+        : '<div class="lan-seg-note">点下面的按钮后，对方屏幕上会出现一条待确认的配对，对方点「接受」才算配对成功；对方不接受就不会连上。</div>') +
       '<button class="btn primary" data-act="lan-pair"' + (lanPage.busy ? ' disabled' : '') + '>' + icon('swap') +
-      (lanPage.busy ? '连接中…' : '请求配对') + '</button>' +
-      '<div class="hint">对方设备上会弹出配对请求，它点“接受”之后才会配对成功。</div>' +
+      (lanPage.busy ? '连接中…' : (pairMode === 'code' ? '请求配对' : '发起配对（等对方确认）')) + '</button>' +
+      '<div class="hint">' + (pairMode === 'code'
+        ? '对方设备上会弹出配对请求，它点“接受”之后才会配对成功。'
+        : '适合对方不方便报配对码时：只要对方肯点“接受”，就能配上。') + '</div>' +
       '</div>';
 
     if (lanPage.message) html += '<div class="lan-note">' + esc(lanPage.message) + '</div>';
@@ -4964,9 +4978,10 @@
 
     if (pairReqs.length) {
       html += '<div class="lan-card"><div class="lan-card-head"><b>待确认的配对</b><span>' + pairReqs.length + ' 个</span></div>' +
-        pairReqs.map((it) => '<div class="lan-pending">' +
+        pairReqs.map((it) => '<div class="lan-pending' + (it.via === 'confirm' ? ' needs-eye' : '') + '">' +
           '<div class="lan-pending-main"><b>' + esc((it.from && it.from.name) || '一台设备') + '</b>' +
-          '<span>' + esc((it.from && it.from.addr) || '局域网内设备') + ' 想和这台设备配对</span></div>' +
+          '<span>' + esc((it.from && it.from.addr) || '局域网内设备') + ' 想和这台设备配对' +
+          (it.via === 'confirm' ? '（对方没有输入配对码，直接请求确认；不认识就别接受）' : '') + '</span></div>' +
           '<div class="lan-acts"><button class="btn small" data-act="lan-pair-no" data-id="' + esc(it.requestId) + '">拒绝</button>' +
           '<button class="btn primary small" data-act="lan-pair-yes" data-id="' + esc(it.requestId) + '">接受</button></div>' +
           '</div>').join('') + '</div>';
@@ -5080,6 +5095,11 @@
 
   function renderLanPage() {
     if (!lanPage || !modal.classList.contains('full')) return;
+    // 重绘前把已经输入的内容收起来，切配对方式时不会把地址清掉
+    const a = $('lanAddr');
+    if (a) lanPage.draftAddr = a.value;
+    const c = $('lanCodeInput');
+    if (c) lanPage.draftCode = c.value;
     modalBody.innerHTML = lanPageHtml();
   }
 
@@ -5100,8 +5120,9 @@
   async function lanDoPair() {
     if (lanPage.busy) return;
     const addr = ($('lanAddr') || {}).value || '';
+    const mode = lanPage.pairMode === 'confirm' ? 'confirm' : 'code';
     const code = String(($('lanCodeInput') || {}).value || '').trim();
-    if (!/^\d{6}$/.test(code)) { toast('配对码是对方屏幕上的 6 位数字'); return; }
+    if (mode === 'code' && !/^\d{6}$/.test(code)) { toast('配对码是对方屏幕上的 6 位数字'); return; }
     lanPage.busy = true;
     lanPage.message = '';
     try {
@@ -5109,12 +5130,14 @@
       lanPage.message = '正在连接 ' + base + '…';
       renderLanPage();
       const info = await lanHttp(base + '/qb/info', 'GET');
-      if (String(info.code) !== String(code)) throw new Error('配对码不对，看看对方屏幕上显示的数字');
       const r = await lanHttp(base + '/qb/pair/request', 'POST', {
-        code,
+        mode,
+        code: mode === 'code' ? code : '',
         from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port },
       });
-      lanPage.message = '已发出配对请求，正在等对方点“接受”…';
+      lanPage.message = mode === 'code'
+        ? '已发出配对请求，正在等对方点“接受”…'
+        : '已通知对方，请到对方设备上点“接受”…（对方不接受就配不上）';
       renderLanPage();
       const key = await lanWaitPair(base, r.requestId);
       const m = /:(\d+)$/.exec(base);
@@ -5288,6 +5311,12 @@
       case 'lan-pair':
         await lanDoPair();
         return;
+      case 'lan-pair-mode': {
+        lanPage.pairMode = (btn && btn.getAttribute('data-mode')) === 'confirm' ? 'confirm' : 'code';
+        lanPage.message = '';
+        renderLanPage();
+        return;
+      }
       case 'lan-pair-yes': {
         const it = lanIncoming.find((x) => x.kind === 'pair' && x.requestId === id);
         if (lanHost) {

@@ -146,9 +146,9 @@ function info() {
   return {
     id: state.id,
     name: state.name,
-    code: state.code,
+    // 配对码只在本机页面显示（/host/info），对外不公开
     port: PORT,
-    version: '0.4.0',
+    version: '0.4.3',
     records: store.records.length,
     files: store.files.length,
   };
@@ -251,12 +251,15 @@ const server = http.createServer(async (req, res) => {
   if (p === '/qb/pair/request' && method === 'POST') {
     const body = await readBody(req);
     if (body.__bad) return err(res, 400, 'bad json');
-    if (String(body.code) !== String(state.code)) return err(res, 403, '配对码不对');
+    // code=核对屏幕上的配对码；confirm=不输码，等电脑上的人点“接受”
+    const via = body.mode === 'confirm' ? 'confirm' : 'code';
+    if (via === 'code' && String(body.code) !== String(state.code)) return err(res, 403, '配对码不对');
     const from = body.from || {};
     const requestId = crypto.randomBytes(6).toString('hex');
-    incoming.push({ kind: 'pair', requestId, from, status: 'pending', key: '', at: Date.now() });
+    incoming.push({ kind: 'pair', requestId, from, via, status: 'pending', key: '', at: Date.now() });
     cleanupIncoming();
-    console.log('[配对] ' + (from.name || '设备') + ' (' + (from.addr || '') + ') 请求配对，等确认');
+    console.log('[配对] ' + (from.name || '设备') + ' (' + (from.addr || '') + ') 请求配对（' +
+      (via === 'confirm' ? '无配对码，等确认' : '配对码正确') + '），等确认');
     return ok(res, { requestId });
   }
 

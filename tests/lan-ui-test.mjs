@@ -43,6 +43,11 @@ async function waitHost(port) {
 }
 const infoA = await waitHost(PA);
 const infoB = await waitHost(PB);
+// 配对码只在各自的本机页面接口里（/qb/info 对外不暴露）
+async function hostInfo(port) {
+  return await (await fetch('http://127.0.0.1:' + port + '/host/info')).json();
+}
+const selfA = await hostInfo(PA);
 
 // B 上先放 2 条记录 + 1 份资料 + 改名，模拟“平板”上已有的数据
 async function postB(pathname, body) {
@@ -66,6 +71,7 @@ await postB('/host/file', {
 });
 await postB('/host/code', { name: '平板测试' });
 const infoB2 = await (await fetch('http://127.0.0.1:' + PB + '/qb/info')).json();
+const selfB = await hostInfo(PB);
 check('B 端准备好数据（2 记录 1 资料）', infoB2.records === 2 && infoB2.files === 1, infoB2.records + ' / ' + infoB2.files);
 check('B 端改名成功', infoB2.name === '平板测试', infoB2.name);
 
@@ -160,12 +166,27 @@ const aHome = await A.modal();
 check('A 打开同步页', aHome.includes('局域网同步') && aHome.includes('本机'), aHome.slice(0, 60));
 check('A 显示服务已开启（服务由电脑端程序提供）', aHome.includes('服务已开启'));
 check('A 显示本机地址', /:8860/.test(aHome) && /192\.168\./.test(aHome), aHome.replace(/\n/g, ' | ').slice(0, 160));
-check('A 有配对码（6 位）', new RegExp(infoA.code).test(aHome));
+check('A 有配对码（6 位）', new RegExp(selfA.code).test(aHome));
 const bHome = await B.modal();
-check('B 打开同步页并显示自己的配对码', bHome.includes('局域网同步') && bHome.includes(infoB2.code));
+check('B 打开同步页并显示自己的配对码', bHome.includes('局域网同步') && bHome.includes(selfB.code));
+
+// 配对方式二选一：输了码就用码；不想给码就请对方点确认
+await A.click('[data-act="lan-pair-mode"][data-mode="confirm"]');
+await sleep(300);
+const aMode = await A.eval(`(() => ({
+  noCodeInput: !document.getElementById('lanCodeInput'),
+  btn: [...document.querySelectorAll('[data-act="lan-pair"]')].map((b) => b.textContent.trim()).join('|'),
+  tip: [...document.querySelectorAll('.lan-seg-note')].map((n) => n.textContent.trim()).join('|'),
+}))()`);
+check('切到“请对方确认”后不显示配对码输入框', aMode.noCodeInput === true, aMode);
+check('按钮改成“发起配对（等对方确认）”', aMode.btn.indexOf('等对方确认') >= 0, aMode);
+await A.click('[data-act="lan-pair-mode"][data-mode="code"]');
+await sleep(300);
+const aBack = await A.eval(`(() => ({ hasCode: !!document.getElementById('lanCodeInput'), btn: [...document.querySelectorAll('[data-act="lan-pair"]')].map((b) => b.textContent.trim()).join('|') }))()`);
+check('切回“用配对码”后配对码输入框回来', aBack.hasCode === true && aBack.btn.indexOf('请求配对') >= 0, aBack);
 
 // A 填 B 的地址和配对码，请求配对
-await A.eval(`(() => { document.getElementById('lanAddr').value = '127.0.0.1:${PB}'; document.getElementById('lanCodeInput').value = '${infoB2.code}'; return true; })()`);
+await A.eval(`(() => { document.getElementById('lanAddr').value = '127.0.0.1:${PB}'; document.getElementById('lanCodeInput').value = '${selfB.code}'; return true; })()`);
 await A.click('[data-act="lan-pair"]');
 await sleep(1500);
 const aWait = await A.modal();
