@@ -119,23 +119,29 @@ await click('[data-act="new-paper"]');
 await sleep(200);
 const newPaperUI = await evalJs(`(() => ({
   datalist: document.querySelectorAll('#paperCats, datalist').length,
-  chips: document.querySelectorAll('#paperPickCatBar .chip').length,
+  catRow: !!document.querySelector('[data-act="pick-cat"][data-target="paper"]'),
   pickZone: !!document.getElementById('pickZone'),
   kinds: document.querySelectorAll('.kind-card').length,
 }))()`);
 check('新建页不依赖原生下拉', newPaperUI.datalist === 0, JSON.stringify(newPaperUI));
-check('新建页有分类点选与文件区', newPaperUI.chips >= 2 && newPaperUI.pickZone && newPaperUI.kinds === 2, JSON.stringify(newPaperUI));
+check('新建页分类是独立小窗入口', newPaperUI.catRow && newPaperUI.pickZone && newPaperUI.kinds === 2, JSON.stringify(newPaperUI));
 
 await evalJs(`(() => { document.getElementById('paperName').value = '本机语文卷'; return true; })()`);
-await click('[data-act="paper-pick-newcat"]');
-await sleep(200);
-await evalJs(`(() => { document.getElementById('paperNewCatName').value = '期末'; return true; })()`);
-await click('[data-act="paper-create-cat"]');
+await click('[data-act="pick-cat"][data-target="paper"]');
 await sleep(250);
+const pickerOpen = await evalJs(`(() => {
+  const w = document.getElementById('picker');
+  return JSON.stringify({ open: !!w && !w.classList.contains('hidden'), chips: document.querySelectorAll('#pickerCatBar .chip').length });
+})()`);
+check('分类点开是独立小窗', JSON.parse(pickerOpen).open && JSON.parse(pickerOpen).chips >= 1, pickerOpen);
+await evalJs(`(() => { document.getElementById('pickerNewCat').value = '期末'; return true; })()`);
+await click('[data-act="picker-create-cat"]');
+await sleep(300);
 const catCreatedInline = await evalJs(`(() => {
   const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
-  const on = document.querySelector('#paperPickCatBar .chip.on');
-  return JSON.stringify({ cats: d.categories || [], on: on ? on.getAttribute('data-cat') : '' });
+  const lbl = document.getElementById('paperCatLabel');
+  const w = document.getElementById('picker');
+  return JSON.stringify({ cats: d.categories || [], on: lbl ? lbl.textContent.trim() : '', closed: !!w && w.classList.contains('hidden') });
 })()`);
 check('新建资料可就地建分类并选中', JSON.parse(catCreatedInline).on === '期末' && JSON.parse(catCreatedInline).cats.includes('期末'), catCreatedInline);
 
@@ -294,26 +300,29 @@ await click('[data-act="new-record"]');
 await sleep(250);
 const recordCatUI = await evalJs(`(() => ({
   datalist: document.querySelectorAll('datalist').length,
-  chips: document.querySelectorAll('#recordPickCatBar .chip').length,
+  title: !!document.getElementById('recordTitle'),
+  catRow: !!document.querySelector('[data-act="pick-cat"][data-target="record"]'),
 }))()`);
-check('记录弹窗分类改成点选', recordCatUI.datalist === 0 && recordCatUI.chips >= 2, JSON.stringify(recordCatUI));
+check('记录弹窗有标题与分类入口', recordCatUI.datalist === 0 && recordCatUI.title && recordCatUI.catRow, JSON.stringify(recordCatUI));
+await click('[data-act="pick-paper"][data-target="record"]');
+await sleep(250);
 await evalJs(`(() => {
-  const s = document.getElementById('recordPaperSearch');
+  const s = document.getElementById('pickerPaperSearch');
   s.value = '本机语文卷';
   s.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 })()`);
 await sleep(200);
-const comboItems = await evalJs(`document.querySelectorAll('#recordPaperResults .combo-item').length`);
-check('记录弹窗可按名称筛选试卷', comboItems === 1, String(comboItems));
-await click('#recordPaperResults .combo-item');
-await sleep(150);
-await click('[data-act="record-pick-newcat"]');
+const comboItems = await evalJs(`document.querySelectorAll('#pickerPaperList .picker-item').length`);
+check('关联资料小窗可筛选', comboItems === 1, String(comboItems));
+await click('#pickerPaperList .picker-item');
 await sleep(200);
-await evalJs(`(() => { document.getElementById('recordNewCatName').value = '错题'; return true; })()`);
-await click('[data-act="record-create-cat"]');
-await sleep(200);
-const recCatOn = await evalJs(`(() => { const on = document.querySelector('#recordPickCatBar .chip.on'); return on ? on.getAttribute('data-cat') : ''; })()`);
+await click('[data-act="pick-cat"][data-target="record"]');
+await sleep(250);
+await evalJs(`(() => { document.getElementById('pickerNewCat').value = '错题'; return true; })()`);
+await click('[data-act="picker-create-cat"]');
+await sleep(250);
+const recCatOn = await evalJs(`(() => { const l = document.getElementById('recordCatLabel'); return l ? l.textContent.trim() : ''; })()`);
 check('记录可就地建分类并选中', recCatOn === '错题', recCatOn);
 await evalJs(`(() => {
   document.getElementById('recordText').value = '本机记录：错题复习。';
@@ -323,6 +332,14 @@ await click('[data-act="save-record"]');
 await sleep(500);
 text = await body();
 check('做题记录保存在本机', text.includes('本机记录：错题复习') && text.includes('本机语文卷') && text.includes('错题'), text.slice(0, 500));
+
+const titleBox = await evalJs(`(() => {
+  const t = document.querySelector('.record-title');
+  if (!t) return null;
+  const r = t.getBoundingClientRect();
+  return { h: Math.round(r.height), align: getComputedStyle(t).textAlign, cls: t.className };
+})()`);
+check('无标题记录标题行不被空态样式撑开', !!titleBox && titleBox.h < 40 && titleBox.align === 'start', JSON.stringify(titleBox));
 
 const iconCount = await evalJs(`document.querySelectorAll('svg.ico').length`);
 check('功能按钮使用统一图标', iconCount >= 6, String(iconCount));
@@ -351,11 +368,11 @@ await evalJs(`(() => {
 await sleep(250);
 await click('[data-act="new-record"]');
 await sleep(200);
-await click('[data-act="record-pick-newcat"]');
-await sleep(200);
-await evalJs(`(() => { document.getElementById('recordNewCatName').value = '只分类记录'; return true; })()`);
-await click('[data-act="record-create-cat"]');
-await sleep(200);
+await click('[data-act="pick-cat"][data-target="record"]');
+await sleep(250);
+await evalJs(`(() => { document.getElementById('pickerNewCat').value = '只分类记录'; return true; })()`);
+await click('[data-act="picker-create-cat"]');
+await sleep(250);
 await evalJs(`(() => {
   document.getElementById('recordText').value = '只写分类也能保存。';
   return true;
