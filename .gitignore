@@ -10,3 +10,5 @@ tests/debug-chrome-*
 tests/last-run.txt
 android/dist/
 tests/*.png
+tests/chrome-lan-*
+tests/chrome-pc-lan-*

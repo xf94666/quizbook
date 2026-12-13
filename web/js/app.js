@@ -153,6 +153,7 @@
       if (db.attempts.length > 3000) db.attempts = db.attempts.slice(-3000);
       localStorage.setItem(LS_KEY, JSON.stringify(db));
     } catch (e) { toast('本地存储不足，请清理数据'); }
+    lanHostMirrorSoon();
   }
 
   // ── 表单草稿：忘记点保存时，把写过的内容先落在本机 ────────
@@ -1154,9 +1155,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.3.2';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.0';
     } catch (e) {}
-    return '0.3.2';
+    return '0.4.0';
   }
 
   function renderMe() {
@@ -1203,6 +1204,9 @@
       '<button class="btn small" data-act="go-records">' + icon('eye') + '查看</button></div>' +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('database') + '数据存储</div>' +
       '<div class="setting-value">手机本机存储，不上传服务器</div></div></div>' +
+      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('swap') + '局域网同步</div>' +
+      '<div class="setting-value">同一 Wi-Fi 下配对后互传记录和资料，双方都要确认</div></div>' +
+      '<button class="btn small" data-act="open-lan">' + icon('swap') + '打开</button></div>' +
       '</div>' +
       '<div class="settings-group">' +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('archive') + '备份与恢复</div>' +
@@ -2330,6 +2334,7 @@
     if (!old) db.filesCache.push(meta);
     delete db.fileEdits[id];
     save();
+    lanHostMirrorFile(meta, file);
     return meta;
   }
 
@@ -3238,6 +3243,8 @@
     modal.classList.remove('full');
     modalBody.innerHTML = '';
     unlockEditorViewport();
+    lanPage = null;
+    if (lanPollTimer) { clearInterval(lanPollTimer); lanPollTimer = 0; }
     if (window.history && history.state && history.state.qbEditor) {
       markPopIgnore();
       try { history.back(); } catch (e) {}
@@ -3594,6 +3601,17 @@
     }
     if (act === 'md') {
       applyMdFormat(b.getAttribute('data-target') || '', b.getAttribute('data-md') || '');
+      return;
+    }
+
+    if (act === 'open-lan') { openLanSync(); return; }
+    if (act.indexOf('lan-') === 0) {
+      if (b.tagName === 'INPUT' && b.type === 'checkbox') {
+        // 勾选框点完再交给动作处理，避免同一次点击被重绘吃掉
+        setTimeout(() => lanAction(act, b), 0);
+      } else {
+        lanAction(act, b);
+      }
       return;
     }
 
@@ -4407,7 +4425,1033 @@
     }
   });
 
-  // 启动：完全本机，不需要服务器
+  // ── 局域网同步：配对 → 选方向/文件 → 双方确认 → 传数据 ────────────
+  const LAN_KEY = 'qb.lan.v1';
+  const LAN_PORT = 8787;
+  const LAN_MAX_FILE = 8 * 1024 * 1024;
+  let lanDb = null;
+  let lanIncoming = [];      // 本机收到、等用户确认的配对 / 同步请求
+  let lanPage = null;        // 同步页状态（null = 没打开）
+  let lanPollTimer = 0;
+  let lanBusy = false;
+
+  function lanDelay(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+  function lanNewCode() { return String(Math.floor(100000 + Math.random() * 900000)); }
+  function lanNewKey() {
+    let s = '';
+    const abc = 'abcdef0123456789';
+    for (let i = 0; i < 32; i++) s += abc.charAt(Math.floor(Math.random() * 16));
+    return s;
+  }
+  function lanLoad() {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(LAN_KEY) || 'null'); } catch (e) {}
+    if (!d || typeof d !== 'object') d = {};
+    if (!d.id) d.id = 'dev-' + uid();
+    if (!d.name) d.name = QB.hasNative() ? '我的手机' : '这台电脑';
+    if (!d.code) d.code = lanNewCode();
+    if (!Array.isArray(d.peers)) d.peers = [];
+    d.port = Number(d.port) || LAN_PORT;
+    return d;
+  }
+  if (!lanDb) lanDb = lanLoad();
+
+  // 电脑端：页面由 tools/lan-host.mjs 提供（地址就是 8787），服务由 Node 进程跑，
+  // 这里页面自己不能再开端口，需要把"本机服务"切到那个进程上。
+  let lanHost = null;
+  let lanHostFull = null;
+  let lanHostSyncAt = 0;
+  let lanHostNewSync = false;
+  function lanIsHostPage() {
+    // 是不是跑在电脑端页面里，靠同源 /host/info 探测（普通网页没有这个接口会退回自己当客户端）
+    return !QB.hasNative();
+  }
+  async function lanHostProbe() {
+    if (!lanIsHostPage()) return null;
+    try {
+      const r = await lanHttp('/host/info', 'GET');
+      lanHost = r;
+      if (r.code) lanDb.code = String(r.code);
+      if (r.id) lanDb.id = r.id;
+      if (r.name) lanDb.name = r.name;
+      lanDb.port = LAN_PORT;
+      const pr = await lanHttp('/host/peers', 'GET');
+      if (pr && Array.isArray(pr.peers)) {
+        for (const p of pr.peers) {
+          const ex = (lanDb.peers || []).find((x) => x.id === p.id);
+          if (ex) Object.assign(ex, p); else lanDb.peers.push(p);
+        }
+      }
+      lanSaveState();
+    } catch (e) {
+      lanHost = null;
+    }
+    return lanHost;
+  }
+  async function lanHostCheckStore() {
+    if (!lanHost) return;
+    try {
+      const st = await lanHttp('/host/store', 'GET');
+      lanHostFull = st;
+      lanHostSyncAt = Number(st.syncAt) || 0;
+      lanHostNewSync = lanHostSyncAt > Number(lanDb.hostSyncAt || 0);
+      if (lanPage) renderLanPage();
+    } catch (e) {}
+  }
+  let lanHostSig = '';
+  let lanHostMirrorTimer = 0;
+  // 电脑端页面：把记录/分类镜像给本地 Node 服务，平板来拉时才拿得到
+  function lanHostMirrorSoon() {
+    let on = false;
+    try { on = !!lanHost; } catch (e) { on = false; }
+    if (!on) return;
+    clearTimeout(lanHostMirrorTimer);
+    lanHostMirrorTimer = setTimeout(() => {
+      try {
+        lanHttp('/host/store', 'POST', {
+          records: db.records || [],
+          categories: db.categories || [],
+        }).catch(() => {});
+      } catch (e) {}
+    }, 700);
+  }
+  // 电脑端上传的资料文件也镜像一份，平板才拉得到
+  async function lanHostMirrorFile(meta, blob) {
+    let on = false;
+    try { on = !!lanHost; } catch (e) { on = false; }
+    if (!on || !meta || !blob || blob.size > 8 * 1024 * 1024) return;
+    try {
+      const data = await lanBlobToB64(blob);
+      await lanHttp('/host/file', 'POST', {
+        id: meta.id, name: meta.name, ext: meta.ext, mime: meta.mime, category: meta.category, data,
+      });
+    } catch (e) {}
+  }
+  async function lanHostPullIncoming() {
+    if (!lanHost) return;
+    try {
+      const r = await lanHttp('/host/incoming', 'GET');
+      const items = (r && r.items) || [];
+      const sig = JSON.stringify(items.map((x) => [x.kind, x.requestId || (x.plan && x.plan.id), x.status || (x.plan && x.plan.status)]));
+      if (sig === lanHostSig) return;
+      lanHostSig = sig;
+      lanIncoming = lanIncoming.filter((x) => !x.__host).concat(items.map((x) => Object.assign({}, x, { __host: true })));
+      if (lanPage) renderLanPage();
+    } catch (e) {}
+  }
+
+  function lanSaveState() {
+    try {
+      localStorage.setItem(LAN_KEY, JSON.stringify({
+        id: lanDb.id, name: lanDb.name, code: lanDb.code, port: lanDb.port, peers: lanDb.peers, hostSyncAt: lanDb.hostSyncAt || 0,
+      }));
+    } catch (e) {}
+  }
+
+  function lanPeerByKey(key) {
+    if (!key) return null;
+    return (lanDb.peers || []).find((p) => p.key === key) || null;
+  }
+  // 虚拟网卡（198.18/169.254/常见 100、211 段）排后面，优先真实内网地址
+  function lanPickIp(ips) {
+    const list = (ips || []).filter((ip) => /^\d+\.\d+\.\d+\.\d+$/.test(String(ip)));
+    const rank = (ip) => {
+      if (/^192\.168\.(100|211)\./.test(ip)) return 9;
+      if (/^198\.18\./.test(ip)) return 8;
+      if (/^169\.254\./.test(ip)) return 7;
+      if (/^192\.168\./.test(ip)) return 1;
+      if (/^10\./.test(ip)) return 2;
+      if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return 3;
+      return 5;
+    };
+    return list.sort((a, b) => rank(a) - rank(b))[0] || '';
+  }
+  function lanSelfAddr() {
+    try {
+      if (QB.hasNative() && window.Native.lanInfo) {
+        const info = JSON.parse(Native.lanInfo() || '{}');
+        const ip = lanPickIp(info.ips);
+        if (ip) return ip;
+      }
+    } catch (e) {}
+    if (lanHost) {
+      const ip = lanPickIp(lanHost.ips);
+      if (ip) return ip;
+    }
+    const h = location.hostname;
+    if (h && h !== 'localhost' && h !== '127.0.0.1') return h;
+    return '127.0.0.1';
+  }
+  function lanNormalizeAddr(addr) {
+    let a = String(addr || '').trim();
+    if (!a) throw new Error('先填对方地址');
+    if (!/^http:\/\//i.test(a)) a = 'http://' + a;
+    a = a.replace(/\/+$/, '');
+    if (!/:\d+$/.test(a)) a += ':' + LAN_PORT;
+    return a;
+  }
+
+  async function lanHttp(url, method, body, key) {
+    let text = '';
+    if (QB.hasNative() && window.Native.lanFetch) {
+      text = String(Native.lanFetch(url, method || 'GET', body == null ? '' : JSON.stringify(body), key || '') || '');
+    } else {
+      const headers = {};
+      if (key) headers['X-QB-Key'] = key;
+      if (body != null) headers['Content-Type'] = 'application/json';
+      const res = await fetch(url, {
+        method: method || 'GET',
+        headers,
+        body: body == null ? undefined : JSON.stringify(body),
+      });
+      text = await res.text();
+    }
+    let obj = null;
+    try { obj = JSON.parse(text || '{}'); } catch (e) { throw new Error('对方返回的内容看不懂：' + String(text).slice(0, 60)); }
+    if (obj && obj.__error) throw new Error(obj.__error);
+    if (!obj || obj.ok === false) throw new Error((obj && obj.error) || '对方拒绝了请求');
+    return obj;
+  }
+
+  function lanB64Encode(str) { return btoa(unescape(encodeURIComponent(str))); }
+  function lanB64Decode(b64) { return decodeURIComponent(escape(atob(b64))); }
+  function lanBlobToB64(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const s = String(fr.result || '');
+        resolve(s.slice(s.indexOf(',') + 1));
+      };
+      fr.onerror = () => reject(fr.error || new Error('读取文件失败'));
+      fr.readAsDataURL(blob);
+    });
+  }
+  function lanB64ToBlob(b64, mime) {
+    const bin = atob(b64 || '');
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime || 'application/octet-stream' });
+  }
+
+  // 本机作为“被同步方”的接口处理
+  async function lanExportData(items) {
+    items = items || {};
+    const out = { records: [], categories: [], files: [] };
+    if (items.records) out.records = (db.records || []).map((r) => JSON.parse(JSON.stringify(r)));
+    if (items.categories) out.categories = (db.categories || []).slice();
+    for (const sel of (items.files || [])) {
+      const id = sel && sel.id ? sel.id : sel;
+      const f = (db.filesCache || []).find((x) => x.id === id);
+      if (!f || (Number(f.size) || 0) > LAN_MAX_FILE) continue;
+      const rec = await localGet(f.id);
+      if (!rec || !rec.blob) continue;
+      const b64 = await lanBlobToB64(rec.blob);
+      out.files.push({
+        id: f.id, name: f.name, ext: f.ext, mime: f.mime,
+        category: f.category, size: f.size, data: b64,
+      });
+    }
+    return out;
+  }
+
+  async function lanImportData(data, fromName) {
+    let recN = 0, fileN = 0, catN = 0;
+    (data.categories || []).forEach((c) => {
+      if (c && db.categories.indexOf(c) < 0) { db.categories.push(c); catN++; }
+    });
+    (data.records || []).forEach((r) => {
+      if (!r || !r.id) return;
+      const old = (db.records || []).find((x) => x.id === r.id);
+      if (old) Object.assign(old, r); else db.records.push(r);
+      recN++;
+    });
+    for (const f of (data.files || [])) {
+      if (!f || !f.data) continue;
+      let blob;
+      try { blob = lanB64ToBlob(f.data, f.mime); } catch (e) { continue; }
+      if (!blob.size) continue;
+      let name = String(f.name || '同步资料');
+      if (!localExt(name)) name += '.txt';
+      if ((db.filesCache || []).some((x) => x.name === name)) {
+        name = name.replace(/(\.[^./]+)$/, '（来自' + String(fromName || '对方') + '）$1');
+      }
+      try {
+        const meta = await saveLocalFile(new File([blob], name, { type: f.mime || 'application/octet-stream' }), {
+          presetCategory: f.category || '待分类',
+          presetName: name,
+        });
+        if (meta) fileN++;
+      } catch (e) {}
+    }
+    save();
+    if (tab === 'files') renderFiles();
+    if (tab === 'records') renderRecords();
+    return { records: recN, files: fileN, categories: catN };
+  }
+
+  function lanReplyTo(id, status, obj) {
+    try {
+      const b64 = lanB64Encode(JSON.stringify(obj));
+      if (window.Native && Native.lanReply) Native.lanReply(String(id), status, b64);
+    } catch (e) {}
+  }
+
+  async function lanServe(id, method, path, body, key) {
+    let parsed;
+    try { parsed = new URL('http://qb' + path); } catch (e) { lanReplyTo(id, 400, { ok: false, error: '路径不对' }); return; }
+    const p = parsed.pathname;
+    const q = {};
+    parsed.searchParams.forEach((v, k) => { q[k] = v; });
+    const bodyObj = body || {};
+
+    try {
+      if (p === '/qb/info' && method === 'GET') {
+        lanReplyTo(id, 200, {
+          ok: true, id: lanDb.id, name: lanDb.name, port: lanDb.port, code: lanDb.code,
+          version: appVersion(),
+          records: (db.records || []).length,
+          files: (db.filesCache || []).length,
+        });
+        return;
+      }
+      if (p === '/qb/pair/request' && method === 'POST') {
+        if (String(bodyObj.code || '') !== String(lanDb.code)) {
+          lanReplyTo(id, 403, { ok: false, error: '配对码不对' });
+          return;
+        }
+        const requestId = 'pair-' + uid();
+        const from = bodyObj.from || {};
+        lanIncoming.push({ kind: 'pair', requestId, from, at: Date.now(), status: 'pending', key: '' });
+        lanRefreshUiSoon();
+        if (!lanPage || lanPage.step !== 'home') toast('有设备想配对，请在「我的 → 局域网同步」里确认');
+        lanReplyTo(id, 200, { ok: true, requestId });
+        return;
+      }
+      if (p === '/qb/pair/status' && method === 'GET') {
+        const it = lanIncoming.find((x) => x.kind === 'pair' && x.requestId === q.requestId);
+        if (!it) { lanReplyTo(id, 404, { ok: false, error: '找不到这个配对请求' }); return; }
+        lanReplyTo(id, 200, { ok: true, status: it.status, key: it.key || '' });
+        return;
+      }
+
+      const peer = lanPeerByKey(key);
+      if (!peer) { lanReplyTo(id, 403, { ok: false, error: '这台设备还没和对方配对' }); return; }
+
+      if (p === '/qb/snapshot' && method === 'GET') {
+        lanReplyTo(id, 200, {
+          ok: true,
+          device: lanDb.name,
+          records: (db.records || []).map((r) => ({
+            id: r.id, title: r.title || '', category: r.category || '',
+            content: String(r.content || '').slice(0, 80),
+            size: String(r.content || '').length,
+            updatedAt: r.updatedAt || r.createdAt || '',
+          })),
+          categories: (db.categories || []).slice(),
+          files: (db.filesCache || []).map((f) => ({
+            id: f.id, name: f.name, size: Number(f.size) || 0,
+            ext: f.ext || '', category: f.category || '', mime: f.mime || '',
+          })),
+        });
+        return;
+      }
+      if (p === '/qb/sync/plan' && method === 'POST') {
+        const plan = {
+          id: 'plan-' + uid(),
+          dir: bodyObj.dir === 'push' ? 'push' : 'pull',
+          from: bodyObj.from || { id: peer.id, name: peer.name },
+          items: bodyObj.items || {},
+          preview: bodyObj.preview || {},
+          status: 'pending',
+          at: Date.now(),
+        };
+        lanIncoming.push({ kind: 'plan', plan });
+        lanRefreshUiSoon();
+        if (!lanPage || lanPage.step !== 'home') toast('有设备请求同步，请在「我的 → 局域网同步」里确认');
+        lanReplyTo(id, 200, { ok: true, planId: plan.id });
+        return;
+      }
+      if (p === '/qb/sync/status' && method === 'GET') {
+        const it = lanIncoming.find((x) => x.kind === 'plan' && x.plan.id === q.planId);
+        if (!it) { lanReplyTo(id, 404, { ok: false, error: '找不到这个同步请求' }); return; }
+        lanReplyTo(id, 200, { ok: true, status: it.plan.status, error: it.plan.reason || '' });
+        return;
+      }
+      if (p === '/qb/sync/export' && method === 'GET') {
+        const it = lanIncoming.find((x) => x.kind === 'plan' && x.plan.id === q.planId);
+        if (!it) { lanReplyTo(id, 404, { ok: false, error: '找不到这个同步请求' }); return; }
+        if (it.plan.dir !== 'pull') { lanReplyTo(id, 400, { ok: false, error: '方向不对' }); return; }
+        if (it.plan.status !== 'accepted') { lanReplyTo(id, 403, { ok: false, error: '还没有在本机确认' }); return; }
+        const data = await lanExportData(it.plan.items);
+        it.plan.status = 'done';
+        lanReplyTo(id, 200, { ok: true, data });
+        lanRefreshUiSoon();
+        return;
+      }
+      if (p === '/qb/sync/import' && method === 'POST') {
+        const it = lanIncoming.find((x) => x.kind === 'plan' && x.plan.id === q.planId);
+        if (!it) { lanReplyTo(id, 404, { ok: false, error: '找不到这个同步请求' }); return; }
+        if (it.plan.dir !== 'push') { lanReplyTo(id, 400, { ok: false, error: '方向不对' }); return; }
+        if (it.plan.status !== 'accepted') { lanReplyTo(id, 403, { ok: false, error: '还没有在本机确认' }); return; }
+        const imported = await lanImportData(bodyObj.data || {}, (it.plan.from && it.plan.from.name) || '对方');
+        it.plan.status = 'done';
+        it.plan.imported = imported;
+        lanReplyTo(id, 200, { ok: true, imported });
+        lanRefreshUiSoon();
+        return;
+      }
+      lanReplyTo(id, 404, { ok: false, error: '没有这个接口：' + p });
+    } catch (e) {
+      lanReplyTo(id, 500, { ok: false, error: e.message || String(e) });
+    }
+  }
+
+  window.__qbLanHandle = function (id, method, path, bodyB64, key) {
+    let body = null;
+    if (bodyB64) {
+      try { body = JSON.parse(lanB64Decode(bodyB64)); } catch (e) { body = null; }
+    }
+    lanServe(id, String(method || 'GET').toUpperCase(), String(path || '/'), body, key || '');
+  };
+
+  // 收到新请求时，如果正停在同步页就重绘一下
+  let lanRefreshTimer = 0;
+  function lanRefreshUiSoon() {
+    clearTimeout(lanRefreshTimer);
+    lanRefreshTimer = setTimeout(() => {
+      if (lanPage && modal.classList.contains('full') && lanPage.step === 'home') renderLanPage();
+    }, 400);
+  }
+
+  // 服务开关：安卓里由 Native 起真服务；网页预览（回归测试）只能当客户端
+  function lanServerInfo() {
+    if (lanHost) return { ok: true, running: true, port: Number(lanHost.port) || LAN_PORT, ips: lanHost.ips || [] };
+    try {
+      if (QB.hasNative() && window.Native.lanInfo) return JSON.parse(Native.lanInfo() || '{}');
+    } catch (e) {}
+    return { ok: false, running: false, port: 0, ips: [] };
+  }
+  async function lanToggleServer(on) {
+    if (lanHost) {
+      toast('这台电脑的服务由本地程序提供，关掉程序窗口就会停');
+      return;
+    }
+    if (!QB.hasNative() || !window.Native.lanStart) {
+      toast('网页预览不能开启局域网服务，装到手机上才能当被同步方');
+      return;
+    }
+    try {
+      if (on) {
+        const r = JSON.parse(Native.lanStart(LAN_PORT) || '{}');
+        if (!r.ok) throw new Error(r.error || '端口被占用');
+        lanDb.port = r.port || LAN_PORT;
+        lanSaveState();
+        toast('局域网服务已开启，端口 ' + lanDb.port);
+      } else {
+        Native.lanStop();
+        toast('已关闭局域网服务');
+      }
+    } catch (e) {
+      toast('开启失败：' + e.message);
+    }
+    renderLanPage();
+  }
+
+  const lanOnline = {};
+  async function lanProbePeers() {
+    const ps = lanDb.peers || [];
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      try {
+        await lanHttp(lanPeerUrl(p, '/qb/info'), 'GET');
+        lanOnline[p.id] = true;
+      } catch (e) {
+        lanOnline[p.id] = false;
+      }
+    }
+  }
+  function lanPeerUrl(peer, path) {
+    return 'http://' + peer.addr + ':' + (peer.port || LAN_PORT) + path;
+  }
+
+  function openLanSync() {
+    lanPage = {
+      step: 'home', peer: null, dir: 'pull', wantRecords: true, wantCategories: false,
+      files: [], snapshot: null, planId: '', message: '', busy: false, result: '', pairWait: '',
+    };
+    openModal(lanPageHtml(), { full: true });
+    lanStartPoll();
+    lanProbePeers().then(() => renderLanPage());
+    lanHostProbe().then(() => {
+      lanHostCheckStore();
+      lanHostPullIncoming().then(() => renderLanPage());
+    });
+  }
+
+  function lanStartPoll() {
+    clearInterval(lanPollTimer);
+    let tick = 0;
+    lanPollTimer = setInterval(() => {
+      if (!lanPage || !modal.classList.contains('full')) {
+        clearInterval(lanPollTimer);
+        lanPollTimer = 0;
+        return;
+      }
+      tick++;
+      if (lanHost) {
+        lanHostPullIncoming();
+        if (tick % 5 === 0) lanHostCheckStore();
+      }
+      if (lanPage.step === 'home' && tick % 5 === 0) {
+        lanProbePeers().then(() => {
+          if (lanPage && lanPage.step === 'home' && modal.classList.contains('full')) renderLanPage();
+        });
+      }
+    }, 1200);
+  }
+
+  function lanPageHtml() {
+    if (!lanPage) return '';
+    if (lanPage.step === 'sync' || lanPage.step === 'waiting' || lanPage.step === 'done') return lanSyncHtml();
+    return lanHomeHtml();
+  }
+
+  function lanHead(title, rightAct, rightText) {
+    return '<div class="editor-head">' +
+      '<button class="editor-back" data-act="lan-back-home" title="返回">' + icon('back') + '</button>' +
+      '<span class="editor-head-title">' + esc(title) + '</span>' +
+      (rightAct
+        ? '<button class="editor-save" data-act="' + rightAct + '">' + esc(rightText || '刷新') + '</button>'
+        : '<span class="editor-save"></span>') +
+      '</div>';
+  }
+
+  function lanWrap(head, body) {
+    return head + '<div class="lan-body">' + body + '</div>';
+  }
+
+  function lanHomeHtml() {
+    const srv = lanServerInfo();
+    const peers = lanDb.peers || [];
+    const pairReqs = lanIncoming.filter((x) => x.kind === 'pair' && x.status === 'pending');
+    const planReqs = lanIncoming.filter((x) => x.kind === 'plan' && x.plan.status === 'pending');
+    const canServe = !!(QB.hasNative() && window.Native.lanStart);
+    const head = lanHead('局域网同步', 'lan-refresh', '刷新');
+    let html = '';
+
+    html += '<div class="lan-card">' +
+      '<div class="lan-card-head"><b>本机</b><span class="lan-state' + (srv.running ? ' on' : '') + '">' +
+      (srv.running ? '服务已开启' : '服务未开启') + '</span></div>' +
+      '<div class="lan-line"><span>设备名</span><em>' + esc(lanDb.name) + '</em>' +
+      '<button class="text-btn" data-act="lan-rename">改名</button></div>' +
+      '<div class="lan-line"><span>地址</span><em>' + esc(srv.running ? (lanSelfAddr() + ':' + (srv.port || LAN_PORT)) : '开启后显示') + '</em></div>' +
+      '<div class="lan-line"><span>配对码</span><em class="lan-code">' + esc(lanDb.code) + '</em>' +
+      '<button class="text-btn" data-act="lan-new-code">换一个</button></div>' +
+      (srv.running
+        ? '<button class="btn" data-act="lan-stop">关闭服务</button>'
+        : '<button class="btn primary" data-act="lan-start"' + (canServe ? '' : ' disabled') + '>开启局域网服务</button>' +
+          (canServe ? '' : '<div class="hint">网页预览只能主动去连别人；装到手机上才能被别的设备连。</div>')) +
+      '</div>';
+
+    html += '<div class="lan-card">' +
+      '<div class="lan-card-head"><b>添加设备</b><span>输入对方屏幕上的地址和配对码</span></div>' +
+      '<label class="lan-field"><span>地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.8" autocomplete="off"></label>' +
+      '<label class="lan-field"><span>配对码</span><input id="lanCodeInput" class="lan-input" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="off"></label>' +
+      '<button class="btn primary" data-act="lan-pair"' + (lanPage.busy ? ' disabled' : '') + '>' + icon('swap') +
+      (lanPage.busy ? '连接中…' : '请求配对') + '</button>' +
+      '<div class="hint">对方设备上会弹出配对请求，它点“接受”之后才会配对成功。</div>' +
+      '</div>';
+
+    if (lanPage.message) html += '<div class="lan-note">' + esc(lanPage.message) + '</div>';
+    if (lanHost && lanHostNewSync) {
+      html += '<div class="lan-note">电脑端收到了其它设备传过来的新数据，' +
+        '<button class="text-btn" data-act="lan-host-load" style="display:inline;padding:0 4px;color:var(--green)">载入到这个页面</button></div>';
+    }
+
+    if (pairReqs.length) {
+      html += '<div class="lan-card"><div class="lan-card-head"><b>待确认的配对</b><span>' + pairReqs.length + ' 个</span></div>' +
+        pairReqs.map((it) => '<div class="lan-pending">' +
+          '<div class="lan-pending-main"><b>' + esc((it.from && it.from.name) || '一台设备') + '</b>' +
+          '<span>' + esc((it.from && it.from.addr) || '局域网内设备') + ' 想和这台设备配对</span></div>' +
+          '<div class="lan-acts"><button class="btn small" data-act="lan-pair-no" data-id="' + esc(it.requestId) + '">拒绝</button>' +
+          '<button class="btn primary small" data-act="lan-pair-yes" data-id="' + esc(it.requestId) + '">接受</button></div>' +
+          '</div>').join('') + '</div>';
+    }
+
+    if (planReqs.length) {
+      html += '<div class="lan-card"><div class="lan-card-head"><b>等待你确认的同步</b><span>确认前不会传数据</span></div>' +
+        planReqs.map((it) => {
+          const pl = it.plan;
+          const from = pl.from || {};
+          const recN = Number(pl.preview && pl.preview.records) || 0;
+          const fileN = Number(pl.preview && pl.preview.files) || 0;
+          const dirText = pl.dir === 'pull' ? '想从这台设备拉取' : '想推送到这台设备';
+          const samples = (pl.preview && pl.preview.samples) || [];
+          return '<div class="lan-pending">' +
+            '<div class="lan-pending-main"><b>' + esc(from.name || '对方') + '</b>' +
+            '<span>' + dirText + ' ' + recN + ' 条记录、' + fileN + ' 份资料</span>' +
+            (samples.length
+              ? '<div class="lan-samples">' + samples.slice(0, 3).map((s) => '<div>' + esc(String(s).slice(0, 60)) + '</div>').join('') + '</div>'
+              : '') +
+            '</div><div class="lan-acts"><button class="btn small" data-act="lan-plan-no" data-id="' + esc(pl.id) + '">拒绝</button>' +
+            '<button class="btn primary small" data-act="lan-plan-yes" data-id="' + esc(pl.id) + '">接受</button></div></div>';
+        }).join('') + '</div>';
+    }
+
+    html += '<div class="lan-card"><div class="lan-card-head"><b>已配对设备</b><span>' + peers.length + ' 台</span></div>' +
+      (peers.length
+        ? peers.map((p) => '<div class="lan-peer">' +
+          '<div class="lan-peer-main"><b>' + esc(p.name || '设备') + '</b>' +
+          '<span>' + esc(p.addr || '') + ':' + (p.port || LAN_PORT) + ' · ' +
+          (lanOnline[p.id] ? '在线' : '未发现') + '</span></div>' +
+          '<div class="lan-acts"><button class="btn small" data-act="lan-remove-peer" data-id="' + esc(p.id) + '">移除</button>' +
+          '<button class="btn primary small" data-act="lan-open-sync" data-id="' + esc(p.id) + '">' + icon('swap') + '同步</button></div></div>').join('')
+        : '<div class="hint">还没有配对的设备。两台都打开这一页，一边填另一边的地址和配对码即可。</div>') +
+      '</div>';
+
+    html += '<div class="hint">只在局域网内直连，不经过互联网。每次同步都要双方各自确认，确认前不传任何数据。</div>';
+    return lanWrap(head, html);
+  }
+
+  function lanSyncHtml() {
+    const p = lanPage;
+    const peer = p.peer || {};
+    const head = lanHead('同步 · ' + (peer.name || '设备'), 'lan-refresh', '刷新');
+    let html = '';
+
+    if (p.step === 'waiting') {
+      return lanWrap(head, '<div class="lan-card"><div class="lan-wait">' +
+        '<div class="lan-spinner"></div>' +
+        '<b>已发给 ' + esc(peer.name || '对方') + '，等它确认</b>' +
+        '<span>对方在「局域网同步」里点“接受”之后才会开始传数据。</span>' +
+        '</div><button class="btn" data-act="lan-cancel">取消这次同步</button></div>');
+    }
+
+    if (p.step === 'done') {
+      return lanWrap(head, '<div class="lan-card"><div class="lan-done">' + icon('check') +
+        '<b>' + esc(p.result || '同步完成') + '</b></div>' +
+        '<button class="btn primary" data-act="lan-back-home">回到设备列表</button></div>');
+    }
+
+    const snap = p.snapshot;
+    const dirPull = p.dir === 'pull';
+    const recSource = dirPull ? ((snap && snap.records) || []) : (db.records || []);
+    const fileSource = dirPull ? ((snap && snap.files) || []) : (db.filesCache || []);
+
+    html += '<div class="lan-card">' +
+      '<div class="lan-seg">' +
+      '<button class="' + (dirPull ? 'on' : '') + '" data-act="lan-dir" data-dir="pull">从对方拉取</button>' +
+      '<button class="' + (!dirPull ? 'on' : '') + '" data-act="lan-dir" data-dir="push">推给对方</button>' +
+      '</div><div class="lan-seg-note">' +
+      (dirPull ? '把 ' + esc(peer.name || '对方') + ' 上的内容拿到这台设备' : '把这台设备上的内容送到 ' + esc(peer.name || '对方')) +
+      '</div></div>';
+
+    html += '<div class="lan-card"><div class="lan-card-head"><b>要传什么</b></div>' +
+      '<label class="lan-check"><input type="checkbox" data-act="lan-toggle-records"' + (p.wantRecords ? ' checked' : '') + '>' +
+      '<span>做题记录<em>' + recSource.length + ' 条</em></span></label>' +
+      '<label class="lan-check"><input type="checkbox" data-act="lan-toggle-cats"' + (p.wantCategories ? ' checked' : '') + '>' +
+      '<span>分类<em>' + (((dirPull ? (snap && snap.categories) : db.categories) || []).length) + ' 个</em></span></label>' +
+      '</div>';
+
+    html += '<div class="lan-card"><div class="lan-card-head"><b>资料文件</b><span>可只挑其中几份</span></div>' +
+      (fileSource.length
+        ? '<div class="lan-file-list">' + fileSource.map((f) => {
+          const on = (p.files || []).indexOf(f.id) >= 0;
+          return '<label class="lan-check"><input type="checkbox" data-act="lan-toggle-file" data-id="' + esc(f.id) + '"' +
+            (on ? ' checked' : '') + '><span>' + esc(f.name) + '<em>' + fmtSize(f.size) + '</em></span></label>';
+        }).join('') + '</div>'
+        : '<div class="hint">' + (dirPull ? '对方还没有资料' : '这台设备还没有资料') + '</div>') +
+      (fileSource.some((f) => Number(f.size) > LAN_MAX_FILE) ? '<div class="hint">超过 8MB 的文件不在局域网同步范围内。</div>' : '') +
+      '</div>';
+
+    const recN = p.wantRecords ? recSource.length : 0;
+    const fileN = (p.files || []).length;
+    const samples = p.wantRecords
+      ? recSource.slice(0, 3).map((r) => (r.title ? String(r.title) + '：' : '') + String(r.content || '').slice(0, 50))
+      : [];
+    html += '<div class="lan-preview"><b>预览：' + recN + ' 条记录、' + fileN + ' 份资料</b>' +
+      (samples.length
+        ? samples.map((s) => '<div>' + esc(s) + '</div>').join('')
+        : '<div class="hint">还没有选择记录</div>') +
+      '</div>';
+
+    if (p.message) html += '<div class="lan-note">' + esc(p.message) + '</div>';
+
+    html += '<div class="lan-actions">' +
+      '<button class="btn" data-act="lan-back-home">返回</button>' +
+      '<button class="btn primary" data-act="lan-start-sync"' + ((p.busy || (!recN && !fileN)) ? ' disabled' : '') + '>' +
+      (p.busy ? '处理中…' : '开始同步') + '</button></div>';
+    return lanWrap(head, html);
+  }
+
+  function renderLanPage() {
+    if (!lanPage || !modal.classList.contains('full')) return;
+    modalBody.innerHTML = lanPageHtml();
+  }
+
+  async function lanWaitPair(base, requestId) {
+    const end = Date.now() + 120000;
+    while (Date.now() < end) {
+      await lanDelay(1200);
+      const st = await lanHttp(base + '/qb/pair/status?requestId=' + encodeURIComponent(requestId), 'GET');
+      if (st.status === 'accepted') {
+        if (!st.key) throw new Error('对方没有给出配对密钥');
+        return st.key;
+      }
+      if (st.status === 'rejected') throw new Error('对方拒绝了配对');
+    }
+    throw new Error('等太久没确认，请重试');
+  }
+
+  async function lanDoPair() {
+    if (lanPage.busy) return;
+    const addr = ($('lanAddr') || {}).value || '';
+    const code = String(($('lanCodeInput') || {}).value || '').trim();
+    if (!/^\d{6}$/.test(code)) { toast('配对码是对方屏幕上的 6 位数字'); return; }
+    lanPage.busy = true;
+    lanPage.message = '';
+    try {
+      const base = lanNormalizeAddr(addr);
+      lanPage.message = '正在连接 ' + base + '…';
+      renderLanPage();
+      const info = await lanHttp(base + '/qb/info', 'GET');
+      if (String(info.code) !== String(code)) throw new Error('配对码不对，看看对方屏幕上显示的数字');
+      const r = await lanHttp(base + '/qb/pair/request', 'POST', {
+        code,
+        from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port },
+      });
+      lanPage.message = '已发出配对请求，正在等对方点“接受”…';
+      renderLanPage();
+      const key = await lanWaitPair(base, r.requestId);
+      const m = /:(\d+)$/.exec(base);
+      const peer = {
+        id: info.id || ('peer-' + uid()),
+        name: info.name || '设备',
+        addr: base.replace(/^https?:\/\//, '').replace(/:\d+$/, ''),
+        port: Number(m && m[1]) || LAN_PORT,
+        key,
+        lastAt: Date.now(),
+      };
+      const ex = (lanDb.peers || []).find((p) => p.id === peer.id);
+      if (ex) Object.assign(ex, peer); else lanDb.peers.push(peer);
+      lanSaveState();
+      lanOnline[peer.id] = true;
+      if (lanHost) { try { await lanHttp('/host/peers', 'POST', { peer }); } catch (e) {} }
+      lanPage.busy = false;
+      lanPage.message = '已和 ' + peer.name + ' 配对，可以开始同步了';
+      toast('配对成功：' + peer.name);
+    } catch (e) {
+      lanPage.busy = false;
+      lanPage.message = '配对没成功：' + e.message;
+      toast('配对没成功：' + e.message);
+    }
+    renderLanPage();
+  }
+
+  async function lanOpenSyncPanel(peer) {
+    lanPage.step = 'sync';
+    lanPage.peer = peer;
+    lanPage.dir = 'pull';
+    lanPage.wantRecords = true;
+    lanPage.wantCategories = false;
+    lanPage.files = [];
+    lanPage.snapshot = null;
+    lanPage.message = '正在读取 ' + (peer.name || '对方') + ' 的数据清单…';
+    lanPage.busy = true;
+    renderLanPage();
+    try {
+      const snap = await lanHttp(lanPeerUrl(peer, '/qb/snapshot'), 'GET', null, peer.key);
+      lanPage.snapshot = snap;
+      lanPage.busy = false;
+      lanPage.message = '';
+      lanOnline[peer.id] = true;
+    } catch (e) {
+      lanPage.busy = false;
+      lanPage.message = '读不到对方数据：' + e.message + '（确认两台在同一网络、对方服务开着）';
+    }
+    renderLanPage();
+  }
+
+  async function lanStartSync() {
+    const p = lanPage;
+    if (!p || p.busy) return;
+    const peer = p.peer;
+    const items = {
+      records: !!p.wantRecords,
+      categories: !!p.wantCategories,
+      files: (p.files || []).map((id) => {
+        const src = p.dir === 'pull' ? ((p.snapshot && p.snapshot.files) || []) : (db.filesCache || []);
+        const f = src.find((x) => x.id === id);
+        return { id, name: f ? f.name : id };
+      }),
+    };
+    const recSrc = p.dir === 'pull' ? ((p.snapshot && p.snapshot.records) || []) : (db.records || []);
+    const preview = {
+      records: items.records ? recSrc.length : 0,
+      files: items.files.length,
+      samples: items.records
+        ? recSrc.slice(0, 3).map((r) => (r.title ? String(r.title) + '：' : '') + String(r.content || '').slice(0, 50))
+        : [],
+    };
+    p.busy = true;
+    p.message = '正在把这次同步发给对方…';
+    renderLanPage();
+    try {
+      const r = await lanHttp(lanPeerUrl(peer, '/qb/sync/plan'), 'POST', {
+        dir: p.dir,
+        from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port },
+        items,
+        preview,
+      }, peer.key);
+      p.planId = r.planId;
+      p.step = 'waiting';
+      p.message = '';
+      p.busy = false;
+      renderLanPage();
+
+      const end = Date.now() + 180000;
+      let accepted = false;
+      while (Date.now() < end) {
+        await lanDelay(1300);
+        const st = await lanHttp(lanPeerUrl(peer, '/qb/sync/status?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key);
+        if (st.status === 'accepted' || st.status === 'done') { accepted = true; break; }
+        if (st.status === 'rejected') throw new Error('对方拒绝了这次同步');
+      }
+      if (!accepted) throw new Error('对方一直没有确认');
+
+      p.step = 'sync';
+      p.busy = true;
+      p.message = '对方已确认，正在传数据…';
+      renderLanPage();
+
+      if (p.dir === 'pull') {
+        const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/export?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key);
+        const imported = await lanImportData(res.data, peer.name);
+        p.result = '已从 ' + (peer.name || '对方') + ' 拉取 ' + imported.records + ' 条记录、' + imported.files + ' 份资料';
+      } else {
+        const data = await lanExportData(items);
+        const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/import?planId=' + encodeURIComponent(r.planId)), 'POST', {
+          planId: r.planId,
+          data,
+        }, peer.key);
+        const im = res.imported || {};
+        p.result = '已向 ' + (peer.name || '对方') + ' 推送 ' + (im.records || 0) + ' 条记录、' + (im.files || 0) + ' 份资料';
+      }
+      p.step = 'done';
+      p.busy = false;
+      p.message = '';
+      toast(p.result);
+    } catch (e) {
+      p.step = 'sync';
+      p.busy = false;
+      p.message = '同步没完成：' + e.message;
+      toast('同步没完成：' + e.message);
+    }
+    renderLanPage();
+  }
+
+  async function lanAction(act, btn) {
+    const id = btn ? btn.getAttribute('data-id') : '';
+    switch (act) {
+      case 'lan-start':
+        await lanToggleServer(true);
+        return;
+      case 'lan-stop':
+        await lanToggleServer(false);
+        return;
+      case 'lan-new-code':
+        if (lanHost) {
+          try {
+            const r = await lanHttp('/host/code', 'POST', { newCode: true });
+            if (r && r.code) lanDb.code = String(r.code);
+          } catch (e) {}
+        } else {
+          lanDb.code = lanNewCode();
+        }
+        lanSaveState();
+        renderLanPage();
+        toast('已换新的配对码');
+        return;
+      case 'lan-rename': {
+        let name = '';
+        try { name = prompt('这台设备的名字', lanDb.name) || ''; } catch (e) { name = ''; }
+        name = String(name).trim().slice(0, 20);
+        if (name) {
+          lanDb.name = name;
+          if (lanHost) lanHttp('/host/code', 'POST', { name }).catch(() => {});
+          lanSaveState();
+          renderLanPage();
+        }
+        return;
+      }
+      case 'lan-refresh':
+        lanPage.message = '';
+        renderLanPage();
+        await lanProbePeers();
+        renderLanPage();
+        toast('已刷新');
+        return;
+      case 'lan-pair':
+        await lanDoPair();
+        return;
+      case 'lan-pair-yes': {
+        const it = lanIncoming.find((x) => x.kind === 'pair' && x.requestId === id);
+        if (lanHost) {
+          try {
+            const r = await lanHttp('/host/confirm', 'POST', { kind: 'pair', id, action: 'accept' });
+            const peer = r.peer;
+            if (peer) {
+              const ex = (lanDb.peers || []).find((p) => p.id === peer.id);
+              if (ex) Object.assign(ex, peer); else lanDb.peers.push(peer);
+              lanSaveState();
+              toast('已接受配对：' + (peer.name || '设备'));
+            }
+            lanHostSig = '';
+            await lanHostPullIncoming();
+          } catch (e) {
+            toast('确认失败：' + e.message);
+          }
+          renderLanPage();
+          return;
+        }
+        if (!it) return;
+        const key = lanNewKey();
+        it.status = 'accepted';
+        it.key = key;
+        const from = it.from || {};
+        const peer = {
+          id: from.id || ('peer-' + uid()),
+          name: from.name || '设备',
+          addr: from.addr || '',
+          port: Number(from.port) || LAN_PORT,
+          key,
+          lastAt: Date.now(),
+        };
+        const ex = (lanDb.peers || []).find((p) => p.id === peer.id);
+        if (ex) Object.assign(ex, peer); else lanDb.peers.push(peer);
+        lanSaveState();
+        toast('已接受配对：' + peer.name);
+        renderLanPage();
+        return;
+      }
+      case 'lan-pair-no': {
+        if (lanHost) {
+          try { await lanHttp('/host/confirm', 'POST', { kind: 'pair', id, action: 'reject' }); } catch (e) {}
+          lanHostSig = '';
+          await lanHostPullIncoming();
+          renderLanPage();
+          return;
+        }
+        const it = lanIncoming.find((x) => x.kind === 'pair' && x.requestId === id);
+        if (it) it.status = 'rejected';
+        renderLanPage();
+        return;
+      }
+      case 'lan-plan-yes': {
+        if (lanHost) {
+          try { await lanHttp('/host/confirm', 'POST', { kind: 'plan', id, action: 'accept' }); } catch (e) { toast('确认失败：' + e.message); }
+          lanHostSig = '';
+          await lanHostPullIncoming();
+          renderLanPage();
+          toast('已确认，对方马上开始传');
+          return;
+        }
+        const it = lanIncoming.find((x) => x.kind === 'plan' && x.plan.id === id);
+        if (!it) return;
+        it.plan.status = 'accepted';
+        toast(it.plan.dir === 'pull' ? '已接受拉取请求，对方马上来取数据' : '已接受推送请求，等对方传数据过来');
+        renderLanPage();
+        return;
+      }
+      case 'lan-plan-no': {
+        if (lanHost) {
+          try { await lanHttp('/host/confirm', 'POST', { kind: 'plan', id, action: 'reject' }); } catch (e) {}
+          lanHostSig = '';
+          await lanHostPullIncoming();
+          renderLanPage();
+          return;
+        }
+        const it = lanIncoming.find((x) => x.kind === 'plan' && x.plan.id === id);
+        if (it) {
+          it.plan.status = 'rejected';
+          it.plan.reason = '对方拒绝了';
+        }
+        renderLanPage();
+        return;
+      }
+      case 'lan-host-load': {
+        try {
+          const r = await lanImportData(
+            { records: (lanHostFull && lanHostFull.records) || [], categories: (lanHostFull && lanHostFull.categories) || [] },
+            '电脑'
+          );
+          lanDb.hostSyncAt = lanHostSyncAt;
+          lanHostNewSync = false;
+          lanSaveState();
+          toast('已载入 ' + r.records + ' 条记录');
+        } catch (e) {
+          toast('载入失败：' + e.message);
+        }
+        renderLanPage();
+        return;
+      }
+      case 'lan-remove-peer':
+        lanDb.peers = (lanDb.peers || []).filter((p) => p.id !== id);
+        lanSaveState();
+        renderLanPage();
+        return;
+      case 'lan-open-sync': {
+        const peer = (lanDb.peers || []).find((p) => p.id === id);
+        if (peer) await lanOpenSyncPanel(peer);
+        return;
+      }
+      case 'lan-dir':
+        lanPage.dir = btn.getAttribute('data-dir') === 'push' ? 'push' : 'pull';
+        lanPage.files = [];
+        renderLanPage();
+        return;
+      case 'lan-toggle-records':
+        lanPage.wantRecords = !!btn.checked;
+        renderLanPage();
+        return;
+      case 'lan-toggle-cats':
+        lanPage.wantCategories = !!btn.checked;
+        renderLanPage();
+        return;
+      case 'lan-toggle-file': {
+        const fid = btn.getAttribute('data-id');
+        const list = lanPage.files || [];
+        if (btn.checked) {
+          if (list.indexOf(fid) < 0) list.push(fid);
+        } else {
+          lanPage.files = list.filter((x) => x !== fid);
+        }
+        renderLanPage();
+        return;
+      }
+      case 'lan-start-sync':
+        await lanStartSync();
+        return;
+      case 'lan-cancel':
+        lanPage.step = 'sync';
+        lanPage.message = '已取消，对方那边也会看到这个请求过期';
+        renderLanPage();
+        return;
+      case 'lan-back-home':
+        if (lanPage.step === 'home') { closeModal(); return; }
+        lanPage.step = 'home';
+        lanPage.peer = null;
+        lanPage.snapshot = null;
+        lanPage.planId = '';
+        lanPage.message = '';
+        lanPage.result = '';
+        renderLanPage();
+        return;
+      default:
+    }
+  }
+
   function initSync() {
     showTab('files');
     syncFiles(true);
@@ -4431,6 +5475,8 @@
     showTab('files');
     setTimeout(maybeOpenSharedImport, 500);
     if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);
+    // 电脑端（页面由 tools/lan-host.mjs 提供）：启动时接上本机服务，记录一变就镜像过去
+    if (lanIsHostPage()) lanHostProbe().then(() => lanHostCheckStore());
   }
 
   boot();

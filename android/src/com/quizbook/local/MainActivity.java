@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
     private Updater updater;
     private View mask;
     private ValueCallback<Uri[]> fileCallback;
+    private LanServer lanServer;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<SharedItem> sharedItems = new ArrayList<>();
 
@@ -380,6 +381,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (lanServer != null) {
+            lanServer.stop();
+            lanServer = null;
+        }
         if (web != null) {
             web.removeJavascriptInterface("Native");
             web.destroy();
@@ -635,6 +640,86 @@ public class MainActivity extends Activity {
     private class Bridge {
 
         @JavascriptInterface
+        public String lanStart(int port) {
+            try {
+                ensureLanServer();
+                int p = lanServer.start(port <= 0 ? 8787 : port);
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("port", p);
+                return o.toString();
+            } catch (Exception e) {
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("ok", false);
+                    o.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+                } catch (Exception ignored) {}
+                return o.toString();
+            }
+        }
+
+        @JavascriptInterface
+        public void lanStop() {
+            if (lanServer != null) lanServer.stop();
+        }
+
+        @JavascriptInterface
+        public String lanInfo() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("ok", true);
+                o.put("running", lanServer != null && lanServer.isRunning());
+                o.put("port", lanServer == null ? 0 : lanServer.getPort());
+                o.put("ips", new JSONArray(LanServer.localIps()));
+            } catch (Exception ignored) {}
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public void lanReply(String id, int status, String bodyBase64) {
+            try {
+                long key = Long.parseLong(id);
+                if (lanServer != null) lanServer.reply(key, status, bodyBase64);
+            } catch (Exception ignored) {}
+        }
+
+        /** 局域网同步里主动去连对方（对方可能是另一台手机，也可能是电脑上的同步服务）。 */
+        @JavascriptInterface
+        public String lanFetch(String url, String method, String body, String key) {
+            HttpURLConnection conn = null;
+            try {
+                URL u = new URL(url);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(45000);
+                String m = method == null || method.isEmpty() ? "GET" : method.trim().toUpperCase();
+                boolean sendBody = "POST".equals(m) || "PUT".equals(m) || "PATCH".equals(m);
+                conn.setRequestMethod("POST".equals(m) || "PATCH".equals(m) ? "POST" : m);
+                if ("PATCH".equals(m)) conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
+                if (key != null && !key.isEmpty()) conn.setRequestProperty("X-QB-Key", key);
+                if (sendBody) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    byte[] out = (body == null || body.isEmpty() ? "{}" : body).getBytes("UTF-8");
+                    conn.setFixedLengthStreamingMode(out.length);
+                    OutputStream os = conn.getOutputStream();
+                    os.write(out);
+                    os.close();
+                }
+                int code = conn.getResponseCode();
+                InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                String text = readAll(is);
+                return text == null ? "" : text;
+            } catch (Exception e) {
+                JSONObject o = new JSONObject();
+                try { o.put("__error", e.getClass().getSimpleName() + ": " + e.getMessage()); } catch (Exception ignored) {}
+                return o.toString();
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+
+        @JavascriptInterface
         public String server() {
             return prefs().getString(KEY_SERVER, defaultServer());
         }
@@ -798,6 +883,25 @@ public class MainActivity extends Activity {
                 if (conn != null) conn.disconnect();
             }
         }
+    }
+
+    /** 局域网同步服务：只做 HTTP 收发，业务交给网页里的 JS。 */
+    private void ensureLanServer() {
+        if (lanServer != null) return;
+        lanServer = new LanServer(new LanServer.Dispatcher() {
+            @Override public void dispatch(final long id, String method, String path, String bodyBase64, String keyHeader) {
+                final String js = "window.__qbLanHandle?window.__qbLanHandle(" + id + "," +
+                        JSONObject.quote(method) + "," + JSONObject.quote(path) + "," +
+                        JSONObject.quote(bodyBase64) + "," + JSONObject.quote(keyHeader == null ? "" : keyHeader) + "):0";
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            if (web != null) web.evaluateJavascript(js, null);
+                        } catch (Exception ignored) {}
+                    }
+                });
+            }
+        });
     }
 
     private void downloadAndOpen(final String url, final String rawName) {
