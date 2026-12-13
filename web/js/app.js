@@ -1155,9 +1155,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.0';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.1';
     } catch (e) {}
-    return '0.4.0';
+    return '0.4.1';
   }
 
   function renderMe() {
@@ -1319,6 +1319,13 @@
     initDraft(rec ? 'record-edit:' + rec.id : 'record-new');
   }
 
+  // 列表卡片只给一眼看得完的信息：正文压成一段，最多 60 字，后面用省略号
+  function recordSnippet(s) {
+    const t = String(s || '').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    return t.length > 60 ? t.slice(0, 60) + '…' : t;
+  }
+
   function renderRecords() {
     const all = (db.records || []).slice().sort((a, b) =>
       String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
@@ -1367,7 +1374,7 @@
         '<button class="card-more" data-act="card-menu-toggle" title="更多">' + icon('more') + '</button></div>' +
         '<div class="record-title' + (String(r.title || '').trim() ? '' : ' no-title') + '">' +
         (String(r.title || '').trim() ? esc(r.title) : '暂无标题') + '</div>' +
-        '<div class="record-body">' + esc(r.content || '').replace(/\n/g, '<br>') + '</div>' +
+        '<div class="record-body">' + esc(recordSnippet(r.content)) + '</div>' +
         (hasHist
           ? '<div class="record-meta">' + icon('refresh') + '<span>编辑 ' + r.history.length + ' 次</span>' +
             '<span>今天 ' + esc(fmtDelta(recordTodayDelta(r))) + '</span></div>'

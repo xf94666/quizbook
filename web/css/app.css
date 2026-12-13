@@ -922,7 +922,11 @@ select.text:focus { border-color: var(--green); }
 .record-card-head { display: flex; align-items: center; gap: 8px; }
 .record-paper { max-width: 70%; padding: 3px 8px; border-radius: 99px; background: var(--green-soft); color: var(--green); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .record-date { margin-left: auto; font-size: 11px; color: var(--muted); }
-.record-body { margin: 10px 0 8px; font-size: 14px; line-height: 1.7; color: var(--ink); word-break: break-word; }
+.record-body {
+  margin: 8px 0 6px; font-size: 14px; line-height: 1.7; color: var(--ink); word-break: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+  overflow: hidden; max-height: calc(1.7em * 3);
+}
 .record-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .text-paper { max-height: 58vh; overflow: auto; margin: 12px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfd; color: var(--ink); font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
@@ -1346,7 +1350,10 @@ body.theme-dark .actions-gap { background: transparent; }
 .picker-clear { width: 100%; margin-top: 10px; padding: 9px; border: 1px dashed var(--line); border-radius: 10px; background: none; color: var(--muted); font-size: 12.5px; }
 .picker-empty { padding: 16px 0; text-align: center; color: var(--muted); font-size: 12.5px; }
 
-.record-title { margin: 2px 0 4px; font-size: 15px; font-weight: 700; word-break: break-word; }
+.record-title {
+  margin: 2px 0 4px; font-size: 15px; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .record-title.no-title { font-size: 13px; font-weight: 500; color: var(--muted); }
 
 /* ── 0.3.1 编辑页：整屏铺满，不再是居中弹窗 ── */
