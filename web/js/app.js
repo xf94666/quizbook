@@ -316,7 +316,10 @@
     if (!draft.key || !modalBody) return false;
     return !sameForm(formState(), draft.baseline);
   }
-  // 用户主动关闭表单：有没存的内容就先落盘，并确认一次
+  // 用户主动关闭表单：有没存的内容就问一句“保存还是丢弃”
+  function formSaveButton() {
+    return modalBody ? modalBody.querySelector('[data-act="save-record"], [data-act="save-paper"], [data-act="save-paper-edit"]') : null;
+  }
   function tryCloseModal() {
     if (!hasUnsavedForm()) {
       flushDraft();
@@ -324,10 +327,11 @@
       return;
     }
     flushDraft();
-    showPicker('<div class="picker-head"><b>还有内容没保存</b></div>' +
-      '<div class="picker-body"><div class="draft-confirm">已经存成草稿，下次打开这个表单可以接着写。</div></div>' +
-      '<div class="picker-new"><button class="btn" data-act="draft-back">继续写</button>' +
-      '<button class="btn primary" data-act="draft-leave">关掉表单</button></div>');
+    const saveBtn = formSaveButton();
+    showPicker('<div class="picker-head"><b>还没保存</b></div>' +
+      '<div class="picker-body"><div class="draft-confirm">现在退出会丢掉这次写的内容。</div></div>' +
+      '<div class="picker-new"><button class="btn danger" data-act="draft-discard">丢弃修改</button>' +
+      (saveBtn ? '<button class="btn primary" data-act="draft-save">保存修改</button>' : '') + '</div>');
   }
 
   // ── 本机文件库（IndexedDB，存原始 Blob）──────────────────
@@ -3918,8 +3922,19 @@
 
     if (act === 'close-modal') { tryCloseModal(); return; }
     if (act === 'drop-draft') { restoreDraftBaseline(); return; }
-    if (act === 'draft-back') { closePicker(); return; }
-    if (act === 'draft-leave') { closePicker(); closeModal(); toast('已存草稿，下次打开还能接着写'); return; }
+    if (act === 'draft-save') {
+      const btn = formSaveButton();
+      closePicker();
+      if (btn) btn.click();
+      return;
+    }
+    if (act === 'draft-discard') {
+      closePicker();
+      clearDraft();
+      closeModal();
+      toast('已丢弃这次修改');
+      return;
+    }
     if (act === 'edit-server') { openServerModal(); return; }
     if (act === 'save-server') {
       const val = ($('serverInput') || {}).value || '';
