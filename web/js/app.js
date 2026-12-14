@@ -26,6 +26,7 @@
   let fileQuery = '';
   let fileCategory = '';
   let fileTrashMode = false;
+  let trashReturnTab = 'files';   // 从哪个页面进的垃圾站，返回时回到那里
   let libraryMode = 'banks';   // 旧版刷题页遗留，当前不再使用
   let recordsOpen = false;
   let activeWrongSet = '';
@@ -153,7 +154,12 @@
   function save() {
     try {
       if (db.attempts.length > 3000) db.attempts = db.attempts.slice(-3000);
-      localStorage.setItem(LS_KEY, JSON.stringify(db));
+      // _url 是本次会话的临时 blob 地址，存进 localStorage 会在重启后变成死链，
+      // 导致「导入过的 Word/PDF 打开是空的」，所以序列化时去掉这些运行时字段
+      localStorage.setItem(LS_KEY, JSON.stringify(db, function (k, v) {
+        if (k === '_url' || k === '_missing' || k === '_pending') return undefined;
+        return v;
+      }));
     } catch (e) { toast('本地存储不足，请清理数据'); }
     lanHostMirrorSoon();
   }
@@ -343,6 +349,14 @@
   const LOCAL_DB = 'quizbook-local';
   const LOCAL_STORE = 'files';
   let localDbPromise = null;
+  // 本次会话里还活着的 blob 地址：blob URL 只能在创建它的页面里用，
+  // 重启后即使字段还在也是死链，靠这个集合判断要不要重建
+  const liveBlobUrls = new Set();
+  function blobUrlFor(blob) {
+    const u = URL.createObjectURL(blob);
+    liveBlobUrls.add(u);
+    return u;
+  }
 
   function openLocalDb() {
     if (localDbPromise) return localDbPromise;
@@ -392,10 +406,13 @@
       await openLocalDb();
       const all = (db.filesCache || []).concat(db.trashCache || []);
       for (const f of all) {
-        if (f._url) continue;
-        const rec = await localGet(f.id);
-        if (rec && rec.blob) f._url = URL.createObjectURL(rec.blob);
-        else f._missing = true;
+        // 只信任本次会话创建过的 blob 地址；从存储里读回来的旧地址一定已经失效
+        const usable = f._url && liveBlobUrls.has(f._url);
+        if (!usable) {
+          const rec = await localGet(f.id);
+          if (rec && rec.blob) { f._url = blobUrlFor(rec.blob); f._missing = false; }
+          else { f._url = ''; f._missing = true; }
+        }
       }
     } catch (e) {
       toast('本机文件库打开失败：' + e.message);
@@ -1211,6 +1228,9 @@
       meRow('tag', '分类管理', catCount ? catCount + ' 个分类，可改名、合并或删除' : '还没有分类，可先创建', 'manage-categories', catCount ? catCount + ' 个' : '新建') +
       meRow('folder', '资料', db.filesCache.length + ' 份资料，全部在本机', 'go-files', db.filesCache.length + ' 份') +
       meRow('list', '记录', (db.records || []).length + ' 条记录', 'go-records', (db.records || []).length + ' 条') +
+      meRow('trash', '垃圾站',
+        (db.trashCache || []).length ? '删掉的资料和记录，保留 30 天' : '空的，删掉的资料和记录会先放这里',
+        'open-trash', (db.trashCache || []).length ? (db.trashCache.length + ' 个') : '空') +
       meRow('database', '数据存储', '手机本机存储，不上传服务器', '', '本机') +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       '</div>' +
@@ -1340,6 +1360,7 @@
       list = list.filter((r) => [r.title, r.content, r.paperName, r.category].join(' ').toLowerCase().includes(q));
     }
 
+    if (fileTrashMode) { renderTrash(); return; }
     let html = '<div class="top"><h1>记录<span class="sub">' + all.length + ' 条</span></h1></div>' +
       '<div class="record-tools"><label class="explorer-search">' + icon('search') +
       '<input id="recordSearch" class="text" placeholder="搜索记录、资料或分类" value="' + esc(recordQuery) + '"></label></div>';
@@ -1890,9 +1911,12 @@
       ta.setRangeText(ins, start, end, 'end');
       caret = start + ins.length;
     } else if (kind === 'h1') {
-      if (v.slice(lineStart, lineStart + 2) === '# ') { toast('这一行已经是标题'); return; }
-      ta.setRangeText('# ', lineStart, lineStart, 'end');
-      caret = start + 2;
+      // 只插入一个 #，不带空格：连按就能叠成 ##、###，方便写多级标题
+      const hm = v.slice(lineStart).match(/^#+/);
+      const hn = hm ? hm[0].length : 0;
+      if (hn >= 6) { toast('最多 6 级标题'); return; }
+      ta.setRangeText('#', lineStart, lineStart, 'end');
+      caret = start + 1;
     } else if (kind === 'bullet') {
       if (v.slice(lineStart, lineStart + 2) === '- ') { toast('这一行已经是列表'); return; }
       ta.setRangeText('- ', lineStart, lineStart, 'end');
@@ -2290,6 +2314,8 @@
       '<button class="icon-btn" data-act="close-picker" title="关闭">' + icon('close') + '</button></div>' +
       '<div class="picker-body">' +
       '<button class="pick-row" data-act="' + (isRecord ? 'view-edit-record' : 'view-edit-paper') + '" data-id="' + esc(id) + '">' + icon('pencil') + '编辑</button>' +
+      (isRecord ? '' : '<button class="pick-row" data-act="open-external" data-id="' + esc(id) + '">' + icon('swap') + '用其他应用打开</button>') +
+      (isRecord ? '' : '<button class="pick-row" data-act="view-file" data-id="' + esc(id) + '">' + icon('eye') + '在应用内预览</button>') +
       (hasHist ? '<button class="pick-row" data-act="record-history" data-id="' + esc(id) + '">' + icon('refresh') + '编辑历史</button>' : '') +
       '<button class="pick-row danger" data-act="' + (isRecord ? 'delete-record' : 'delete-file') + '" data-id="' + esc(id) + '">' + icon('trash') + '删除</button>' +
       '</div>');
@@ -2385,7 +2411,6 @@
 
     html += '<div class="explorer-toolbar"><label class="explorer-search">' + icon('search') +
       '<input id="fileSearch" class="text" placeholder="搜索资料" value="' + esc(fileQuery) + '"></label>' +
-      (db.trashCache.length ? '<button class="tool-btn" data-act="open-trash">' + icon('trash') + '垃圾站 <b>' + db.trashCache.length + '</b></button>' : '') +
       '</div>';
 
     if (!list.length) {
@@ -2410,6 +2435,7 @@
         '<button class="card-more" data-act="card-menu-toggle" title="更多">' + icon('more') + '</button>' +
         '<div class="card-menu hidden">' +
         '<button data-act="view-file" data-id="' + esc(f.id) + '">' + icon('eye') + '查看内容</button>' +
+        '<button data-act="open-external" data-id="' + esc(f.id) + '">' + icon('swap') + '用其他应用打开</button>' +
         (mine ? '<button data-act="edit-paper" data-id="' + esc(f.id) + '">' + icon('pencil') + '编辑</button>' +
           '<button class="danger" data-act="delete-file" data-id="' + esc(f.id) + '">' + icon('trash') + '删除</button>' : '') +
         '</div></div>';
@@ -2420,26 +2446,58 @@
       '<button class="fab" data-act="new-paper" title="新建资料">' + icon('plus') + '</button>');
   }
 
+  // 垃圾站：资料和记录共用一处，删掉先放这里，30 天后自动清掉
+  const TRASH_KEEP_DAYS = 30;
+  function trashLeftDays(item) {
+    const t = Date.parse(item && item.trashedAt || '');
+    if (!t) return TRASH_KEEP_DAYS;
+    return Math.max(0, TRASH_KEEP_DAYS - Math.floor((Date.now() - t) / 86400000));
+  }
+  function pruneTrash() {
+    const now = Date.now();
+    const keep = [];
+    (db.trashCache || []).forEach((x) => {
+      const t = Date.parse(x && x.trashedAt || '');
+      if (!t || now - t <= TRASH_KEEP_DAYS * 86400000) keep.push(x);
+    });
+    const removed = (db.trashCache || []).length - keep.length;
+    db.trashCache = keep;
+    return removed;
+  }
+
   function renderTrash() {
-    const list = db.trashCache;
-    let html = '<div class="top explorer-top"><h1>垃圾站<span class="sub">' + list.length + ' 个项目</span></h1>' +
-      '<button class="btn ghost small" data-act="close-trash">返回资料库</button></div>';
+    const list = (db.trashCache || []).slice()
+      .sort((a, b) => String(b.trashedAt || '').localeCompare(String(a.trashedAt || '')));
+    const back = trashReturnTab === 'me' ? '我的' : (trashReturnTab === 'records' ? '记录' : '资料');
+    let html = '<div class="top explorer-top"><h1>垃圾站<span class="sub">' + list.length +
+      ' 个项目 · 保留 ' + TRASH_KEEP_DAYS + ' 天</span></h1>' +
+      '<button class="btn ghost small" data-act="close-trash">返回' + back + '</button></div>';
     if (!list.length) {
-      html += '<div class="explorer-empty"><div>垃圾站为空</div></div>';
+      html += '<div class="explorer-empty"><div>垃圾站为空</div>' +
+        '<div class="hint">删掉的资料和记录都会先放这里，' + TRASH_KEEP_DAYS + ' 天内可以还原，到期自动清掉</div></div>';
       view.innerHTML = html;
       return;
     }
     html += '<div class="explorer-table">' +
       '<div class="explorer-head trash-head"><span>名称</span><span class="col-date">删除日期</span><span class="col-actions">操作</span></div>';
-    list.forEach((f) => {
-      const badge = fileBadge(f);
+    list.forEach((x) => {
+      const isRec = x.kind === 'record';
+      const badge = isRec ? { cls: 'rec', label: '记录' } : fileBadge(x);
+      const name = isRec
+        ? (String(x.title || '').trim() || recordSnippet(x.content) || '无标题记录')
+        : String(x.name || '');
+      const sub = isRec
+        ? (String(x.content || '').replace(/\s+/g, ' ').trim().slice(0, 40) || '空记录')
+        : (x.code || '');
+      const left = trashLeftDays(x);
       html += '<div class="file-row trash-row">' +
         '<span class="ftype ' + badge.cls + '">' + badge.label + '</span>' +
-        '<div class="file-primary"><div class="file-name">' + esc(f.name) + '</div>' +
-        '<div class="file-sub">' + esc(f.code || '') + '</div></div>' +
-        '<span class="file-date">' + esc(fmtDate(f.trashedAt)) + '</span>' +
-        '<div class="trash-actions"><button class="btn small" data-act="restore-file" data-id="' + f.id + '">' + icon('swap') + '还原</button>' +
-        '<button class="btn danger small" data-act="purge-file" data-id="' + f.id + '">' + icon('trash') + '彻底删除</button></div></div>';
+        '<div class="file-primary"><div class="file-name">' + esc(name) + '</div>' +
+        '<div class="file-sub">' + esc(sub) + '</div></div>' +
+        '<span class="file-date">' + esc(fmtDate(x.trashedAt)) +
+        '<i class="trash-left' + (left <= 3 ? ' warn' : '') + '">剩 ' + left + ' 天</i></span>' +
+        '<div class="trash-actions"><button class="btn small" data-act="restore-file" data-id="' + esc(x.id) + '">' + icon('swap') + '还原</button>' +
+        '<button class="btn danger small" data-act="purge-file" data-id="' + esc(x.id) + '">' + icon('trash') + '彻底删除</button></div></div>';
     });
     html += '</div>';
     view.innerHTML = html;
@@ -2585,7 +2643,7 @@
     const id = old ? old.id : uid();
     const now = new Date().toISOString();
     await localPut({ id, blob: file });
-    if (old?._url) { try { URL.revokeObjectURL(old._url); } catch (e) {} }
+    if (old?._url) { try { URL.revokeObjectURL(old._url); } catch (e) {} liveBlobUrls.delete(old._url); }
     const meta = old || {
       id: id,
       no: nextLocalNo(),
@@ -2605,8 +2663,8 @@
     meta.version = old ? (Number(old.version) || 1) + 1 : 1;
     meta.updatedAt = now;
     meta.__local = true;
-    meta._url = URL.createObjectURL(file);
-    delete meta._missing;
+    meta._url = blobUrlFor(file);
+    meta._missing = false;
     if (!old) db.filesCache.push(meta);
     delete db.fileEdits[id];
     save();
@@ -2676,9 +2734,21 @@
     });
   }
 
-  function openViewer(id, opts) {
+  async function openViewer(id, opts) {
     const f = db.filesCache.find((x) => x.id === id);
     if (!f) return;
+    // 冷启动时 IndexedDB 还没接上，先补一遍本机文件，否则会误报「文件不存在」
+    if (f.__local && !(f._url && liveBlobUrls.has(f._url))) {
+      await hydrateLocalFiles();
+    }
+    const extNow = (f.ext || '').toLowerCase();
+    // Word 是能编辑的文档，默认交给外部应用（WPS 等）打开；
+    // 想看只读预览时点菜单里的「查看内容」，会带 inApp 走应用内渲染
+    if ((extNow === '.docx' || extNow === '.doc') && !(opts && opts.inApp)
+        && QB.hasNative() && window.Native && Native.openLocalDocBegin) {
+      openExternalFile(f);
+      return;
+    }
     const marked = !!(opts && opts.marked && f.marked);
     const vf = marked ? Object.assign({}, f, {
       _marked: true,
@@ -3450,10 +3520,96 @@
     return new Blob(parts, { type: 'application/pdf' });
   }
 
-  function openExternalFile(f) {
-    toast('本机文件只在应用内打开；这种格式暂不支持预览');
+  // ── 交给其他应用打开（Word / PDF / 图片都行）────────────
+  // 文件本体在 IndexedDB 里，WebView 没法直接给外部应用，所以把内容写给
+  // 安卓端一份到应用私有目录，再用 content:// 交给 WPS / 系统阅读器。
+  // 外部应用改完保存回去，回到 App 时会比对修改时间自动读回来。
+  function externalNameFor(f) {
+    const ext = String(f.ext || '').replace(/[^a-z0-9.]/gi, '');
+    const base = String(f.name || 'file').replace(/[\\/:*?"<>|\r\n]/g, '_').slice(-60);
+    // 必须带扩展名：WPS / 系统阅读器靠文件名判断格式，没有 .docx 就认不出来
+    return (String(f.id || 'x') + '_' + base + ext).slice(-90);
   }
 
+  async function openExternalFile(f) {
+    if (!QB.hasNative() || !window.Native || !Native.openLocalDocBegin) {
+      toast('网页版不能调其他应用；装到手机/平板上可以直接用 WPS 打开');
+      return;
+    }
+    let url = fileUrl(f);
+    if (!url) {
+      await hydrateLocalFiles();
+      url = fileUrl(f);
+    }
+    if (!url) { toast('本机文件不存在，可能已被清理'); return; }
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      if (!blob.size) { toast('文件是空的'); return; }
+      const name = externalNameFor(f);
+      const r0 = JSON.parse(Native.openLocalDocBegin(name) || '{}');
+      if (!r0.ok) { toast('打不开：' + (r0.error || '准备文件失败')); return; }
+      toast('正在用其他应用打开…');
+      const CHUNK = 1024 * 1024;
+      for (let off = 0; off < blob.size; off += CHUNK) {
+        const b64 = await fileToBase64(blob.slice(off, off + CHUNK));
+        const r = JSON.parse(Native.appendLocalDoc(name, b64) || '{}');
+        if (!r.ok) { toast('写入失败：' + (r.error || '未知错误')); return; }
+      }
+      const out = JSON.parse(Native.openLocalDocEnd(name, f.mime || '') || '{}');
+      if (!out.ok) { toast('打不开：' + (out.error || '未知错误')); return; }
+      f.nativeName = name;
+      f.externalAt = Number(out.mtime) || 0;
+      save();
+      toast('已交给外部应用，改完保存后回到这里会自动同步');
+    } catch (e) {
+      toast('交给外部应用打开失败：' + e.message);
+    }
+  }
+
+  // 回到前台时检查：外部应用是不是把这些文件改过了
+  async function syncExternalEdits() {
+    if (!QB.hasNative() || !window.Native || !Native.docStat || !Native.readDocChunk) return;
+    const list = (db.filesCache || []).filter((f) => f.nativeName);
+    if (!list.length) return;
+    const CHUNK = 1024 * 1024;
+    let synced = 0;
+    for (const f of list) {
+      try {
+        const s = JSON.parse(Native.docStat(f.nativeName) || '{}');
+        if (!s.ok || !s.mtime) continue;
+        if (Number(s.mtime) <= Number(f.externalAt || 0) + 1500) continue;
+        if (Number(s.size) > 200 * 1024 * 1024) continue; // 异常大，跳过
+        const parts = [];
+        let off = 0;
+        while (true) {
+          const r = JSON.parse(Native.readDocChunk(f.nativeName, off, CHUNK) || '{}');
+          if (!r.ok) break;
+          if (r.data) parts.push(b64ToBytes(r.data));
+          off += Number(r.read) || 0;
+          if (!(Number(r.read) > 0) || off >= Number(r.total || s.size || 0)) break;
+        }
+        if (!parts.length) continue;
+        const blob = new Blob(parts, { type: f.mime || 'application/octet-stream' });
+        if (!blob.size) continue;
+        await localPut({ id: f.id, blob });
+        if (f._url) { try { URL.revokeObjectURL(f._url); } catch (e) {} liveBlobUrls.delete(f._url); }
+        f._url = blobUrlFor(blob);
+        f.size = blob.size;
+        f.version = (Number(f.version) || 1) + 1;
+        f.updatedAt = new Date().toISOString();
+        f.externalAt = Number(s.mtime) || 0;
+        f._missing = false;
+        synced++;
+      } catch (e) {}
+    }
+    if (synced) {
+      save();
+      toast('已同步 ' + synced + ' 个在外部改过的文件');
+      if (tab === 'files') renderFiles();
+    }
+  }
   // ── 弹层 ─────────────────────────────────────────────────
   // 返回键统一由 JS 先判断：有弹层就先关弹层，安卓端拿到 false 才走系统返回。
   // （历史记录方式已经去掉：弹层没入栈时按返回会直接把 App 甩出去。）
@@ -3682,6 +3838,7 @@
   window.__qbResume = function () {
     if (tab === 'me') renderMe();
     setTimeout(maybeOpenSharedImport, 250);
+    setTimeout(() => { syncExternalEdits(); }, 600);
     if (pendingUpdateAfterPermission && canInstallUpdates() && updateInfo && updateInfo.hasUpdate) {
       pendingUpdateAfterPermission = false;
       setTimeout(() => { if (updateInfo && updateInfo.hasUpdate) startUpdateDownload(); }, 350);
@@ -3689,6 +3846,14 @@
   };
 
   // ── 导入 ─────────────────────────────────────────────────
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const n = bin.length;
+    const u8 = new Uint8Array(n);
+    for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+
   function fileToBase64(file) {
     return new Promise((resolve, reject) => {
       const r = new FileReader();
@@ -3827,6 +3992,7 @@
       if (db.session) { save(); db.session = null; }
       if (browse) browse = null;
       clearInterval(timer);
+      fileTrashMode = false;
       showTab(tabBtn.getAttribute('data-tab'));
       return;
     }
@@ -4157,8 +4323,8 @@
             toast('保存正文失败：' + e.message);
             return;
           }
-          if (f._url) { try { URL.revokeObjectURL(f._url); } catch (e) {} }
-          f._url = URL.createObjectURL(file);
+          if (f._url) { try { URL.revokeObjectURL(f._url); } catch (e) {} liveBlobUrls.delete(f._url); }
+          f._url = blobUrlFor(file);
           f.ext = ext;
           f.size = file.size;
           f.version = (Number(f.version) || 1) + 1;
@@ -4265,11 +4431,15 @@
     }
     if (act === 'delete-record') {
       const id = b.getAttribute('data-id');
-      if (!confirm('删除这条记录？')) return;
+      if (!confirm('移入垃圾站？保留 ' + TRASH_KEEP_DAYS + ' 天，期间可以还原。')) return;
+      const rec = (db.records || []).find((x) => x.id === id);
+      if (!rec) return;
       db.records = (db.records || []).filter((x) => x.id !== id);
+      db.trashCache.unshift(Object.assign({}, rec, { kind: 'record', trashed: true, trashedAt: new Date().toISOString() }));
       save();
+      closeModal();
       renderRecords();
-      toast('已删除');
+      toast('已移入垃圾站，可在「我的」里还原');
       return;
     }
     if (act === 'upload-file') {
@@ -4343,7 +4513,12 @@
       const id = b.getAttribute('data-id');
       const f = db.filesCache.find((x) => x.id === id);
       if (f && isTextFile(f)) { openTextPaper(f); return; }
-      openViewer(id);
+      openViewer(id, { inApp: true });
+      return;
+    }
+    if (act === 'open-external') {
+      const f = db.filesCache.find((x) => x.id === b.getAttribute('data-id'));
+      if (f) { closePicker(); openExternalFile(f); }
       return;
     }
     if (act === 'open-marked') {
@@ -4390,36 +4565,56 @@
     if (act === 'viewer-upload') { uploadViewerMarks(); return; }
     if (act === 'delete-file') {
       const id = b.getAttribute('data-id');
-      if (!confirm('移入垃圾站？文件仍保留在本机，之后可以还原。')) return;
+      if (!confirm('移入垃圾站？保留 ' + TRASH_KEEP_DAYS + ' 天，期间可以还原。')) return;
       const f = db.filesCache.find((x) => x.id === id);
       if (!f) return;
       db.filesCache = db.filesCache.filter((x) => x.id !== id);
-      db.trashCache.unshift(Object.assign({}, f, { trashed: true, trashedAt: new Date().toISOString() }));
+      db.trashCache.unshift(Object.assign({}, f, { kind: 'file', trashed: true, trashedAt: new Date().toISOString() }));
       delete db.fileEdits[id];
       save();
-      toast('已移入垃圾站');
+      toast('已移入垃圾站，可在「我的」里还原');
       closeModal();
       renderFiles();
       return;
     }
     if (act === 'open-trash') {
+      const purged = pruneTrash();
+      if (purged) save();
+      trashReturnTab = tab;
       fileTrashMode = true;
-      renderFiles();
+      if (tab !== 'files') {
+        showTab('files');
+        markTab(trashReturnTab);   // 底部高亮停在来的那一页，垃圾站当作它的子页
+      } else renderFiles();
+      if (purged) toast('已自动清掉 ' + purged + ' 个超过 ' + TRASH_KEEP_DAYS + ' 天的项目');
       return;
     }
     if (act === 'close-trash') {
       fileTrashMode = false;
-      renderFiles();
+      const back = trashReturnTab;
+      trashReturnTab = 'files';
+      if (back === 'me' || back === 'records') showTab(back);
+      else renderFiles();
       return;
     }
     if (act === 'restore-file') {
       const id = b.getAttribute('data-id');
-      const f = db.trashCache.find((x) => x.id === id);
-      if (!f) return;
-      db.trashCache = db.trashCache.filter((x) => x.id !== id);
-      const restored = Object.assign({}, f);
+      const x = db.trashCache.find((y) => y.id === id);
+      if (!x) return;
+      db.trashCache = db.trashCache.filter((y) => y.id !== id);
+      const restored = Object.assign({}, x);
       delete restored.trashed;
       delete restored.trashedAt;
+      delete restored.kind;
+      if (x.kind === 'record') {
+        db.records = db.records || [];
+        db.records.push(restored);
+        save();
+        toast('已还原到记录');
+        if (!db.trashCache.length) fileTrashMode = false;
+        renderRecords();
+        return;
+      }
       db.filesCache.push(restored);
       db.filesCache.sort((a, b) => (a.no || 0) - (b.no || 0));
       save();
@@ -4430,15 +4625,18 @@
     }
     if (act === 'purge-file') {
       const id = b.getAttribute('data-id');
-      if (!confirm('彻底删除？这会删掉本机保存的原件，不能恢复。')) return;
+      const item = (db.trashCache || []).find((x) => x.id === id);
+      const isRec = !!(item && item.kind === 'record');
+      if (!confirm(isRec ? '彻底删除？这条记录将无法恢复。' : '彻底删除？这会删掉本机保存的原件，不能恢复。')) return;
       (async () => {
         try {
-          await localDelete(id);
+          if (!isRec) await localDelete(id);
           db.trashCache = db.trashCache.filter((x) => x.id !== id);
           save();
-          toast(db.trashCache.length ? '已彻底删除' : '垃圾站已空，已返回资料库');
+          toast(db.trashCache.length ? '已彻底删除' : '垃圾站已空，已返回');
           if (!db.trashCache.length) fileTrashMode = false;
-          renderFiles();
+          if (tab === 'records') renderRecords();
+          else renderFiles();
         } catch (err) { toast('彻底删除失败：' + err.message); }
       })();
       return;
@@ -6154,6 +6352,9 @@
     if (tabs) tabs.classList.remove('hidden');
     renderSideUser(currentUser);
     await hydrateLocalFiles();
+    // 垃圾站只留 30 天，启动时先清一遍过期的
+    const purgedTrash = pruneTrash();
+    if (purgedTrash) save();
     showTab('files');
     setTimeout(maybeOpenSharedImport, 500);
     if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);

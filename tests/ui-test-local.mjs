@@ -878,18 +878,155 @@ await sleep(250);
 await evalJs('window.confirm = () => true;');
 await click(`.paper-row[data-id="${imageId}"] .card-more`);
 await sleep(250);
-await click(`[data-act="delete-file"][data-id="${imageId}"]`);
+await evalJs(`document.querySelector('[data-act="delete-file"][data-id="${imageId}"]').click(); true`);
 await sleep(500);
+const fileInTrash = await evalJs(`(() => { const d = JSON.parse(localStorage.getItem('qb.local.v1')||'{}'); const t = (d.trashCache||[]).find((x)=>x.id==='${imageId}')||{}; return JSON.stringify({ kind: t.kind||'', gone: (d.filesCache||[]).every((f)=>f.id!=='${imageId}') }); })()`);
+const fileInTrashO = JSON.parse(fileInTrash);
+check('本机文件移入垃圾站', fileInTrashO.kind === 'file' && fileInTrashO.gone, fileInTrash);
+
+// 垃圾站入口在「我的」页，不在「资料」工具条
+await click('#tabs button[data-tab="me"]');
+await sleep(300);
 text = await body();
-check('本机文件可移入垃圾站', text.includes('垃圾站'));
-await click('[data-act="open-trash"]');
+check('垃圾站入口在「我的」页里', text.includes('垃圾站'));
+await evalJs(`document.querySelector('.setting-row[data-act="open-trash"]').click(); true`);
+await sleep(400);
+text = await body();
+check('垃圾站显示保留 30 天和剩余天数',
+  text.includes('保留 30 天') && text.includes('本机图片卷') && text.includes('剩 30 天'), text.slice(0, 300));
+await evalJs(`document.querySelector('[data-act="restore-file"][data-id="${imageId}"]').click(); true`);
+await sleep(500);
+const imgBack = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  return JSON.stringify({ back: (d.filesCache || []).some((f) => f.id === '${imageId}'), inTrash: (d.trashCache || []).some((f) => f.id === '${imageId}') });
+})()`);
+const imgBackO = JSON.parse(imgBack);
+check('垃圾站文件可还原', imgBackO.back && !imgBackO.inTrash, imgBack);
+
+// 记录也会进垃圾站：用界面新建→删除→垃圾站里能看到→能还原；超过 30 天自动清掉
+await click('#tabs button[data-tab="records"]');
+await sleep(400);
+await click('[data-act="new-record"]');
+await sleep(400);
+await evalJs(`(() => {
+  document.getElementById('recordTitle').value = '待删记录';
+  document.getElementById('recordText').value = '这条要被删掉，但还能捡回来。';
+  return true;
+})()`);
+await click('[data-act="save-record"]');
+await sleep(600);
+const recId = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const r = (d.records || []).find((x) => (x.title || '') === '待删记录');
+  return r ? r.id : '';
+})()`);
+check('界面新建的记录已保存', !!recId);
+await evalJs(`(() => {
+  const c = document.querySelector('.record-card[data-id="${recId}"]') || document.querySelector('.record-card');
+  const m = c && c.querySelector('.card-more');
+  if (m) m.click();
+  return true;
+})()`);
+await sleep(300);
+await evalJs(`(() => { const b = document.querySelector('[data-act="delete-record"]'); if (b) b.click(); return true; })()`);
+await sleep(500);
+const recDel = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const t = (d.trashCache || []).find((x) => x.id === '${recId}') || {};
+  return JSON.stringify({ gone: (d.records || []).every((x) => x.id !== '${recId}'), kind: t.kind || '' });
+})()`);
+const recDelO = JSON.parse(recDel);
+check('记录删除后进垃圾站而不是直接没了', recDelO.gone && recDelO.kind === 'record', recDel);
+
+await click('#tabs button[data-tab="me"]');
+await sleep(300);
+await evalJs(`document.querySelector('.setting-row[data-act="open-trash"]').click(); true`);
+await sleep(400);
+text = await body();
+check('垃圾站里能看到记录，并标出保留天数',
+  text.includes('待删记录') && text.includes('记录') && text.includes('保留 30 天'), text.slice(0, 400));
+await evalJs(`document.querySelector('[data-act="restore-file"][data-id="${recId}"]').click(); true`);
+await sleep(500);
+const restoredRec = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  return JSON.stringify({ back: (d.records || []).some((x) => x.id === '${recId}'), inTrash: (d.trashCache || []).some((x) => x.id === '${recId}') });
+})()`);
+const restoredRecO = JSON.parse(restoredRec);
+check('记录能从垃圾站还原', restoredRecO.back && !restoredRecO.inTrash, restoredRec);
+
+// 超过 30 天：把页面时间往后推 40 天，进垃圾站时自动清掉
+await click('#tabs button[data-tab="records"]');
+await sleep(400);
+await click('[data-act="new-record"]');
+await sleep(400);
+await evalJs(`(() => {
+  document.getElementById('recordTitle').value = '会过期记录';
+  document.getElementById('recordText').value = '放四十天再看。';
+  return true;
+})()`);
+await click('[data-act="save-record"]');
+await sleep(600);
+const expId = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const r = (d.records || []).find((x) => (x.title || '') === '会过期记录');
+  return r ? r.id : '';
+})()`);
+await evalJs(`(() => {
+  const c = document.querySelector('.record-card[data-id="${expId}"]') || document.querySelector('.record-card');
+  const m = c && c.querySelector('.card-more');
+  if (m) m.click();
+  return true;
+})()`);
+await sleep(300);
+await evalJs(`(() => { const b = document.querySelector('[data-act="delete-record"]'); if (b) b.click(); return true; })()`);
+await sleep(500);
+await click('#tabs button[data-tab="me"]');
+await sleep(300);
+await evalJs(`(() => {
+  window.__realNow = window.__realNow || Date.now;
+  Date.now = () => window.__realNow() + 40 * 86400000;
+  return true;
+})()`);
+await evalJs(`document.querySelector('.setting-row[data-act="open-trash"]').click(); true`);
+await sleep(400);
+const afterPrune = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  return JSON.stringify({ ids: (d.trashCache || []).map((x) => x.id), text: document.body.innerText.slice(0, 120) });
+})()`);
+const afterPruneO = JSON.parse(afterPrune);
+check('垃圾站只留 30 天，过期的自动清掉',
+  afterPruneO.ids.length === 0 && afterPruneO.text.includes('垃圾站为空'), afterPrune);
+await evalJs(`(() => { Date.now = window.__realNow; return true; })()`);
+await evalJs(`(() => { const b = document.querySelector('[data-act="close-trash"]'); if (b) b.click(); return true; })()`);
+await sleep(350);
+await click('#tabs button[data-tab="files"]');
+await sleep(350);
+
+// 阅读页 ⋯ 菜单里的删除是红色（危险操作）
+await click('#tabs button[data-tab="records"]');
+await sleep(350);
+await click('.record-card');
+await sleep(600);
+await click('[data-act="view-more-record"]');
+await sleep(350);
+const dangerColor = await evalJs(`(() => {
+  const b = document.querySelector('.pick-row.danger');
+  if (!b) return JSON.stringify({ ok: false });
+  const c = getComputedStyle(b).color;
+  const m = c.match(/\\d+/g) || [];
+  return JSON.stringify({ ok: true, color: c, red: Number(m[0]), green: Number(m[1]), blue: Number(m[2]) });
+})()`);
+const dangerColorO = JSON.parse(dangerColor);
+check('阅读页更多菜单里的删除是红色',
+  dangerColorO.ok && dangerColorO.red > 150 && dangerColorO.green < 110 && dangerColorO.blue < 110, dangerColor);
+await click('[data-act="close-picker"]');
+await sleep(200);
+await click('[data-act="close-modal"]');
 await sleep(250);
-await click(`[data-act="restore-file"][data-id="${imageId}"]`);
-await sleep(450);
-text = await body();
-check('垃圾站文件可还原', text.includes('本机图片卷'));
 
 async function addFilePaper(name, filePath) {
+  await click('#tabs button[data-tab="files"]');
+  await sleep(350);
   await click('[data-act="new-paper"]');
   await sleep(200);
   await evalJs(`(() => { document.getElementById('paperName').value = ${JSON.stringify(name)}; return true; })()`);
@@ -967,6 +1104,118 @@ check('长记录卡片最多三行，不会撑成一屏',
   longCard ? 'body ' + longCard.bodyH + 'px / 行高 ' + longCard.lineH + ' / 卡 ' + longCard.cardH + 'px / 屏 ' + longCard.vh : 'no card');
 check('超长标题在卡片里单行省略', !!longCard && longCard.titleOverflow, String(longCard && longCard.titleOverflow));
 await shot('local-long-card.png');
+
+// 重开应用后 DOCX 仍然能显示正文（0.4.5 上「导入后打开是空的」的回归）
+const docxId = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const f = (d.filesCache || []).filter((x) => (x.ext || '') === '.docx').slice(-1)[0];
+  return f ? f.id : '';
+})()`);
+await evalJs('location.reload()');
+await sleep(1800);
+await click('#tabs button[data-tab="files"]');
+await sleep(400);
+await viewFileById(docxId);
+await sleep(2800);
+const docxReload = await evalJs(`(() => {
+  const b = document.querySelector('#viewerPages .docx-body');
+  const v = document.getElementById('viewer');
+  return JSON.stringify({
+    open: !!v && !v.classList.contains('hidden'),
+    len: b ? (b.innerText || '').length : 0,
+    err: (document.querySelector('#viewerPages .viewer-error') || {}).textContent || '',
+    missing: !!(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache || []).find((x) => x.id === '${docxId}' && x._missing),
+  });
+})()`);
+check('重开应用后 DOCX 仍能显示内容', JSON.parse(docxReload).len > 0, docxReload);
+await click('[data-act="viewer-close"]');
+await sleep(300);
+
+// 资料菜单里能交给其他应用打开（网页版会提示装到手机上）
+await click(`.paper-row[data-id="${docxId}"] .card-more`);
+await sleep(250);
+const hasExtBtn = await evalJs(`!!document.querySelector('[data-act="open-external"][data-id="${docxId}"]')`);
+check('资料菜单里有「用其他应用打开」', hasExtBtn, String(hasExtBtn));
+await evalJs(`document.querySelector('[data-act="open-external"][data-id="${docxId}"]').click(); true`);
+await sleep(300);
+const toastTxt = String(await evalJs(`(document.getElementById('toast') || {}).textContent || ''`));
+check('网页版点开外部应用有明确提示', /网页版|装到/.test(toastTxt), toastTxt);
+await click(`.paper-row[data-id="${docxId}"] .card-more`);
+await sleep(200);
+
+// 在电脑上用假的 Native 桥模拟安卓端：验证「交给外部应用」和「外部改完自动同步」两条链路
+await evalJs(`(() => {
+  window.__extFiles = {};
+  window.__extCalls = [];
+  window.Native = {
+    api: () => '{}',
+    server: () => location.origin,
+    version: () => '0.4.6',
+    sharedInfo: () => '[]',
+    openLocalDocBegin: (name) => {
+      window.__extFiles[name] = { b64: '', mtime: 0 };
+      window.__extCalls.push({ ev: 'begin', name: name });
+      return JSON.stringify({ ok: true, size: 0 });
+    },
+    appendLocalDoc: (name, b64) => {
+      const f = window.__extFiles[name] || (window.__extFiles[name] = { b64: '', mtime: 0 });
+      f.b64 += b64;
+      window.__extCalls.push({ ev: 'chunk', name: name, len: b64.length });
+      return JSON.stringify({ ok: true, size: f.b64.length });
+    },
+    openLocalDocEnd: (name, mime) => {
+      const f = window.__extFiles[name];
+      f.mtime = Date.now();
+      window.__extCalls.push({ ev: 'end', name: name, mime: mime, len: f.b64.length });
+      return JSON.stringify({ ok: true, file: name, mtime: f.mtime, size: f.b64.length });
+    },
+    docStat: (name) => {
+      const f = window.__extFiles[name];
+      return JSON.stringify({ ok: !!f, size: f ? f.b64.length : 0, mtime: f ? f.mtime : 0 });
+    },
+    readDocChunk: (name, off, len) => {
+      const f = window.__extFiles[name];
+      if (!f) return JSON.stringify({ ok: false });
+      const s = f.b64.slice(off, off + len);
+      return JSON.stringify({ ok: true, data: s, read: s.length, total: f.b64.length });
+    },
+  };
+  return true;
+})()`);
+const docxVersionBefore = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const f = (d.filesCache || []).find((x) => x.id === '${docxId}') || {};
+  return JSON.stringify({ v: f.version || 0, size: f.size || 0 });
+})()`);
+await click(`.paper-row[data-id="${docxId}"]`);
+await sleep(1500);
+const extCall = await evalJs(`JSON.stringify({ calls: window.__extCalls, key: Object.keys(window.__extFiles)[0] || '' })`);
+const extCallO = JSON.parse(extCall);
+const extEnd = extCallO.calls.find((c) => c.ev === 'end') || {};
+check('点 Word 卡片会交给外部应用（模拟桥）',
+  extCallO.calls.length > 0 && extEnd.len > 0 && extCallO.key.indexOf(docxId) >= 0, extCall);
+
+await evalJs(`(() => {
+  const k = Object.keys(window.__extFiles)[0];
+  const bytes = new TextEncoder().encode('外部应用改过的内容');
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  window.__extFiles[k] = { b64: btoa(bin), mtime: Date.now() + 5000 };
+  return true;
+})()`);
+await evalJs('window.__qbResume && window.__qbResume()');
+await sleep(1500);
+const synced = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const f = (d.filesCache || []).find((x) => x.id === '${docxId}') || {};
+  const before = JSON.parse('${docxVersionBefore}');
+  return JSON.stringify({ v: f.version || 0, before: before.v, size: f.size || 0, key: f.nativeName || '', toast: (document.getElementById('toast') || {}).textContent || '' });
+})()`);
+const syncedO = JSON.parse(synced);
+check('外部改完回到应用会自动同步',
+  syncedO.v > syncedO.before && syncedO.size !== JSON.parse(docxVersionBefore).size && /已同步/.test(syncedO.toast), synced);
+await click('#tabs button[data-tab="files"]');
+await sleep(250);
 
 const overflow = await evalJs('document.documentElement.scrollWidth - window.innerWidth');
 check('390px 无横向溢出', overflow <= 1, String(overflow));
