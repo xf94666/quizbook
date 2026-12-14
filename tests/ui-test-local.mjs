@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,25 +12,33 @@ const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const outDir = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(outDir, 'local-test-data-' + Date.now());
 const userData = path.join(outDir, 'chrome-local-' + Date.now());
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png', '.svg': 'image/svg+xml',
+};
 
 fs.mkdirSync(dataDir, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const server = spawn(process.execPath, ['server/server.js'], {
-  cwd: ROOT,
-  env: { ...process.env, QUIZBOOK_DATA: dataDir, QUIZBOOK_PORT: String(PORT) },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-let serverLog = '';
-server.stdout.on('data', (d) => { serverLog += d.toString(); });
-server.stderr.on('data', (d) => { serverLog += d.toString(); });
-async function waitServer() {
-  for (let i = 0; i < 60; i++) {
-    try { if ((await fetch(APP_URL + 'api/v1/auth/status')).ok) return; } catch (e) {}
-    await sleep(200);
+// 纯静态服务：没有账号 API，首页会探测一次 /auth/status 失败后落到本机模式
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (p === '/') p = '/index.html';
+  if (p.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end('{"ok":false,"error":"no api in local test"}');
+    return;
   }
-  throw new Error('server not ready: ' + serverLog);
-}
-await waitServer();
+  const f = path.join(ROOT, 'web', p);
+  if (!fs.existsSync(f) || !fs.statSync(f).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('not found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
 
 const chrome = spawn(CHROME, [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
@@ -113,7 +122,7 @@ let text = await body();
 check('启动就是资料页', text.includes('资料') && text.includes('新建'));
 check('没有登录/服务器界面', !text.includes('登录') && !text.includes('连不上服务器') && !text.includes('6 位 PIN'));
 check('底部有三个入口', text.includes('资料') && text.includes('记录') && text.includes('我的'));
-check('启动未请求服务器 API', apiRequests.length === 0, apiRequests.join(' | '));
+check('启动只探测账号状态，不拉服务器数据', apiRequests.filter((u) => !u.includes('/auth/status')).length === 0, apiRequests.join(' | '));
 
 await click('[data-act="new-paper"]');
 await sleep(200);
@@ -272,7 +281,7 @@ await evalJs('location.reload()');
 await sleep(1800);
 text = await body();
 check('刷新后资料仍在', text.includes('本机语文卷'));
-check('刷新后仍无 API 请求', apiRequests.length === 0, apiRequests.join(' | '));
+check('刷新后仍不拉服务器数据', apiRequests.filter((u) => !u.includes('/auth/status')).length === 0, apiRequests.join(' | '));
 
 // 分类管理：资料页入口、创建、改名、批量合并/删除
 check('资料页有分类管理入口', text.includes('分类管理') && text.includes('分类'));
@@ -761,7 +770,7 @@ await sleep(300);
 text = await body();
 check('我的页存在外观与更新', text.includes('我的') && text.includes('外观') && text.includes('检查更新') && text.includes('自动检查更新'), text.slice(0, 600));
 check('我的页有分类管理入口', text.includes('分类管理') && text.includes('管理'), text.slice(0, 600));
-check('我的页有账户名入口', text.includes('账户名') && /账户 ID · /.test(text), text.slice(0, 300));
+check('我的页有账户名入口', text.includes('局域网名称') && /账户 ID · /.test(text), text.slice(0, 300));
 
 // 账户改名：走独立小窗，保存后写进 qb.account.v1，页面上换成新名字
 await click('[data-act="account-rename"]');
@@ -1306,6 +1315,6 @@ console.log('API_REQUESTS ' + JSON.stringify(apiRequests));
 console.log('RESULT ' + (checks.every(([, ok]) => ok) ? 'PASS' : 'FAIL') + ' ' + checks.filter(([, ok]) => ok).length + '/' + checks.length);
 ws.close();
 chrome.kill();
-server.kill();
+try { server.close(); } catch (e) {}
 setTimeout(() => { try { fs.rmSync(userData, { recursive: true, force: true }); } catch (e) {} try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch (e) {} }, 400);
 setTimeout(() => process.exit(checks.every(([, ok]) => ok) ? 0 : 1), 600);

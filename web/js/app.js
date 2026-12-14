@@ -16,6 +16,11 @@
   let authToken = '';
   let authMode = 'login';   // login / register
   let authStatus = null;
+  let syncInfo = null;      // 当前账号的同步指针快照
+  let syncTimer = 0;
+  let syncBusy = false;
+  let commonStarted = false;
+  let deviceCache = null;
   let tab = 'files';
   let timer = null;
   let pendingBank = null;   // 导入预览中、尚未入库的题库
@@ -99,7 +104,8 @@
     external: '<path d="M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5"/>',
     back: '<path d="M19 12H6M11 6l-6 6 6 6"/>',
     right: '<path d="m9 5 7 7-7 7"/>',
-    more: '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>'
+    more: '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>',
+    device: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'
   };
 
   function icon(name, cls) {
@@ -162,6 +168,279 @@
       }));
     } catch (e) { toast('本地存储不足，请清理数据'); }
     lanHostMirrorSoon();
+    scheduleSyncTouch();
+  }
+
+  // ── 账号、设备与同步指针 ─────────────────────────────────
+  // 服务器只存“这台账号当前的数据指纹 + 时间 + 设备名”，不存记录和资料。
+  const DEVICE_KEY = 'qb.device.v1';
+  const SYNC_KEY_BASE = 'qb.sync.v1';
+
+  function isLoggedIn() {
+    return !!(currentUser && currentUser.id && currentUser.id !== 'local' && authToken);
+  }
+
+  function savedAuth() {
+    try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; }
+  }
+
+  function deviceDefaultName() {
+    const ua = String(navigator.userAgent || '');
+    if (/Android/i.test(ua)) {
+      const m = /Android[^;]*;\s*([^;)]+?)(?:\s+Build|\))/i.exec(ua);
+      const model = m && m[1] ? m[1].replace(/_/g, ' ').trim() : '';
+      return model && model.length <= 24 ? model : '安卓设备';
+    }
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'iPhone / iPad';
+    if (/Windows/i.test(ua)) {
+      if (/Edg\//i.test(ua)) return 'Edge · Windows';
+      if (/Chrome/i.test(ua)) return 'Chrome · Windows';
+      return 'Windows 电脑';
+    }
+    if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac';
+    if (/Linux/i.test(ua)) return 'Linux 电脑';
+    return '浏览器';
+  }
+
+  function shortId(id) {
+    return String(id || '').replace(/^dev_/, '').slice(-4).toUpperCase();
+  }
+
+  function getDevice() {
+    if (deviceCache) return deviceCache;
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null'); } catch (e) {}
+    if (!d || !/^[A-Za-z0-9_-]{4,40}$/.test(String(d.id || ''))) {
+      d = { id: 'dev_' + uid(), name: deviceDefaultName(), createdAt: new Date().toISOString() };
+      try { localStorage.setItem(DEVICE_KEY, JSON.stringify(d)); } catch (e) {}
+    }
+    if (!d.name) d.name = deviceDefaultName();
+    deviceCache = d;
+    return d;
+  }
+
+  function renameDevice(name) {
+    const d = getDevice();
+    d.name = String(name || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 24) || deviceDefaultName();
+    try { localStorage.setItem(DEVICE_KEY, JSON.stringify(d)); } catch (e) {}
+    return d;
+  }
+
+  function deviceLabel(id, name) {
+    const own = getDevice();
+    const n = name || (own.id === id ? own.name : '设备');
+    return n + (id ? ' · ' + shortId(id) : '');
+  }
+
+  function syncKeyFor(uid) {
+    return SYNC_KEY_BASE + ':' + String(uid || (currentUser && currentUser.id) || 'local');
+  }
+
+  function loadSyncInfoFor(uid) {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(syncKeyFor(uid)) || 'null'); } catch (e) {}
+    if (!d || typeof d !== 'object') d = {};
+    return {
+      status: d.status || 'idle',
+      seq: Number(d.seq) || 0,
+      latest: d.latest || null,
+      devices: Array.isArray(d.devices) ? d.devices : [],
+      device: d.device || null,
+      checkedAt: Number(d.checkedAt) || 0,
+      hash: d.hash || '',
+      error: d.error || '',
+    };
+  }
+
+  function saveSyncInfo() {
+    try { localStorage.setItem(syncKeyFor(), JSON.stringify(syncInfo || {})); } catch (e) {}
+  }
+
+  function stableValue(v) {
+    if (Array.isArray(v)) return v.map(stableValue);
+    if (v && typeof v === 'object') {
+      const out = {};
+      Object.keys(v).sort().forEach((k) => {
+        if (v[k] !== undefined) out[k] = stableValue(v[k]);
+      });
+      return out;
+    }
+    return v;
+  }
+
+  function byId(a, b) {
+    return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+  }
+
+  function pick(o, keys) {
+    const out = {};
+    keys.forEach((k) => { if (o && o[k] !== undefined && o[k] !== null) out[k] = o[k]; });
+    return out;
+  }
+
+  function syncFingerprint() {
+    if (!(window.QB && QB.sha256)) return '';
+    const files = (db.filesCache || []).map((f) => pick(f,
+      ['id', 'name', 'category', 'ext', 'size', 'mtime', 'fileName', 'note', 'tags', 'createdAt'])).sort(byId);
+    const trash = (db.trashCache || []).map((f) => pick(f,
+      ['id', 'name', 'category', 'ext', 'size', 'mtime', 'fileName', 'note', 'tags', 'createdAt', 'trashedAt'])).sort(byId);
+    const records = (db.records || []).map((r) => pick(r,
+      ['id', 'title', 'paperId', 'paperName', 'category', 'content', 'createdAt', 'updatedAt'])).sort(byId);
+    const payload = {
+      v: 1,
+      records: records,
+      files: files,
+      trash: trash,
+      categories: (db.categories || []).map((c) => String(c)).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); }),
+      fileEdits: stableValue(db.fileEdits || {}),
+      fileMarks: stableValue(db.fileMarks || {}),
+      notes: stableValue(db.notes || {}),
+      wrong: stableValue(db.wrong || {}),
+    };
+    return QB.sha256(JSON.stringify(stableValue(payload)));
+  }
+
+  function syncSummary() {
+    return {
+      records: (db.records || []).length,
+      files: (db.filesCache || []).length,
+      categories: (db.categories || []).length,
+    };
+  }
+
+  function syncWhen(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const now = new Date();
+    const y = d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '/';
+    return y + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function syncBadge() {
+    const s = (syncInfo && syncInfo.status) || 'idle';
+    const map = {
+      synced: ['已同步', 'ok'],
+      ahead: ['本机较新', 'warn'],
+      behind: ['服务器较新', 'warn'],
+      diverged: ['两端不同', 'bad'],
+      empty: ['还没记录', 'muted'],
+      offline: ['连不上', 'bad'],
+      idle: ['未检查', 'muted'],
+    };
+    const x = map[s] || map.idle;
+    return { label: x[0], cls: x[1], status: s };
+  }
+
+  function syncDetailText() {
+    if (!syncInfo) return '还没检查';
+    const latest = syncInfo.latest;
+    const who = latest ? deviceLabel(latest.deviceId, latest.deviceName) : '';
+    const when = latest ? syncWhen(latest.at) : '';
+    if (syncInfo.status === 'synced') {
+      return latest ? ('最近更新：' + when + ' · ' + who) : '已同步';
+    }
+    if (syncInfo.status === 'behind') {
+      return latest ? ('服务器较新：' + when + ' · ' + who) : '服务器较新';
+    }
+    if (syncInfo.status === 'ahead') return '本机有新变化，正在记录…';
+    if (syncInfo.status === 'diverged') {
+      if (syncInfo.device && syncInfo.device.firstSync) {
+        return latest ? ('这台设备第一次登录；服务器最新是 ' + who + ' · ' + when) : '这台设备第一次登录';
+      }
+      return latest ? ('两端都有变化；服务器最新是 ' + who + ' · ' + when) : '两端都有变化';
+    }
+    if (syncInfo.status === 'empty') return '这个账号还没有记录过设备';
+    if (syncInfo.status === 'offline') return syncInfo.error ? ('连不上：' + syncInfo.error) : '连不上服务器';
+    return '打开时会自动检查';
+  }
+
+  function scheduleSyncTouch() {
+    if (!isLoggedIn() || !(window.QB && QB.sha256)) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { checkSync(true); }, 2500);
+  }
+
+  async function checkSync(quiet) {
+    if (!isLoggedIn() || syncBusy) return false;
+    if (!(window.QB && QB.sha256)) {
+      syncInfo = Object.assign({}, syncInfo, { status: 'offline', error: '浏览器不支持指纹计算' });
+      saveSyncInfo();
+      if (tab === 'me') renderMe();
+      return false;
+    }
+    syncBusy = true;
+    const device = getDevice();
+    const hash = syncFingerprint();
+    try {
+      const r = await QB.api('/sync/check', {
+        method: 'POST',
+        body: {
+          deviceId: device.id,
+          deviceName: device.name,
+          hash: hash,
+          summary: syncSummary(),
+        },
+      });
+      syncInfo = Object.assign({}, r, { checkedAt: Date.now(), hash: hash, error: '' });
+      saveSyncInfo();
+      if (r.status === 'empty' || r.status === 'ahead') {
+        await commitSync({ baseSeq: r.seq, silent: true });
+        if (!quiet) toast('已记录本机最新状态');
+      } else if (r.status === 'behind') {
+        if (!quiet) toast('另一台设备有新变化：' + deviceLabel(r.latest && r.latest.deviceId, r.latest && r.latest.deviceName));
+      } else if (r.status === 'diverged') {
+        if (!quiet) toast('两端都有变化，点开同步状态看是哪台设备');
+      } else if (!quiet) {
+        toast('已同步');
+      }
+      return true;
+    } catch (e) {
+      syncInfo = Object.assign({}, syncInfo, { status: 'offline', error: e.message || '连接失败' });
+      saveSyncInfo();
+      if (!quiet) toast('检查失败：' + (e.message || '连不上服务器'));
+      return false;
+    } finally {
+      syncBusy = false;
+      if (tab === 'me') renderMe();
+    }
+  }
+
+  async function commitSync(opt) {
+    opt = opt || {};
+    if (!isLoggedIn()) return false;
+    const device = getDevice();
+    const hash = syncFingerprint();
+    const baseSeq = opt.baseSeq != null ? Number(opt.baseSeq) : Number((syncInfo && syncInfo.seq) || 0);
+    try {
+      const r = await QB.api('/sync/commit', {
+        method: 'POST',
+        body: {
+          deviceId: device.id,
+          deviceName: device.name,
+          hash: hash,
+          baseSeq: baseSeq,
+          force: !!opt.force,
+          summary: syncSummary(),
+        },
+      });
+      syncInfo = Object.assign({}, r, { checkedAt: Date.now(), hash: hash, error: '' });
+      saveSyncInfo();
+      if (!opt.silent) toast(opt.force ? '已把本机标记为最新' : '已记录本机最新状态');
+      if (tab === 'me') renderMe();
+      return true;
+    } catch (e) {
+      if (e.status === 409 && e.data && e.data.status === 'stale') {
+        syncInfo = Object.assign({}, e.data, { checkedAt: Date.now(), hash: hash, error: '' });
+        saveSyncInfo();
+        if (!opt.silent) toast('服务器刚刚又变了，请先点“立即检查”');
+      } else {
+        syncInfo = Object.assign({}, syncInfo, { status: 'offline', error: e.message || '连接失败' });
+        saveSyncInfo();
+        if (!opt.silent) toast('记录失败：' + (e.message || '连不上服务器'));
+      }
+      if (tab === 'me') renderMe();
+      return false;
+    }
   }
 
   // ── 表单草稿：忘记点保存时，把写过的内容先落在本机 ────────
@@ -560,6 +839,7 @@
   function clearAuth() {
     authToken = '';
     currentUser = null;
+    syncInfo = null;
     QB.setToken('');
     try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
   }
@@ -588,7 +868,7 @@
       '<div class="auth-brand"><div class="auth-brand-top"><div class="auth-mark">Q</div>' +
       '<div class="auth-name">QuizBook</div></div>' +
       '<div class="auth-copy">资料，<br>放在自己的服务器上。</div>' +
-      '<div class="auth-slogan">试卷文件按账号隔离；做题记录保存在本机。</div>' +
+      '<div class="auth-slogan">每个账号的资料和记录只在本机；服务器只记最新指纹、时间和设备。</div>' +
       '<div class="auth-serverline">' + esc(QB.serverBase()) + '</div></div>' +
       '<div class="auth-card">' +
       '<h1 class="auth-heading">' + (setup ? '创建第一个账号' : (authMode === 'login' ? '登录' : '加入圈子')) + '</h1>' +
@@ -598,7 +878,7 @@
         '<button data-act="auth-mode" data-mode="register" class="' + (authMode === 'register' ? 'on' : '') + '">加入</button>' +
         '</div>') +
       (authStatus && authStatus.offline ? '<div class="auth-alert">连不上服务器，请检查服务是否启动或更换地址。</div>' : '') +
-      (setup ? '<div class="auth-lead">这台服务器上的旧资料会归到这个账号。</div>' : '') +
+      (setup ? '<div class="auth-lead">服务器只保存账号和同步指针，不保存记录内容。</div>' : '') +
       '<label class="auth-label">名字<input id="authName" class="text auth-input" autocomplete="username" placeholder="例如 小林"></label>' +
       '<label class="auth-label">6 位 PIN<input id="authPin" class="text auth-input" inputmode="numeric" maxlength="6" type="password" autocomplete="current-password" placeholder="••••••"></label>' +
       (authMode === 'register' && !setup ? '<label class="auth-label">邀请码<input id="authInvite" class="text auth-input" autocapitalize="characters" placeholder="向服务器主人索取"></label>' : '') +
@@ -620,37 +900,74 @@
     if (!name || !/^\d{6}$/.test(pin)) { toast('名字和 6 位 PIN 都要填'); return; }
     const btn = document.querySelector('[data-act="auth-submit"]');
     if (btn) { btn.disabled = true; btn.textContent = '请稍候…'; }
+    const mode = authMode;
     try {
-      const path = authMode === 'register' ? '/auth/register' : '/auth/login';
+      const path = mode === 'register' ? '/auth/register' : '/auth/login';
       const r = await QB.api(path, { method: 'POST', body: { name, pin, invite } });
-      applyAuth(r.token, r.user);
-      toast(authMode === 'register' ? '已加入「' + (r.user.groupName || '我的圈子') + '」' : '欢迎回来，' + r.user.name);
+      await enterUser(r.token, r.user, true);
+      toast(mode === 'register' ? '已创建「' + r.user.name + '」，资料只属于这个账号' : '欢迎回来，' + r.user.name);
     } catch (e) {
       toast(e.message || '登录失败');
-      if (btn) { btn.disabled = false; btn.textContent = authMode === 'login' ? '进入资料库' : (authStatus && authStatus.needsSetup ? '创建账号' : '加入群组'); }
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = mode === 'login' ? '进入资料库' : (authStatus && authStatus.needsSetup ? '创建账号' : '加入群组');
+      }
     }
   }
 
-  function applyAuth(token, user) {
+  async function startAuth() {
+    try {
+      const s = await QB.api('/auth/status');
+      authStatus = s;
+      renderAuth(s);
+    } catch (e) {
+      toast('连不上服务器：' + (e.message || '请检查地址'));
+    }
+  }
+
+  async function enterUser(token, user, silent) {
     authToken = token;
     currentUser = user;
     QB.setToken(token);
     LS_KEY = storageKeyFor(user.id);
     db = load(LS_KEY);
+    syncInfo = loadSyncInfoFor(user.id);
     saveAuth();
     const tabs = $('tabs');
     if (tabs) tabs.classList.remove('hidden');
     document.body.classList.remove('auth-mode');
     renderSideUser(user);
+    await hydrateLocalFiles();
     showTab('files');
     initSync();
+    startCommon();
+    checkSync(true);
+    if (!silent) toast('已进入 ' + user.name + ' 的账号');
   }
 
-  function logout() {
-    clearAuth();
-    db = load(LS_BASE);
+  async function enterLocal() {
+    currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
+    authToken = '';
+    authStatus = null;
     authMode = 'login';
-    QB.api('/auth/status').then((s) => renderAuth(s)).catch(() => renderAuth({ needsSetup: false, groupName: '我的圈子', offline: true }));
+    syncInfo = null;
+    QB.setToken('');
+    LS_KEY = 'qb.local.v1';
+    db = load(LS_KEY);
+    document.body.classList.remove('auth-mode');
+    const tabs = $('tabs');
+    if (tabs) tabs.classList.remove('hidden');
+    renderSideUser(currentUser);
+    await hydrateLocalFiles();
+    showTab('files');
+    startCommon();
+  }
+
+  async function logout() {
+    const old = currentUser && currentUser.name;
+    clearAuth();
+    await enterLocal();
+    toast(old ? '已退出 ' + old + '，回到本机模式' : '已退出登录');
   }
 
 
@@ -1309,9 +1626,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.7';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.0';
     } catch (e) {}
-    return '0.4.7';
+    return '0.5.0';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1456,6 +1773,136 @@
     } catch (e) { toast('清空失败：' + e.message); }
   }
 
+  function legacyDb() {
+    try { return load('qb.local.v1'); } catch (e) { return {}; }
+  }
+
+  function legacyCounts() {
+    const d = legacyDb();
+    const recIds = new Set((db.records || []).map((x) => x && x.id));
+    const fileIds = new Set((db.filesCache || []).concat(db.trashCache || []).map((x) => x && x.id));
+    const records = (d.records || []).filter((r) => r && r.id && !recIds.has(r.id)).length;
+    const files = (d.filesCache || []).concat(d.trashCache || [])
+      .filter((f) => f && f.id && !fileIds.has(f.id)).length;
+    const cats = (d.categories || []).filter((c) => c && (db.categories || []).indexOf(c) < 0).length;
+    return { records: records, files: files, cats: cats, total: records + files + cats };
+  }
+
+  function syncCardHtml() {
+    if (!isLoggedIn()) {
+      return '<div class="settings-group">' +
+        meRow('user', '账号', '登录后每个人私有；同一账号可在多台设备登录', 'open-auth', '未登录') +
+        '</div>';
+    }
+    const b = syncBadge();
+    const d = getDevice();
+    const legacy = legacyCounts();
+    return '<div class="settings-group">' +
+      meRow('user', '账号', esc(currentUser.name) + ' · 每个人私有', 'open-sync', '已登录') +
+      '<div class="setting-row" data-act="open-sync">' +
+        '<div class="setting-main"><div class="setting-title">' + icon('refresh') + '同步状态</div>' +
+        '<div class="setting-value sync-value">' + esc(syncDetailText()) + '</div></div>' +
+        '<div class="setting-side"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
+        '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
+      meRow('device', '本机名称', esc(d.name) + ' · 用来区分多台设备', 'sync-rename-device', '修改') +
+      (legacy.total ? meRow('archive', '并入本机数据',
+        '把未登录时的 ' + legacy.records + ' 条记录、' + legacy.files + ' 份资料、' + legacy.cats + ' 个分类复制到这个账号',
+        'sync-import-local', legacy.total + ' 项') : '') +
+      meRow('info', '退出登录', '只退出这台设备，服务器上的指针不动', 'logout', '') +
+      '</div>';
+  }
+
+  function importLegacyData() {
+    const src = legacyDb();
+    let records = 0, files = 0, cats = 0;
+    (src.categories || []).forEach((c) => {
+      if (c && db.categories.indexOf(c) < 0) { db.categories.push(c); cats++; }
+    });
+    (src.records || []).forEach((r) => {
+      if (!r || !r.id) return;
+      if (!(db.records || []).some((x) => x.id === r.id)) { db.records.push(Object.assign({}, r)); records++; }
+    });
+    [src.filesCache || [], src.trashCache || []].forEach((list) => {
+      list.forEach((f) => {
+        if (!f || !f.id) return;
+        const inActive = (db.filesCache || []).some((x) => x.id === f.id);
+        const inTrash = (db.trashCache || []).some((x) => x.id === f.id);
+        if (inActive || inTrash) return;
+        if (f.trashedAt) db.trashCache.push(Object.assign({}, f));
+        else db.filesCache.push(Object.assign({}, f));
+        files++;
+      });
+    });
+    ['notes', 'wrong', 'fileEdits', 'fileMarks'].forEach((key) => {
+      const s = src[key] || {};
+      if (!db[key]) db[key] = {};
+      Object.keys(s).forEach((k) => { if (!db[key][k]) db[key][k] = s[k]; });
+    });
+    const seen = new Set((db.attempts || []).map((a) => a && a.id));
+    (src.attempts || []).forEach((a) => {
+      if (a && a.id && !seen.has(a.id)) { db.attempts.push(a); seen.add(a.id); }
+    });
+    Object.keys(src.banks || {}).forEach((id) => { if (!db.banks[id]) db.banks[id] = src.banks[id]; });
+    save();
+    hydrateLocalFiles();
+    return { records: records, files: files, cats: cats };
+  }
+
+  function syncLatestLine() {
+    const latest = syncInfo && syncInfo.latest;
+    if (!latest) return '还没有设备记录过';
+    return deviceLabel(latest.deviceId, latest.deviceName) + ' · ' + syncWhen(latest.at);
+  }
+
+  function openSyncPanel() {
+    if (!isLoggedIn()) { startAuth(); return; }
+    const b = syncBadge();
+    const latest = syncInfo && syncInfo.latest;
+    const devices = (syncInfo && syncInfo.devices) || [];
+    const own = getDevice().id;
+    let html = '<h3>同步状态</h3>' +
+      '<div class="sub">服务器只记录最新指纹、时间和设备名，不保存记录或资料内容。</div>' +
+      '<div class="sync-hero"><div class="sync-hero-top"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
+      '<span class="hint">' + esc(syncLatestLine()) + '</span></div>' +
+      '<div class="sync-hero-text">' + esc(syncDetailText()) + '</div>' +
+      (latest ? '<div class="hint">第 ' + Number(latest.seq || 0) + ' 版 · 指纹 ' + esc(String(latest.hash || '').slice(0, 12)) + '…</div>' : '') +
+      '</div>';
+    if (devices.length) {
+      html += '<div class="dev-list">' + devices.map((d) => {
+        const isMe = d.id === own;
+        return '<div class="dev-row' + (isMe ? ' me' : '') + '">' +
+          '<div class="dev-main"><b>' + esc(d.name) + '</b><span class="dev-id">' + esc(shortId(d.id)) + '</span>' +
+          '<div class="dev-sub">上次活跃 ' + esc(syncWhen(d.lastSeen) || '未知') + (isMe ? ' · 这台设备' : '') + '</div></div>' +
+          '<span class="dev-tag">' + (Number(d.baseSeq) ? 'v' + Number(d.baseSeq) : '未同步') + '</span></div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="hint">还没有别的设备登录过这个账号。</div>';
+    }
+    html += '<div class="actions"><button class="btn" data-act="close-modal">关闭</button>' +
+      '<button class="btn" data-act="sync-check">立即检查</button>' +
+      (b.status !== 'synced' ? '<button class="btn danger" data-act="sync-mark-latest">以本机为准</button>' : '') +
+      '</div><div class="hint">“以本机为准”只会修改服务器上的指针；记录和资料仍各自留在本机，不会自动传到另一台设备。</div>';
+    openModal(html);
+  }
+
+  function confirmMarkLatest() {
+    openModal('<h3>以本机为准</h3>' +
+      '<div class="confirm-text">会把服务器上的同步指针改成这台设备当前的数据指纹。另一台设备下次打开会看到“服务器较新”，来源是这台设备。</div>' +
+      '<div class="hint">只改指针，不搬运内容；另一台设备上的记录不会被覆盖或删除。</div>' +
+      '<div class="actions"><button class="btn" data-act="close-modal">取消</button>' +
+      '<button class="btn danger" data-act="sync-mark-confirm">仍然以本机为准</button></div>');
+  }
+
+  function openDeviceRename() {
+    const d = getDevice();
+    openModal('<h3>本机名称</h3>' +
+      '<div class="sub">同账号的其他设备会看到这个名字，用来分清是哪台设备。</div>' +
+      '<input id="deviceNameInput" class="text" maxlength="24" value="' + esc(d.name) + '" placeholder="例如 客厅平板">' +
+      '<div class="hint">设备 ID：' + esc(d.id) + '</div>' +
+      '<div class="actions"><button class="btn" data-act="close-modal">取消</button>' +
+      '<button class="btn primary" data-act="sync-rename-save">保存</button></div>');
+  }
+
   function renderMe() {
     const theme = currentTheme();
     const auto = autoUpdateEnabled();
@@ -1464,14 +1911,18 @@
     const installOk = canInstallUpdates();
     const nativeApp = QB.hasNative();
     const catCount = categoryNames().length;
-    const accName = accountName();
+    const logged = isLoggedIn();
+    const accName = logged ? currentUser.name : accountName();
     const accTitle = accName || '未命名账户';
-    const accSub = '账户 ID · ' + accountShortId() + ' · 资料与记录只保存在这台设备';
+    const accSub = logged
+      ? '账号 · ' + (currentUser.groupName || '我的圈子') + ' · 每个人私有'
+      : '账户 ID · ' + accountShortId() + ' · 资料与记录只保存在这台设备';
     let html = '<div class="top"><h1>我的</h1></div>' +
       '<div class="me-card"><span class="me-avatar">' + esc((accName || '账').slice(0, 1)) + '</span>' +
       '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div></div>' +
+      syncCardHtml() +
       '<div class="settings-group">' +
-      meRow('user', '账户名', '局域网同步中对方会看到这个名字', 'account-rename', accName || '还没命名') +
+      meRow('user', '局域网名称', '局域网同步中对方会看到这个名字', 'account-rename', accountName() || '还没命名') +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('palette') + '外观</div>' +
       '<div class="setting-value">默认浅色，可切换深色</div></div>' +
       '<div class="seg theme-seg">' +
@@ -1501,7 +1952,9 @@
       meRow('database', '存储位置',
         docsNative() ? '资料原件存本机文件夹，不在浏览器数据库里' : '网页版存在浏览器数据库里',
         docsNative() ? 'open-docs-path' : '', docsNative() ? '查看' : '浏览器') +
-      (docsNative() ? meRow('folder', '扫描本地文件', '文件还在、库里没了的那种，能扫出来重新登记', 'scan-docs', '扫描') : '') +
+      (docsNative() ? (isLoggedIn()
+        ? meRow('folder', '扫描本地文件', '登录账号时不扫描共享文件夹，避免把别的账号的文件登记进来', '', '已关闭')
+        : meRow('folder', '扫描本地文件', '文件还在、库里没了的那种，能扫出来重新登记', 'scan-docs', '扫描')) : '') +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       '</div>' +
       '<div class="settings-group">' +
@@ -4350,10 +4803,55 @@
       return;
     }
     if (act === 'auth-submit') { submitAuth(); return; }
-    if (act === 'logout') {
-      logout();
+    if (act === 'open-auth') { startAuth(); return; }
+    if (act === 'open-sync') { openSyncPanel(); return; }
+    if (act === 'sync-check') {
+      checkSync(false).then(function () {
+        if (!modal.classList.contains('hidden')) openSyncPanel();
+      });
       return;
     }
+    if (act === 'sync-mark-latest') { confirmMarkLatest(); return; }
+    if (act === 'sync-mark-confirm') {
+      closeModal();
+      commitSync({ force: true, baseSeq: (syncInfo && syncInfo.seq) || 0, silent: false });
+      return;
+    }
+    if (act === 'sync-import-local') {
+      const c = legacyCounts();
+      openModal('<h3>并入本机数据</h3>' +
+        '<div class="confirm-text">把未登录时保存的 ' + c.records + ' 条记录、' + c.files + ' 份资料、' + c.cats + ' 个分类复制到「' + esc(currentUser.name) + '」这个账号。</div>' +
+        '<div class="hint">只复制，不删除本机模式里的原数据；文件原件也不会移动。以后想回本机模式仍能看到它们。</div>' +
+        '<div class="actions"><button class="btn" data-act="close-modal">取消</button>' +
+        '<button class="btn primary" data-act="sync-import-confirm">复制到这个账号</button></div>');
+      return;
+    }
+    if (act === 'sync-import-confirm') {
+      closeModal();
+      const r = importLegacyData();
+      if (tab === 'me') renderMe();
+      toast('已并入 ' + r.records + ' 条记录、' + r.files + ' 份资料、' + r.cats + ' 个分类');
+      checkSync(true);
+      return;
+    }
+    if (act === 'sync-rename-device') { openDeviceRename(); return; }
+    if (act === 'sync-rename-save') {
+      const v = String(($('deviceNameInput') || {}).value || '').trim();
+      renameDevice(v);
+      closeModal();
+      if (tab === 'me') renderMe();
+      toast('本机名称已保存');
+      checkSync(true);
+      return;
+    }
+    if (act === 'logout') {
+      openModal('<h3>退出登录</h3>' +
+        '<div class="confirm-text">这台设备会回到本机模式。当前账号的资料仍留在这台设备里，下次登录还能看到；服务器上的同步指针不会删除。</div>' +
+        '<div class="actions"><button class="btn" data-act="close-modal">取消</button>' +
+        '<button class="btn danger" data-act="logout-confirm">退出登录</button></div>');
+      return;
+    }
+    if (act === 'logout-confirm') { closeModal(); logout(); return; }
     if (act === 'sync') { syncBanks(false); return; }
     if (act === 'go-me') { showTab('me'); return; }
     if (act === 'go-files') { showTab('files'); return; }
@@ -5028,7 +5526,8 @@
         Native.setServer(v);
         closeModal();
         toast('已保存，正在连接…');
-        if (currentUser) initSync(); else refreshAuthStatus();
+        clearAuth();
+        startAuth();
       } else {
         toast('当前是网页版，服务器地址由访问地址决定');
       }
@@ -6692,26 +7191,14 @@
     }
   }
 
-  async function boot() {
-    initLogCapture();
-    try {
-      if (QB.hasNative() && window.Native.ready) Native.ready();
-    } catch (e) {}
-    currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
-    authToken = '';
-    QB.setToken('');
-    LS_KEY = 'qb.local.v1';
-    db = load(LS_KEY);
-    document.body.classList.remove('auth-mode');
-    const tabs = $('tabs');
-    if (tabs) tabs.classList.remove('hidden');
-    renderSideUser(currentUser);
-    await hydrateLocalFiles();
+  function startCommon() {
+    if (commonStarted) return;
+    commonStarted = true;
     // 垃圾站只留 30 天，启动时先清一遍过期的
     const purgedTrash = pruneTrash();
     if (purgedTrash) save();
-    showTab('files');
     logLine('I', '启动 v' + appVersion() + ' · ' + (QB.hasNative() ? '安卓' : '网页') +
+      ' · ' + (isLoggedIn() ? '账号 ' + currentUser.name : '本机模式') +
       ' · 资料 ' + (db.filesCache || []).length + ' 份 / 记录 ' + (db.records || []).length + ' 条');
     // 老资料还在网页数据库里：闲下来时搬到文件系统，搬完就能删掉那套猜谜逻辑
     setTimeout(() => { migrateToFiles(); }, 1200);
@@ -6719,6 +7206,36 @@
     if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);
     // 电脑端（页面由 tools/lan-host.mjs 提供）：启动时接上本机服务，记录一变就镜像过去
     if (lanIsHostPage()) lanHostProbe().then(() => lanHostCheckStore());
+  }
+
+  async function boot() {
+    initLogCapture();
+    try {
+      if (QB.hasNative() && window.Native.ready) Native.ready();
+    } catch (e) {}
+
+    const saved = savedAuth();
+    if (saved && saved.token) {
+      QB.setToken(saved.token);
+      try {
+        const r = await QB.api('/auth/me');
+        await enterUser(saved.token, r.user, true);
+        return;
+      } catch (e) {
+        if (e.status === 401) clearAuth();
+      }
+    }
+
+    try {
+      const s = await QB.api('/auth/status');
+      authStatus = s;
+      authMode = s.needsSetup ? 'register' : 'login';
+      renderAuth(s);
+    } catch (e) {
+      // 连不上或账号接口不可用：保留原来的纯本机模式，之后可在「我的」里再登录
+      await enterLocal();
+      if (e.status) toast('服务器暂时不可用，先在本机使用');
+    }
   }
 
   boot();

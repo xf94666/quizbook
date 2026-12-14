@@ -10,6 +10,7 @@ import { parseExam } from './lib/exam.js';
 import { ensureDir, writeBank, listBanks, readBank, appendAttempts, stats } from './lib/store.js';
 import { listFiles, getFile, saveUpload, updateFile, deleteFile, restoreFile, purgeFile, categories, readRaw, saveMarked, readMarked, canRead, canWrite } from './lib/files.js';
 import { accountStatus, authenticate, getInviteCode, login, register } from './lib/auth.js';
+import { checkSync, commitSync, getSyncState } from './lib/sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -136,6 +137,35 @@ async function api(req, res, pathname, query) {
     });
   }
 
+  if (pathname === '/api/v1/sync/state' && req.method === 'GET') {
+    try {
+      return json(res, 200, getSyncState(DATA, user));
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/sync/check' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      return json(res, 200, checkSync(DATA, user, body || {}));
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/sync/commit' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = commitSync(DATA, user, body || {});
+      return json(res, r.ok ? 200 : 409, r);
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
   if (pathname === '/api/v1/banks' && req.method === 'GET') {
     return json(res, 200, { ok: true, banks: listBanks(DATA, { userId: user.id }) });
   }
@@ -194,7 +224,7 @@ async function api(req, res, pathname, query) {
 
   // ── 资料库 ──────────────────────────────────────────────
   if (pathname === '/api/v1/categories' && req.method === 'GET') {
-    return json(res, 200, { ok: true, categories: categories(DATA) });
+    return json(res, 200, { ok: true, categories: categories(DATA, user) });
   }
 
   if (pathname === '/api/v1/files' && req.method === 'GET') {

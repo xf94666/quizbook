@@ -152,7 +152,7 @@ export function saveUpload(dataDir, body = {}) {
     note: String(body.note != null ? body.note : (old && old.note) || '').slice(0, 500),
     ownerId: (old && old.ownerId) || String(body.userId || 'u1'),
     ownerGroup: (old && old.ownerGroup) || String(body.groupId || 'g1'),
-    visibility: String(body.visibility || (old && old.visibility) || 'public') === 'private' ? 'private' : 'public',
+    visibility: String(body.visibility || (old && old.visibility) || 'private') === 'public' ? 'public' : 'private',
     rawUpload: !!body.rawUpload,
     version: old ? Number(old.version || 1) + 1 : 1,
     createdAt: (old && old.createdAt) || now,
@@ -246,9 +246,11 @@ export function readMarked(dataDir, id) {
   return { meta: m, mark: m.marked, path: p };
 }
 
-export function categories(dataDir) {
+export function categories(dataDir, user) {
   const used = new Set();
-  for (const m of allMeta(dataDir)) if (m.category && !m.trashedAt) used.add(m.category);
+  for (const m of allMeta(dataDir)) {
+    if (m.category && !m.trashedAt && (!user || canRead(m, user))) used.add(m.category);
+  }
   return Array.from(new Set(DEFAULT_CATEGORIES.concat(Array.from(used))));
 }
 

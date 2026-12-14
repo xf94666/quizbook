@@ -1779,3 +1779,35 @@ body.theme-dark .note-sheet-text { background: #101a24; border-color: #2a3846; }
 .pick-row.danger, .pick-row.danger .ico { color: var(--red); }
 .pick-row.danger:active { background: var(--red-soft); }
 body.theme-dark .pick-row.danger { color: #ff8079; }
+/* ── 账号与同步指针 ─────────────────────────────────────── */
+.sync-badge {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+  border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  background: #f1f2f4; color: #5f5e5a;
+}
+.sync-badge.ok { background: var(--green-soft); color: var(--green); }
+.sync-badge.warn { background: var(--amber-soft); color: var(--amber); }
+.sync-badge.bad { background: var(--red-soft); color: var(--red); }
+.sync-hero { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 8px 0 12px; background: #fafbfc; }
+.sync-hero-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sync-hero-top .hint { margin: 0; }
+.sync-hero-text { margin-top: 8px; font-size: 13px; color: var(--ink); line-height: 1.65; }
+.dev-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.dev-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eef1f5; }
+.dev-row:last-child { border-bottom: 0; }
+.dev-row.me { background: var(--green-soft); }
+.dev-main { flex: 1; min-width: 0; }
+.dev-main b { font-size: 13.5px; font-weight: 500; }
+.dev-id { margin-left: 6px; font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
+.dev-sub { margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+.dev-tag { flex: none; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+body.theme-dark .sync-badge { background: #1c2833; color: #9aa7b3; }
+body.theme-dark .sync-badge.ok { background: #143327; color: #7fd0a9; }
+body.theme-dark .sync-badge.warn { background: #3a2d18; color: #e8bd73; }
+body.theme-dark .sync-badge.bad { background: #3a1f1e; color: #ff8d85; }
+body.theme-dark .sync-hero { background: #101a24; border-color: #2a3846; }
+body.theme-dark .dev-list { border-color: #2a3846; }
+body.theme-dark .dev-row { border-bottom-color: #1d2a36; }
+body.theme-dark .dev-row.me { background: #143327; }
+body.theme-dark .dev-tag { border-color: #2a3846; }
+.sync-value { word-break: normal; overflow-wrap: break-word; }

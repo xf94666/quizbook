@@ -27,13 +27,26 @@
     if (!res.ok) {
       const err = new Error('HTTP ' + res.status + ' ' + text.slice(0, 100));
       err.status = res.status;
+      err.body = text;
       throw err;
     }
     return text;
   }
 
   async function api(path, opt) {
-    const text = await raw(path, opt);
+    let text;
+    try {
+      text = await raw(path, opt);
+    } catch (e) {
+      if (e && e.body) {
+        try {
+          const data = JSON.parse(e.body);
+          e.data = data;
+          if (data && data.error) e.message = data.error;
+        } catch (err) {}
+      }
+      throw e;
+    }
     let obj;
     try { obj = JSON.parse(text); } catch (e) { throw new Error('返回格式不对：' + text.slice(0, 80)); }
     if (obj && obj.__error) {
