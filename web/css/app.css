@@ -1359,6 +1359,23 @@ body.theme-dark .actions-gap { background: transparent; }
 .path-text { font-size: 12.5px; line-height: 1.55; word-break: break-all; color: var(--ink); }
 .orphan-list .pick-row { margin-top: 8px; }
 
+.log-view {
+  margin-top: 12px;
+  max-height: 44vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-all;
+  -webkit-overflow-scrolling: touch;
+}
+
 .picker { position: fixed; inset: 0; z-index: 60; background: rgba(20,30,25,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .picker.hidden { display: none; }
 .picker-box {

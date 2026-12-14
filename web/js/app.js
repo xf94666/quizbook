@@ -345,6 +345,38 @@
       (saveBtn ? '<button class="btn primary" data-act="draft-save">保存修改</button>' : '') + '</div>');
   }
 
+  // ── 运行日志：写到本机 files/logs/，保留 30 天，单日 512 KB ──────────
+  // 只记"发生了什么"，不记资料内容，避免隐私泄漏；同一句话短时间内重复只留一条。
+  let lastLogMsg = '';
+  let lastLogAt = 0;
+  function logsNative() {
+    return !!(QB.hasNative() && window.Native && Native.logLine && Native.logRead && Native.logInfo);
+  }
+  function logLine(level, msg) {
+    try {
+      const text = String(msg == null ? '' : msg);
+      const now = Date.now();
+      if (text === lastLogMsg && now - lastLogAt < 600) return;
+      lastLogMsg = text;
+      lastLogAt = now;
+      if (logsNative()) Native.logLine(String(level || 'I'), text.slice(0, 800));
+    } catch (e) {}
+  }
+  function initLogCapture() {
+    window.addEventListener('error', function (e) {
+      logLine('E', 'JS ' + (e.message || '脚本错误') + ' @' + (e.lineno || 0));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      const r = e.reason;
+      logLine('E', 'Promise ' + (r && (r.message || r) || ''));
+    });
+    const raw = console.error;
+    console.error = function () {
+      try { logLine('E', Array.prototype.join.call(arguments, ' ')); } catch (x) {}
+      raw.apply(console, arguments);
+    };
+  }
+
   // ── 本机文件：安卓上就是 docs/ 里的真文件，网页版退回 IndexedDB ──────
   // 资料本体不再塞进浏览器数据库：导入时直接写盘，元数据只记 fileName / size / mtime。
   // 这样「用其他应用打开」不用再导出一次，也不存在两份副本谁改了的猜谜。
@@ -444,7 +476,6 @@
       mtime: Number(fin.mtime) || 0,
     };
   }
-
   async function readDocFile(f) {
     const name = f && f.fileName;
     if (!name || !docsNative()) return null;
@@ -1278,9 +1309,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.6';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.7';
     } catch (e) {}
-    return '0.4.6';
+    return '0.4.7';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1322,7 +1353,8 @@
       const known = new Set((db.filesCache || []).concat(db.trashCache || [])
         .map((f) => f.fileName).filter(Boolean));
       const unknown = files.filter((x) => !known.has(x.name));
-      if (!unknown.length) { toast('没有多余文件，库里都登记过了'); return; }
+      if (!unknown.length) { toast('没有多余文件，库里都登记过了'); logLine('I', '扫描本地文件：无多余文件（共 ' + files.length + ' 个）'); return; }
+      logLine('I', '扫描本地文件：发现 ' + unknown.length + ' 个未登记（共 ' + files.length + ' 个）');
       openModal('<h3>发现 ' + unknown.length + ' 个没登记的文件</h3>' +
         '<div class="sub">这些文件在本地文件夹里，但资料库里没有它们</div>' +
         '<div class="orphan-list">' + unknown.slice(0, 12).map((x) =>
@@ -1361,8 +1393,13 @@
         });
         n++;
       });
-      if (n) { save(); toast('已登记 ' + n + ' 份资料'); closeModal(); showTab('files'); }
-      else toast('没有可登记的文件');
+      if (n) {
+        save();
+        logLine('I', '登记未登记文件 ' + n + ' 个');
+        toast('已登记 ' + n + ' 份资料');
+        closeModal();
+        showTab('files');
+      } else toast('没有可登记的文件');
     } catch (e) { toast('登记失败：' + e.message); }
   }
 
@@ -1373,6 +1410,50 @@
       '<div class="setting-side">' + (value != null && value !== '' ? '<span>' + esc(String(value)) + '</span>' : '') +
       (extra || '') +
       (act ? '<i class="lan-arrow">' + icon('right') + '</i>' : '') + '</div></div>';
+  }
+
+  // 「我的」页那行右侧显示日志占用（没有日志就写「暂无」）
+  function logSizeText() {
+    if (!logsNative()) return '仅安卓';
+    try {
+      const o = JSON.parse(Native.logInfo() || '{}');
+      const size = Number(o.size) || 0;
+      if (!size) return '暂无';
+      return (Number(o.files) || 0) + ' 个 · ' + fmtSize(size);
+    } catch (e) { return '查看'; }
+  }
+
+  async function openLogs() {
+    if (!logsNative()) { toast('网页版没有运行日志'); return; }
+    try {
+      const info = JSON.parse(Native.logInfo() || '{}');
+      const data = JSON.parse(Native.logRead(300) || '{}');
+      const txt = String(data.text || '').trim();
+      openModal('<h3>运行日志</h3>' +
+        '<div class="sub">最近 ' + (Number(data.days) || 30) + ' 天 · ' +
+        ((Number(info.files) || 0) + ' 个文件 · ' + esc(fmtSize(Number(info.size) || 0))) + '</div>' +
+        '<div class="path-box"><b>位置</b><div class="path-text">' + esc(String(data.path || info.path || '')) + '</div></div>' +
+        '<div class="log-view">' + esc(txt || '还没有日志') + '</div>' +
+        '<div class="hint">只记运行步骤和报错，不记资料正文。单日文件超过 512 KB 时只保留最新一半，30 天前的自动删除。</div>' +
+        '<div class="actions">' +
+        '<button class="btn" data-act="close-modal">关闭</button>' +
+        '<button class="btn" data-act="logs-refresh">刷新</button>' +
+        '<button class="btn danger" data-act="logs-clear">清空</button></div>');
+    } catch (e) {
+      toast('读取日志失败：' + e.message);
+    }
+  }
+
+  function clearLogs() {
+    if (!logsNative()) return;
+    if (!confirm('清空全部运行日志？清空后无法恢复。')) return;
+    try {
+      Native.logClear();
+      logLine('I', '日志已清空');
+      toast('日志已清空');
+      if (tab === 'me') renderMe();
+      openLogs();
+    } catch (e) { toast('清空失败：' + e.message); }
   }
 
   function renderMe() {
@@ -1425,6 +1506,7 @@
       '</div>' +
       '<div class="settings-group">' +
       meRow('archive', '备份与恢复', '预留功能，后续版本加入', '', '预留') +
+      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 512 KB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
       meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
       '</div>';
     view.innerHTML = html;
@@ -2886,6 +2968,8 @@
     if (!old) db.filesCache.push(meta);
     delete db.fileEdits[id];
     save();
+    logLine('I', (old ? '替换资料 ' : '导入资料 ') + name + ext + ' · ' + fmtSize(meta.size) +
+      (stored ? (' · 存为 ' + stored.fileName) : ' · 网页库存'));
     lanHostMirrorFile(meta, file);
     return meta;
   }
@@ -3763,15 +3847,17 @@
         save();
       }
       const st = JSON.parse(Native.docStat(f.fileName) || '{}');
-      if (!st.ok || !Number(st.size)) { toast('文件不在本机了，可能已被清理'); return; }
+      if (!st.ok || !Number(st.size)) { toast('文件不在本机了，可能已被清理'); logLine('W', '外部打开失败，文件不在：' + f.fileName); return; }
       toast('正在用其他应用打开…');
       const out = JSON.parse(Native.openLocalDocEnd(f.fileName, f.mime || '') || '{}');
-      if (!out.ok) { toast('打不开：' + (out.error || '未知错误')); return; }
+      if (!out.ok) { toast('打不开：' + (out.error || '未知错误')); logLine('W', '外部打开失败：' + f.fileName + ' · ' + (out.error || '')); return; }
       f.externalAt = Number(out.mtime) || 0;
       f.externalSize = Number(out.size) || f.size;
       save();
+      logLine('I', '交给外部应用 ' + f.fileName + ' · ' + fmtSize(Number(out.size) || f.size));
       toast('已交给外部应用，改完保存后回到这里会自动同步');
     } catch (e) {
+      logLine('E', '交给外部应用失败：' + e.message);
       toast('交给外部应用打开失败：' + e.message);
     }
   }
@@ -3805,6 +3891,7 @@
     }
     if (synced) {
       save();
+      logLine('I', '外部改动已同步 ' + synced + ' 个文件');
       toast('已同步 ' + synced + ' 个在外部改过的文件');
       if (tab === 'files') renderFiles();
     }
@@ -3880,6 +3967,8 @@
       pendingSharedCheck = false;
       setTimeout(maybeOpenSharedImport, 80);
     }
+    // 从「我的」页打开的弹窗关掉后，行里的数字要跟着刷新（日志大小、垃圾站数量等）
+    if (tab === 'me') renderMe();
   }
 
   function openSheet() {
@@ -4787,11 +4876,15 @@
       db.trashCache.unshift(Object.assign({}, f, { kind: 'file', trashed: true, trashedAt: new Date().toISOString() }));
       delete db.fileEdits[id];
       save();
+      logLine('I', '移入垃圾站 ' + f.name + ' · ' + (f.fileName || '无文件'));
       toast('已移入垃圾站，可在「我的」里还原');
       closeModal();
       renderFiles();
       return;
     }
+    if (act === 'open-logs') { openLogs(); return; }
+    if (act === 'logs-refresh') { openLogs(); return; }
+    if (act === 'logs-clear') { clearLogs(); return; }
     if (act === 'open-docs-path') { openDocsPath(); return; }
     if (act === 'scan-docs') { scanDocs(); return; }
     if (act === 'import-orphans') { importOrphanDocs(); return; }
@@ -4840,6 +4933,7 @@
         try { Native.restoreDoc(x.fileName); } catch (e) {}
       }
       save();
+      logLine('I', '从垃圾站还原 ' + (x.name || x.title || x.id) + (x.kind === 'record' ? ' · 记录' : ' · 资料'));
       toast('已还原到资料库');
       if (!db.trashCache.length) fileTrashMode = false;
       renderFiles();
@@ -4862,11 +4956,15 @@
           }
           db.trashCache = db.trashCache.filter((x) => x.id !== id);
           save();
+          logLine('I', '彻底删除 ' + (isRec ? '记录' : '资料') + ' ' + (item && (item.name || item.title) || id));
           toast(db.trashCache.length ? '已彻底删除' : '垃圾站已空，已返回');
           if (!db.trashCache.length) fileTrashMode = false;
           if (tab === 'records') renderRecords();
           else renderFiles();
-        } catch (err) { toast('彻底删除失败：' + err.message); }
+        } catch (err) {
+          logLine('E', '彻底删除失败：' + err.message);
+          toast('彻底删除失败：' + err.message);
+        }
       })();
       return;
     }
@@ -6589,11 +6687,13 @@
     }
     if (moved) {
       save();
+      logLine('I', '存量迁移：' + moved + ' 份资料从网页库搬到本地文件夹');
       toast('已把 ' + moved + ' 份资料搬到本地文件夹');
     }
   }
 
   async function boot() {
+    initLogCapture();
     try {
       if (QB.hasNative() && window.Native.ready) Native.ready();
     } catch (e) {}
@@ -6611,6 +6711,8 @@
     const purgedTrash = pruneTrash();
     if (purgedTrash) save();
     showTab('files');
+    logLine('I', '启动 v' + appVersion() + ' · ' + (QB.hasNative() ? '安卓' : '网页') +
+      ' · 资料 ' + (db.filesCache || []).length + ' 份 / 记录 ' + (db.records || []).length + ' 条');
     // 老资料还在网页数据库里：闲下来时搬到文件系统，搬完就能删掉那套猜谜逻辑
     setTimeout(() => { migrateToFiles(); }, 1200);
     setTimeout(maybeOpenSharedImport, 500);
