@@ -3561,6 +3561,7 @@
       if (!out.ok) { toast('打不开：' + (out.error || '未知错误')); return; }
       f.nativeName = name;
       f.externalAt = Number(out.mtime) || 0;
+      f.externalSize = Number(out.size) || blob.size;
       save();
       toast('已交给外部应用，改完保存后回到这里会自动同步');
     } catch (e) {
@@ -3579,7 +3580,10 @@
       try {
         const s = JSON.parse(Native.docStat(f.nativeName) || '{}');
         if (!s.ok || !s.mtime) continue;
-        if (Number(s.mtime) <= Number(f.externalAt || 0) + 1500) continue;
+        // 时间没明显变、大小也没变 → 不是外部改的（刚写出去的 1.5 秒内是我们自己写的）
+        // 只看时间会漏掉「编辑器一打开就立刻保存」的情况，所以大小变化也算数
+        const grew = Number(s.size) !== Number(f.externalSize || 0);
+        if (!grew && Number(s.mtime) <= Number(f.externalAt || 0) + 1500) continue;
         if (Number(s.size) > 200 * 1024 * 1024) continue; // 异常大，跳过
         const parts = [];
         let off = 0;
@@ -3600,6 +3604,7 @@
         f.version = (Number(f.version) || 1) + 1;
         f.updatedAt = new Date().toISOString();
         f.externalAt = Number(s.mtime) || 0;
+        f.externalSize = blob.size;
         f._missing = false;
         synced++;
       } catch (e) {}

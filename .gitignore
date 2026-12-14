@@ -12,3 +12,7 @@ android/dist/
 tests/*.png
 tests/chrome-lan-*
 tests/chrome-pc-lan-*
+tests/doctester/.build/
+tests/doctester/dist/
+tests/shot-chrome-*
+tests/shot-data-*

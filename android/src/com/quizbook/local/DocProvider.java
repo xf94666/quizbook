@@ -51,8 +51,10 @@ public class DocProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         // 允许写：外部应用（WPS 等）改完可以直接保存回这个文件，App 再读回来同步
         boolean write = mode != null && (mode.contains("w") || mode.contains("+"));
-        return ParcelFileDescriptor.open(fileFor(uri),
-                write ? ParcelFileDescriptor.MODE_READ_WRITE : ParcelFileDescriptor.MODE_READ_ONLY);
+        int flags = write ? ParcelFileDescriptor.MODE_READ_WRITE : ParcelFileDescriptor.MODE_READ_ONLY;
+        // 「wt」是覆盖写：编辑器保存回原文件常用这个模式，不截断会留下旧内容的尾巴
+        if (write && mode.contains("t")) flags |= ParcelFileDescriptor.MODE_TRUNCATE;
+        return ParcelFileDescriptor.open(fileFor(uri), flags);
     }
 
     private static String typeForName(String name) {
