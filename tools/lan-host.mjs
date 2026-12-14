@@ -153,7 +153,7 @@ function info() {
     accountId: state.accountId || '',
     // 配对码只在本机页面显示（/host/info），对外不公开
     port: PORT,
-    version: '0.4.6',
+    version: '0.4.7',
     records: store.records.length,
     files: store.files.length,
   };

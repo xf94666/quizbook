@@ -1147,6 +1147,7 @@ await sleep(200);
 await evalJs(`(() => {
   window.__extFiles = {};
   window.__extCalls = [];
+  window.__logs = ['11:00:00 [I] 启动 v0.4.6 · 安卓 · 资料 0 份 / 记录 0 条'];
   window.Native = {
     api: () => '{}',
     server: () => location.origin,
@@ -1210,6 +1211,19 @@ await evalJs(`(() => {
       files: Object.keys(window.__extFiles).map((n) => ({ name: n, size: window.__extFiles[n].b64.length, mtime: window.__extFiles[n].mtime })),
     }),
     docsDirPath: () => JSON.stringify({ path: '/mock/docs', trash: '/mock/docs/trash' }),
+    logLine: (lv, msg) => {
+      window.__logs.push('11:00:00 [' + lv + '] ' + msg);
+      return JSON.stringify({ ok: true });
+    },
+    logRead: (n) => JSON.stringify({
+      ok: true, path: '/mock/logs', days: 30,
+      text: window.__logs.slice(-(n || 300)).join('\\n'), lines: window.__logs.length,
+    }),
+    logInfo: () => JSON.stringify({
+      ok: true, path: '/mock/logs', files: window.__logs.length ? 1 : 0,
+      size: window.__logs.join('\\n').length, days: 30,
+    }),
+    logClear: () => { window.__logs = []; return JSON.stringify({ ok: true }); },
   };
   return true;
 })()`);
@@ -1263,13 +1277,22 @@ await sleep(300);
 const meRows = await evalJs(`(() => {
   const a = document.querySelector('[data-act="open-docs-path"]');
   const b = document.querySelector('[data-act="scan-docs"]');
-  return JSON.stringify({ has: !!a && !!b, text: (a ? a.textContent : '') + '|' + (b ? b.textContent : '') });
+  const c = document.querySelector('[data-act="open-logs"]');
+  return JSON.stringify({ has: !!a && !!b, logs: !!c, text: (a ? a.textContent : '') + '|' + (b ? b.textContent : '') + '|' + (c ? c.textContent : '') });
 })()`);
 check('我的页有存储位置和扫描入口', JSON.parse(meRows).has, meRows);
+check('我的页有运行日志入口', JSON.parse(meRows).logs, meRows);
 await evalJs(`(() => { const a = document.querySelector('[data-act="open-docs-path"]'); if (a) a.click(); return true; })()`);
 await sleep(300);
 const pathTxt = await evalJs(`String((document.getElementById('modalBody') || {}).textContent || '')`);
 check('存储位置弹窗显示真实路径', /mock\/docs/.test(pathTxt), pathTxt);
+await evalJs(`(() => { const b = document.querySelector('#modalBody [data-act="close-modal"]'); if (b) b.click(); return true; })()`);
+await sleep(200);
+
+await evalJs(`(() => { const a = document.querySelector('[data-act="open-logs"]'); if (a) a.click(); return true; })()`);
+await sleep(300);
+const logTxt = await evalJs(`String((document.getElementById('modalBody') || {}).textContent || '')`);
+check('运行日志弹窗显示路径和最近日志', /mock\/logs/.test(logTxt) && /启动 v0\.4\./.test(logTxt), logTxt.slice(0, 400));
 await evalJs(`(() => { const b = document.querySelector('#modalBody [data-act="close-modal"]'); if (b) b.click(); return true; })()`);
 await sleep(200);
 await click('#tabs button[data-tab="files"]');

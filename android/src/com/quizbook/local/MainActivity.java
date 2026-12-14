@@ -51,11 +51,17 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
@@ -75,6 +81,11 @@ public class MainActivity extends Activity {
     private LanDiscovery lanDiscovery;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<SharedItem> sharedItems = new ArrayList<>();
+    // 运行日志：保留 30 天，单日文件 512 KB，超了只留最新一半
+    private static final int LOG_KEEP_DAYS = 30;
+    private static final long LOG_DAY_MAX = 512L * 1024;
+    private static final long LOG_DAY_KEEP = 256L * 1024;
+    private long lastLogPrune = 0;
 
     private static final class SharedItem {
         String token;
@@ -1140,6 +1151,96 @@ public class MainActivity extends Activity {
             }
         }
 
+        // ── 运行日志 ────────────────────────────────────────────────
+        /** 追加一行日志：按天分文件，单日超 512 KB 只留最新一半，30 天自动清 */
+        @JavascriptInterface
+        public String logLine(String level, String msg) {
+            try {
+                long now = System.currentTimeMillis();
+                File f = new File(logsDir(), logFileName(now));
+                String lv = (level == null || level.isEmpty()) ? "I" : level.substring(0, 1).toUpperCase();
+                String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date(now))
+                        + " [" + lv + "] " + (msg == null ? "" : msg.replace("\n", " / ")) + "\n";
+                FileOutputStream fos = new FileOutputStream(f, true);
+                fos.write(line.getBytes("UTF-8"));
+                fos.close();
+                if (f.length() > LOG_DAY_MAX) trimLog(f);
+                if (now - lastLogPrune > 6L * 60 * 60 * 1000) {
+                    lastLogPrune = now;
+                    pruneLogs();
+                }
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                return err("写日志失败：" + e.getMessage());
+            }
+        }
+
+        /** 读最近日志，给「我的」页的日志弹窗用 */
+        @JavascriptInterface
+        public String logRead(int maxLines) {
+            try {
+                int limit = maxLines <= 0 ? 300 : Math.min(maxLines, 2000);
+                File[] fs = logFiles();
+                StringBuilder all = new StringBuilder();
+                // 从最新往前读，够行数就停，别把 30 天全读进来
+                for (int i = fs.length - 1; i >= 0; i--) {
+                    if (!fs[i].isFile()) continue;
+                    all.insert(0, readTextFile(fs[i]));
+                    if (all.length() > limit * 240 + 100000) break;
+                }
+                String[] lines = all.toString().split("\n");
+                int from = Math.max(0, lines.length - limit);
+                StringBuilder out = new StringBuilder();
+                for (int i = from; i < lines.length; i++) out.append(lines[i]).append('\n');
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("text", out.toString());
+                o.put("lines", lines.length - from);
+                o.put("days", LOG_KEEP_DAYS);
+                o.put("path", logsDir().getAbsolutePath());
+                return o.toString();
+            } catch (Exception e) {
+                return err("读日志失败：" + e.getMessage());
+            }
+        }
+
+        /** 「我的」页显示日志占用：文件数、总大小、保留天数 */
+        @JavascriptInterface
+        public String logInfo() {
+            try {
+                File[] fs = logsDir().listFiles();
+                long size = 0;
+                int files = 0;
+                if (fs != null) {
+                    for (File f : fs) {
+                        if (f.isFile()) { files++; size += f.length(); }
+                    }
+                }
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("path", logsDir().getAbsolutePath());
+                o.put("files", files);
+                o.put("size", size);
+                o.put("days", LOG_KEEP_DAYS);
+                return o.toString();
+            } catch (Exception e) {
+                return err("统计日志失败：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String logClear() {
+            try {
+                File[] fs = logsDir().listFiles();
+                if (fs != null) {
+                    for (File f : fs) if (f.isFile()) f.delete();
+                }
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                return err("清空日志失败：" + e.getMessage());
+            }
+        }
+
         @JavascriptInterface
         public void openUrl(String url) {
             try {
@@ -1282,6 +1383,68 @@ public class MainActivity extends Activity {
         File dir = new File(docsDir(), "trash");
         if (!dir.exists()) dir.mkdirs();
         return dir;
+    }
+
+    /** 运行日志目录：应用私有 files/logs，卸载一起消失 */
+    private File logsDir() {
+        File dir = new File(getFilesDir(), "logs");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private String logFileName(long now) {
+        return "app-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(now)) + ".log";
+    }
+
+    /** 按文件名升序（等于按日期升序） */
+    private File[] logFiles() {
+        File[] fs = logsDir().listFiles();
+        if (fs == null) fs = new File[0];
+        Arrays.sort(fs, new Comparator<File>() {
+            @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); }
+        });
+        return fs;
+    }
+
+    private String readTextFile(File f) {
+        try {
+            return readAll(new FileInputStream(f));
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 单日文件超上限：只留文件尾部 LOG_DAY_KEEP 字节，并从整行开始 */
+    private void trimLog(File f) throws Exception {
+        long len = f.length();
+        long start = len - LOG_DAY_KEEP;
+        if (start < 0) start = 0;
+        byte[] keep = new byte[(int) (len - start)];
+        RandomAccessFile raf = new RandomAccessFile(f, "r");
+        raf.seek(start);
+        int n = 0;
+        while (n < keep.length) {
+            int r = raf.read(keep, n, keep.length - n);
+            if (r <= 0) break;
+            n += r;
+        }
+        raf.close();
+        int off = 0;
+        while (off < n && keep[off] != '\n') off++;
+        if (off < n) off++;
+        FileOutputStream w = new FileOutputStream(f, false);
+        w.write(keep, off, n - off);
+        w.close();
+    }
+
+    /** 删掉超过 30 天的日志文件 */
+    private void pruneLogs() {
+        File[] fs = logsDir().listFiles();
+        if (fs == null) return;
+        long cutoff = System.currentTimeMillis() - LOG_KEEP_DAYS * 24L * 60 * 60 * 1000;
+        for (File f : fs) {
+            if (f.isFile() && f.lastModified() < cutoff) f.delete();
+        }
     }
 
     private String safeName(String name) {
