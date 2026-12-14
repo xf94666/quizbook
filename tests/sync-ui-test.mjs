@@ -93,8 +93,8 @@ async function openPage(tag, cdpPort, width, height) {
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
   for (let i = 0; i < 50; i++) {
-    const ready = await evalJs('document.body && document.body.innerText ? document.body.innerText.trim().length : 0').catch(() => 0);
-    if (ready > 10) break;
+    const ready = await evalJs('!!(document.querySelector(".auth-wrap") || document.querySelector("#view .top"))').catch(() => false);
+    if (ready) break;
     await sleep(200);
   }
   await sleep(400);

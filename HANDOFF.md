@@ -2,7 +2,7 @@
 
 ## 现在的状态
 
-版本 `0.5.0`。网页端/安卓 WebView 已恢复“服务器账号登录”，并新增同账号多设备的同步指针：
+版本 `0.5.1`。网页端/安卓 WebView 已恢复“服务器账号登录”，并新增同账号多设备的同步指针：
 
 - 每个账号私有；同一账号可在多台设备登录。
 - 服务器只存每账号的 SHA-256 数据指纹、递增 seq、时间、设备名，以及每台设备上次同步到的指纹；不存记录/资料正文。
@@ -10,46 +10,50 @@
 - 登录后可将未登录时留在 `qb.local.v1` 的记录/文件元数据“复制”进当前账号；不删除本机模式数据。
 - 资料默认 `private`，分类接口按账号过滤；账号 B 看不到账号 A 的资料和分类名。
 
+HTTP 侧已加固：登录失败按 IP + 账号各限流、账号连错 10 次锁 10 分钟；JSON API 不再接受 `?token=`（只有 raw/marked 文件流可以）；去通配 CORS；响应带 nosniff / DENY / no-referrer / HSTS；可用 `QUIZBOOK_HOST` 只绑回环。
+
 不登录仍能用：启动时探测 `/auth/status`，连不上或接口不可用就落回 `qb.local.v1` 本机模式。
 
 ## 跑起来
 
 ```powershell
-node server/server.js          # 8730，监听 0.0.0.0
-# 打开 http://127.0.0.1:8730/
+$env:QUIZBOOK_HOST = "127.0.0.1"   # 只给本机反向代理/Tailscale 用；局域网直连填 0.0.0.0
+node server/server.js              # 默认端口 8730
 ```
 
-第一个账号直接创建（名字 + 6 位 PIN）；之后加入需要控制台打印的邀请码（`data/invite.txt`）。
+首个账号直接创建（名字 + 6 位 PIN）；之后加入需要控制台打印的邀请码（`data/invite.txt`）。
+
+没有域名就用 Tailscale Serve 发受信任 HTTPS：`tailscale serve --bg 8730`，得到 `https://<机器名>.<tailnet>.ts.net`。Tailscale 只装操作系统，不嵌入 App；手机等客户端要在线同一 tailnet。Serve 只在 tailnet 内，Funnel 保持关闭。
+
+## 远端测试实例
+
+- 已用用户提供的部署密钥装到一台阿里云 Linux 3 测试机；项目在 `/opt/quizbook-test`，systemd 服务 `quizbook-test`，非 root 用户 `quizbook`。
+- **只监听 `127.0.0.1:18730`**，不占公网端口，也不碰现有 8899/8788 的 Node 服务；数据 `/opt/quizbook-test/data`。
+- 从本机访问需 SSH 隧道：`ssh -i <本地部署密钥> -N -L 18730:127.0.0.1:18730 root@<测试机>`，然后开 `http://127.0.0.1:18730/`。
+- 测试数据已清空，打开是“创建第一个账号”。远端 Node 复用 `/opt/daily-plan/runtime/node/bin/node`（v22.11）；换生产机建议装独立 Node。
+- 具体主机/IP、密钥路径不写进仓库；只在用户现场资料里。
 
 ## 代码位置
 
+- `server/server.js`：账号/同步/文件路由；`HOST` 回环开关、账号锁定、URL token 限制、安全头。
 - `server/lib/sync.js`：指针读写、check/commit CAS、设备表（`data/sync/<uid>.json`）。
-- `server/server.js`：`/api/v1/sync/state|check|commit`；`/categories` 传 user。
 - `server/lib/files.js`：上传默认 `private`；`categories(dataDir, user)` 按可读权限过滤。
-- `web/js/sha256.js`：纯 JS SHA-256（安卓页面是 `https://app.local/` 本地 assets，预计安全上下文；桌面 `http://局域网IP` 不是，`crypto.subtle` 不可用）。
+- `web/js/sha256.js`：纯 JS SHA-256（桌面 `http://局域网IP` 不是安全上下文；安卓 `https://app.local/` 预计可用 WebCrypto）。
 - `web/js/app.js`：`isLoggedIn`、`getDevice`、`syncFingerprint`、`checkSync/commitSync`、`enterUser/enterLocal`、`syncCardHtml`、`openSyncPanel`、`importLegacyData`。
 - `web/js/net.js`：HTTP 错误保留 `err.body/data`，commit 409 才能拿到 stale 的最新指针。
-- `tests/sync-test.mjs`：22 条服务端断言。
-- `tests/sync-ui-test.mjs`：20 条双浏览器断言，含登录、刷新保持、并入旧数据、B 设备改名/以本机为准、A 看到服务器较新、390px 无溢出。
-- `tests/ui-test-local.mjs`：纯静态服务，专测“没有账号接口时落回本机模式”，113 条。
 
 ## 验证过的
 
-`node tests/sync-test.mjs`、`node tests/sync-ui-test.mjs`、`node tests/ui-test-local.mjs` 全绿；截图在 `tests/sync-*.png`（已被 .gitignore 排除）。
+- `node tests/security-test.mjs`：11/11（回环、安全头、URL token 限制、账号锁定）
+- `node tests/sync-test.mjs`：22/22
+- `node tests/sync-ui-test.mjs`：20/20（双浏览器、登录、刷新保持、并旧数据、以本机为准、390px）
+- `node tests/ui-test-local.mjs`：113/113（无账号接口时落回本机）
+- 远端冒烟：注册/me/check/commit 通过，页面 200；截图 `tests/remote-login.png`。
 
-## 下一阶段：端到端加密（只有设计，没有实现）
+## 下一阶段 / 坑
 
-- 文档：`docs/端到端加密设计.md`（v0.1，2026-12-15）。
-- 核心结论：浏览器页面本身走 HTTP 时，主动 MITM 能改 JS，E2EE 只能防被动嗅探；安卓壳用 `https://app.local/` 本地 assets 才适合“HTTP API + 应用层加密”。
-- 推荐：先固定服务器公钥 + 设备密钥 + 挑战登录（PIN 不上网），再按需做 AMK/恢复码/加密快照；只防嗅探优先上自签 HTTPS + 固定证书。
-- 未实现，待定：服务器是否可信、网页是否必须支持 HTTP、恢复码 vs 旧设备批准、是否保留 PIN 登录。
-
-## 还没做 / 坑
-
-- **只比对，不搬运内容**。新设备登录同账号看到的是空库；要真正拉取记录，得另做服务端加密快照，这次故意没做。
-- 指纹覆盖 records、categories、files/trash 元数据、fileEdits/fileMarks/notes/wrong；不含 attempts、banks 和设置。
-- 保存后 2.5 秒防抖检查；`syncBusy` 期间手动“立即检查”会直接返回，不会排队。
-- token 是无状态 HMAC、30 天，没有单设备注销；退出登录只清本机。
-- 账号数据按 `qb.v1` / `qb.v1:<uid>` 分开；安卓文件原件仍在共享的 `files/docs/`，同一设备多账号时文件本体不按账号分目录。为此登录账号后“扫描本地文件”入口已关闭，避免把别的账号的文件登记进来。
-- 安卓 APK 未重新打包；打包脚本会把 `web/` 整体拷进 assets，`server.txt` 决定默认服务器地址。
-- 没做邀请码页面/账号管理；邀请码只能看服务器控制台或 `data/invite.txt`。
+- **只比对，不搬运内容**。新设备登录同账号看到的是空库；要真正拉取记录，得做服务端加密快照（设计见 `docs/端到端加密设计.md`，未实现）。
+- 远端 Tailscale 未装；本机 Tailscale 处于 logged out / 控制面超时，Serve 尚未启用。要手机直连，先解决 Tailscale 登录，再在测试机装 Tailscale 并 `serve --bg 18730`。
+- token 仍是无状态 HMAC、30 天，没有单设备注销；账号锁定只存在内存，重启服务会清空。
+- 安卓 APK 未重新打包；打包脚本会把 `web/` 拷进 assets，`server.txt` 决定默认地址。
+- 同一设备多账号时文件原件仍在共享 `files/docs/`，登录账号后“扫描本地文件”已关闭。
