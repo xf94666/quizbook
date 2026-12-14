@@ -10,6 +10,15 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Android 11+ 的包可见性：不声明就查不到别的应用能不能打开文档，
+         「用其他应用打开」会误判成「没有能打开这种文件的应用」。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+
     <application
         android:label="资料与记录"
         android:icon="@mipmap/ic_launcher"
