@@ -1152,26 +1152,36 @@ await evalJs(`(() => {
     server: () => location.origin,
     version: () => '0.4.6',
     sharedInfo: () => '[]',
-    openLocalDocBegin: (name) => {
-      window.__extFiles[name] = { b64: '', mtime: 0 };
-      window.__extCalls.push({ ev: 'begin', name: name });
-      return JSON.stringify({ ok: true, size: 0 });
+    saveDocBegin: (name) => {
+      window.__extFiles[name] = { b64: '', mtime: Date.now(), trashed: false };
+      window.__extCalls.push({ ev: 'save-begin', name: name });
+      return JSON.stringify({ ok: true });
     },
-    appendLocalDoc: (name, b64) => {
-      const f = window.__extFiles[name] || (window.__extFiles[name] = { b64: '', mtime: 0 });
+    saveDocChunk: (name, b64) => {
+      const f = window.__extFiles[name] || (window.__extFiles[name] = { b64: '', mtime: Date.now(), trashed: false });
       f.b64 += b64;
-      window.__extCalls.push({ ev: 'chunk', name: name, len: b64.length });
+      f.mtime = Date.now();
+      window.__extCalls.push({ ev: 'save-chunk', name: name, len: b64.length });
       return JSON.stringify({ ok: true, size: f.b64.length });
+    },
+    saveDocFinish: (name) => {
+      const f = window.__extFiles[name];
+      if (!f) return JSON.stringify({ ok: false, error: '文件不在' });
+      f.mtime = Date.now();
+      window.__extCalls.push({ ev: 'save-finish', name: name, len: f.b64.length });
+      return JSON.stringify({ ok: true, file: name, size: f.b64.length, mtime: f.mtime });
     },
     openLocalDocEnd: (name, mime) => {
       const f = window.__extFiles[name];
+      if (!f) return JSON.stringify({ ok: false, error: '文件不在' });
       f.mtime = Date.now();
       window.__extCalls.push({ ev: 'end', name: name, mime: mime, len: f.b64.length });
       return JSON.stringify({ ok: true, file: name, mtime: f.mtime, size: f.b64.length });
     },
     docStat: (name) => {
       const f = window.__extFiles[name];
-      return JSON.stringify({ ok: !!f, size: f ? f.b64.length : 0, mtime: f ? f.mtime : 0 });
+      if (!f || f.trashed) return JSON.stringify({ ok: false, size: 0, mtime: 0 });
+      return JSON.stringify({ ok: true, size: f.b64.length, mtime: f.mtime });
     },
     readDocChunk: (name, off, len) => {
       const f = window.__extFiles[name];
@@ -1179,6 +1189,27 @@ await evalJs(`(() => {
       const s = f.b64.slice(off, off + len);
       return JSON.stringify({ ok: true, data: s, read: s.length, total: f.b64.length });
     },
+    trashDoc: (name) => {
+      const f = window.__extFiles[name];
+      if (!f) return JSON.stringify({ ok: false });
+      f.trashed = true;
+      return JSON.stringify({ ok: true });
+    },
+    restoreDoc: (name) => {
+      const f = window.__extFiles[name];
+      if (!f) return JSON.stringify({ ok: false });
+      f.trashed = false;
+      return JSON.stringify({ ok: true });
+    },
+    purgeDoc: (name) => {
+      delete window.__extFiles[name];
+      return JSON.stringify({ ok: true });
+    },
+    listDocs: () => JSON.stringify({
+      dir: '/mock/docs', trash: '/mock/docs/trash',
+      files: Object.keys(window.__extFiles).map((n) => ({ name: n, size: window.__extFiles[n].b64.length, mtime: window.__extFiles[n].mtime })),
+    }),
+    docsDirPath: () => JSON.stringify({ path: '/mock/docs', trash: '/mock/docs/trash' }),
   };
   return true;
 })()`);
@@ -1193,7 +1224,17 @@ const extCall = await evalJs(`JSON.stringify({ calls: window.__extCalls, key: Ob
 const extCallO = JSON.parse(extCall);
 const extEnd = extCallO.calls.find((c) => c.ev === 'end') || {};
 check('点 Word 卡片会交给外部应用（模拟桥）',
-  extCallO.calls.length > 0 && extEnd.len > 0 && extCallO.key.indexOf(docxId) >= 0, extCall);
+  extCallO.calls.length > 0 && !!extEnd.name && extEnd.name.indexOf(docxId) >= 0, extCall);
+
+const storedMeta = await evalJs(`(() => {
+  const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}');
+  const f = (d.filesCache || []).find((x) => x.id === '${docxId}') || {};
+  return JSON.stringify({ name: f.fileName || '', size: f.size || 0, mtime: f.mtime || 0,
+    saved: window.__extCalls.filter((c) => c.ev === 'save-finish').length });
+})()`);
+const storedO = JSON.parse(storedMeta);
+check('资料落成真文件，库里只存 fileName/size/mtime',
+  /\.docx$/.test(storedO.name) && storedO.size > 0 && storedO.mtime > 0 && storedO.saved > 0, storedMeta);
 
 await evalJs(`(() => {
   const k = Object.keys(window.__extFiles)[0];
@@ -1216,6 +1257,23 @@ check('外部改完回到应用会自动同步',
   syncedO.v > syncedO.before && syncedO.size !== JSON.parse(docxVersionBefore).size && /已同步/.test(syncedO.toast), synced);
 await click('#tabs button[data-tab="files"]');
 await sleep(250);
+
+await click('#tabs button[data-tab="me"]');
+await sleep(300);
+const meRows = await evalJs(`(() => {
+  const a = document.querySelector('[data-act="open-docs-path"]');
+  const b = document.querySelector('[data-act="scan-docs"]');
+  return JSON.stringify({ has: !!a && !!b, text: (a ? a.textContent : '') + '|' + (b ? b.textContent : '') });
+})()`);
+check('我的页有存储位置和扫描入口', JSON.parse(meRows).has, meRows);
+await evalJs(`(() => { const a = document.querySelector('[data-act="open-docs-path"]'); if (a) a.click(); return true; })()`);
+await sleep(300);
+const pathTxt = await evalJs(`String((document.getElementById('modalBody') || {}).textContent || '')`);
+check('存储位置弹窗显示真实路径', /mock\/docs/.test(pathTxt), pathTxt);
+await evalJs(`(() => { const b = document.querySelector('#modalBody [data-act="close-modal"]'); if (b) b.click(); return true; })()`);
+await sleep(200);
+await click('#tabs button[data-tab="files"]');
+await sleep(200);
 
 const overflow = await evalJs('document.documentElement.scrollWidth - window.innerWidth');
 check('390px 无横向溢出', overflow <= 1, String(overflow));

@@ -345,19 +345,43 @@
       (saveBtn ? '<button class="btn primary" data-act="draft-save">保存修改</button>' : '') + '</div>');
   }
 
-  // ── 本机文件库（IndexedDB，存原始 Blob）──────────────────
+  // ── 本机文件：安卓上就是 docs/ 里的真文件，网页版退回 IndexedDB ──────
+  // 资料本体不再塞进浏览器数据库：导入时直接写盘，元数据只记 fileName / size / mtime。
+  // 这样「用其他应用打开」不用再导出一次，也不存在两份副本谁改了的猜谜。
   const LOCAL_DB = 'quizbook-local';
   const LOCAL_STORE = 'files';
   let localDbPromise = null;
-  // 本次会话里还活着的 blob 地址：blob URL 只能在创建它的页面里用，
-  // 重启后即使字段还在也是死链，靠这个集合判断要不要重建
+  // 本次会话里还活着的 blob 地址：blob URL 只能在创建它的页面里用
   const liveBlobUrls = new Set();
+  const DOC_CHUNK = 1024 * 1024;
+  // 读出来的内容留一份在内存，PDF 来回翻不用每次重读几十 MB
+  const blobCache = new Map();
+
   function blobUrlFor(blob) {
     const u = URL.createObjectURL(blob);
     liveBlobUrls.add(u);
     return u;
   }
 
+  function docsNative() {
+    return !!(QB.hasNative() && window.Native && Native.saveDocBegin
+      && Native.saveDocChunk && Native.saveDocFinish && Native.readDocChunk && Native.docStat);
+  }
+
+  // 一个资料一个文件：id_名字.docx，带扩展名，外部应用才认得出格式
+  function docFileName(id, name, ext) {
+    const e = String(ext || '').replace(/[^a-z0-9.]/gi, '');
+    const base = String(name || 'file').replace(/[\\/:*?"<>|\r\n]/g, '_').slice(-60);
+    const tail = e && e.charAt(0) !== '.' ? '.' + e : e;
+    return (String(id || 'x') + '_' + base + tail).slice(-90);
+  }
+
+  function findMeta(id) {
+    return (db.filesCache || []).find((x) => x.id === id)
+      || (db.trashCache || []).find((x) => x.id === id) || null;
+  }
+
+  // 旧路径：网页版用；安卓上只在迁移前的老数据里才读得到
   function openLocalDb() {
     if (localDbPromise) return localDbPromise;
     localDbPromise = new Promise((resolve, reject) => {
@@ -374,7 +398,7 @@
     return localDbPromise;
   }
 
-  function localPut(rec) {
+  function idbPut(rec) {
     return openLocalDb().then((d) => new Promise((resolve, reject) => {
       const tx = d.transaction(LOCAL_STORE, 'readwrite');
       tx.objectStore(LOCAL_STORE).put(rec);
@@ -383,7 +407,7 @@
     }));
   }
 
-  function localGet(id) {
+  function idbGet(id) {
     return openLocalDb().then((d) => new Promise((resolve, reject) => {
       const tx = d.transaction(LOCAL_STORE, 'readonly');
       const req = tx.objectStore(LOCAL_STORE).get(id);
@@ -392,7 +416,7 @@
     }));
   }
 
-  function localDelete(id) {
+  function idbDelete(id) {
     return openLocalDb().then((d) => new Promise((resolve, reject) => {
       const tx = d.transaction(LOCAL_STORE, 'readwrite');
       tx.objectStore(LOCAL_STORE).delete(id);
@@ -401,22 +425,102 @@
     }));
   }
 
-  async function hydrateLocalFiles() {
-    try {
-      await openLocalDb();
-      const all = (db.filesCache || []).concat(db.trashCache || []);
-      for (const f of all) {
-        // 只信任本次会话创建过的 blob 地址；从存储里读回来的旧地址一定已经失效
-        const usable = f._url && liveBlobUrls.has(f._url);
-        if (!usable) {
-          const rec = await localGet(f.id);
-          if (rec && rec.blob) { f._url = blobUrlFor(rec.blob); f._missing = false; }
-          else { f._url = ''; f._missing = true; }
-        }
-      }
-    } catch (e) {
-      toast('本机文件库打开失败：' + e.message);
+  // 把内容分块写成真文件，返回它落在磁盘上的信息
+  async function writeDocFile(id, name, ext, blob) {
+    if (!docsNative()) throw new Error('网页版没有本地文件夹');
+    const fileName = docFileName(id, name, ext);
+    const r0 = JSON.parse(Native.saveDocBegin(fileName) || '{}');
+    if (!r0.ok) throw new Error(r0.error || '准备文件失败');
+    for (let off = 0; off < blob.size; off += DOC_CHUNK) {
+      const b64 = await fileToBase64(blob.slice(off, off + DOC_CHUNK));
+      const r = JSON.parse(Native.saveDocChunk(fileName, b64) || '{}');
+      if (!r.ok) throw new Error(r.error || '写入失败');
     }
+    const fin = JSON.parse(Native.saveDocFinish(fileName) || '{}');
+    if (!fin.ok) throw new Error(fin.error || '保存失败');
+    return {
+      fileName: fin.file || fileName,
+      size: Number(fin.size) || blob.size,
+      mtime: Number(fin.mtime) || 0,
+    };
+  }
+
+  async function readDocFile(f) {
+    const name = f && f.fileName;
+    if (!name || !docsNative()) return null;
+    try {
+      const st = JSON.parse(Native.docStat(name) || '{}');
+      if (!st.ok || !Number(st.size)) return null;
+      const key = name + ':' + Number(st.size) + ':' + Number(st.mtime);
+      const hit = blobCache.get(f.id);
+      if (hit && hit.key === key) return hit.blob;
+      const parts = [];
+      let off = 0;
+      while (true) {
+        const r = JSON.parse(Native.readDocChunk(name, off, DOC_CHUNK) || '{}');
+        if (!r.ok) break;
+        if (r.data) parts.push(b64ToBytes(r.data));
+        off += Number(r.read) || 0;
+        if (!(Number(r.read) > 0) || off >= Number(r.total || st.size)) break;
+      }
+      if (!parts.length) return null;
+      const blob = new Blob(parts, { type: f.mime || 'application/octet-stream' });
+      blobCache.set(f.id, { blob, key });
+      if (blobCache.size > 6) blobCache.delete(blobCache.keys().next().value);
+      return blob;
+    } catch (e) { return null; }
+  }
+
+  async function localPut(rec) {
+    if (docsNative()) return true;   // 安卓上不再把文件塞进网页数据库
+    return idbPut(rec);
+  }
+
+  async function localGet(id) {
+    const f = findMeta(id);
+    if (f && f.fileName && docsNative()) {
+      const blob = await readDocFile(f);
+      if (blob) return { id: id, blob: blob };
+    }
+    return idbGet(id);   // 迁移前的老数据还在库里
+  }
+
+  async function localDelete(id) {
+    const f = findMeta(id);
+    if (f && f.fileName && docsNative()) {
+      try { JSON.parse(Native.trashDoc(f.fileName) || '{}'); } catch (e) {}
+    }
+    return idbDelete(id);
+  }
+
+  async function hydrateLocalFiles() {
+    const all = (db.filesCache || []).concat(db.trashCache || []);
+    for (const f of all) {
+      if (f.fileName && docsNative()) {
+        try {
+          const st = JSON.parse(Native.docStat(f.fileName) || '{}');
+          f._missing = !(st.ok && Number(st.size) > 0);
+        } catch (e) { f._missing = true; }
+      } else {
+        const rec = await idbGet(f.id);
+        f._missing = !(rec && rec.blob);
+      }
+    }
+  }
+
+  async function fileBlob(f) {
+    const rec = await localGet(f.id);
+    return rec && rec.blob ? rec.blob : null;
+  }
+
+  async function fileUrl(f) {
+    if (!f) return '';
+    if (f._url && liveBlobUrls.has(f._url)) return f._url;
+    const blob = await fileBlob(f);
+    if (!blob) { f._missing = true; return ''; }
+    f._url = blobUrlFor(blob);
+    f._missing = false;
+    return f._url;
   }
 
   function saveAuth() {
@@ -1180,6 +1284,88 @@
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
+  function mimeForExt(ext) {
+    const m = {
+      '.pdf': 'application/pdf',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+      '.txt': 'text/plain', '.md': 'text/markdown',
+    };
+    return m[ext] || 'application/octet-stream';
+  }
+
+  // 「我的」→ 存储位置：只读展示，路径不可改
+  async function openDocsPath() {
+    if (!docsNative()) { toast('网页版没有本地文件夹，资料存在浏览器数据库里'); return; }
+    try {
+      const p = JSON.parse(Native.docsDirPath() || '{}');
+      const listed = JSON.parse(Native.listDocs() || '{}');
+      const files = listed.files || [];
+      const total = files.reduce((n, x) => n + (Number(x.size) || 0), 0);
+      openModal('<h3>存储位置</h3>' +
+        '<div class="sub">资料原件就是这里的真文件，不在浏览器数据库里</div>' +
+        '<div class="path-box"><b>资料</b><div class="path-text">' + esc(p.path || '') + '</div></div>' +
+        '<div class="path-box"><b>垃圾站</b><div class="path-text">' + esc(p.trash || '') + '</div></div>' +
+        '<div class="sub">当前有 ' + files.length + ' 个文件，共 ' + esc(fmtSize(total)) + '</div>' +
+        '<div class="hint">这是应用私有目录，Android 11 以后系统文件管理器看不到它；要用别的应用打开，在资料卡片上点「用其他应用打开」。</div>' +
+        '<div class="actions"><button class="btn" data-act="close-modal">关闭</button></div>');
+    } catch (e) { toast('读取路径失败：' + e.message); }
+  }
+
+  // 「我的」→ 扫描：文件还在、库里没有的，扫出来重新登记
+  async function scanDocs() {
+    if (!docsNative()) { toast('网页版没有本地文件夹'); return; }
+    try {
+      const listed = JSON.parse(Native.listDocs() || '{}');
+      const files = listed.files || [];
+      const known = new Set((db.filesCache || []).concat(db.trashCache || [])
+        .map((f) => f.fileName).filter(Boolean));
+      const unknown = files.filter((x) => !known.has(x.name));
+      if (!unknown.length) { toast('没有多余文件，库里都登记过了'); return; }
+      openModal('<h3>发现 ' + unknown.length + ' 个没登记的文件</h3>' +
+        '<div class="sub">这些文件在本地文件夹里，但资料库里没有它们</div>' +
+        '<div class="orphan-list">' + unknown.slice(0, 12).map((x) =>
+          '<div class="pick-row"><span>' + esc(x.name) + '</span><em>' + esc(fmtSize(Number(x.size) || 0)) + '</em></div>').join('') + '</div>' +
+        (unknown.length > 12 ? '<div class="hint">还有 ' + (unknown.length - 12) + ' 个…</div>' : '') +
+        '<div class="actions"><button class="btn" data-act="close-modal">先不管</button>' +
+        '<button class="btn primary" data-act="import-orphans">全部登记为资料</button></div>');
+    } catch (e) { toast('扫描失败：' + e.message); }
+  }
+
+  async function importOrphanDocs() {
+    if (!docsNative()) return;
+    try {
+      const listed = JSON.parse(Native.listDocs() || '{}');
+      const files = listed.files || [];
+      const known = new Set((db.filesCache || []).concat(db.trashCache || [])
+        .map((f) => f.fileName).filter(Boolean));
+      let n = 0;
+      files.forEach((x) => {
+        if (known.has(x.name)) return;
+        const m = /^([A-Za-z0-9]+)_(.*)$/.exec(x.name);
+        const id = m ? m[1] : uid();
+        const rest = m ? m[2] : x.name;
+        const ext = localExt(rest);
+        if (['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.txt', '.md'].indexOf(ext) < 0) return;
+        if ((db.filesCache || []).some((y) => y.id === id)) return;
+        const now = new Date().toISOString();
+        db.filesCache.push({
+          id: id, no: nextLocalNo(), code: nextLocalCode(), createdAt: now,
+          ownerId: 'local', visibility: 'private',
+          name: rest.slice(0, rest.length - ext.length) || rest,
+          ext: ext, mime: mimeForExt(ext),
+          size: Number(x.size) || 0, mtime: Number(x.mtime) || 0,
+          category: '待分类', tags: [], note: '', version: 1, updatedAt: now,
+          __local: true, fileName: x.name,
+        });
+        n++;
+      });
+      if (n) { save(); toast('已登记 ' + n + ' 份资料'); closeModal(); showTab('files'); }
+      else toast('没有可登记的文件');
+    } catch (e) { toast('登记失败：' + e.message); }
+  }
+
   function meRow(ic, title, sub, act, value, extra) {
     return '<div class="setting-row"' + (act ? ' data-act="' + act + '"' : '') + '>' +
       '<div class="setting-main"><div class="setting-title">' + icon(ic) + title + '</div>' +
@@ -1231,7 +1417,10 @@
       meRow('trash', '垃圾站',
         (db.trashCache || []).length ? '删掉的资料和记录，保留 30 天' : '空的，删掉的资料和记录会先放这里',
         'open-trash', (db.trashCache || []).length ? (db.trashCache.length + ' 个') : '空') +
-      meRow('database', '数据存储', '手机本机存储，不上传服务器', '', '本机') +
+      meRow('database', '存储位置',
+        docsNative() ? '资料原件存本机文件夹，不在浏览器数据库里' : '网页版存在浏览器数据库里',
+        docsNative() ? 'open-docs-path' : '', docsNative() ? '查看' : '浏览器') +
+      (docsNative() ? meRow('folder', '扫描本地文件', '文件还在、库里没了的那种，能扫出来重新登记', 'scan-docs', '扫描') : '') +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       '</div>' +
       '<div class="settings-group">' +
@@ -1445,11 +1634,6 @@
       _pending: !!(e.name != null || e.category != null || e.note != null),
     });
   }
-  function fileUrl(f) {
-    if (f && f._url) return f._url;
-    return '';
-  }
-
   async function syncFiles(quiet) {
     await hydrateLocalFiles();
     if (tab === 'files') renderFiles();
@@ -2104,7 +2288,7 @@
           if (rec && rec.blob) {
             body = await rec.blob.text();
           } else {
-            const url = fileUrl(f);
+            const url = await fileUrl(f);
             if (!url) throw new Error('本机文件不存在');
             const res = await fetch(url);
             if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2139,7 +2323,7 @@
         if (rec && rec.blob) {
           text = await rec.blob.text();
         } else {
-          const url = fileUrl(f);
+          const url = await fileUrl(f);
           if (!url) throw new Error('本机文件不存在');
           const res = await fetch(url);
           if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2286,7 +2470,7 @@
         const rec = await localGet(f.id);
         if (rec && rec.blob) body = await rec.blob.text();
         else {
-          const url = fileUrl(f);
+          const url = await fileUrl(f);
           if (!url) throw new Error('本机文件不存在');
           const res = await fetch(url);
           if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2456,13 +2640,22 @@
   function pruneTrash() {
     const now = Date.now();
     const keep = [];
+    const gone = [];
     (db.trashCache || []).forEach((x) => {
       const t = Date.parse(x && x.trashedAt || '');
       if (!t || now - t <= TRASH_KEEP_DAYS * 86400000) keep.push(x);
+      else gone.push(x);
     });
-    const removed = (db.trashCache || []).length - keep.length;
     db.trashCache = keep;
-    return removed;
+    // 过期项目对应的文件也要真删，不然 trash/ 会一直涨
+    if (docsNative()) {
+      gone.forEach((x) => {
+        if (x.kind !== 'record' && x.fileName) {
+          try { Native.purgeDoc(x.fileName); } catch (e) {}
+        }
+      });
+    }
+    return gone.length;
   }
 
   function renderTrash() {
@@ -2517,7 +2710,7 @@
     let preview = '';
     const ext = (f.ext || '').toLowerCase();
     if (['.png', '.jpg', '.jpeg', '.webp', '.gif'].indexOf(ext) >= 0) {
-      preview = '<img class="file-preview" src="' + esc(fileUrl(f)) + '" alt="' + esc(f.name) + '">';
+      preview = '<div class="file-preview-box" id="filePreviewBox"><div class="sub">正在读取…</div></div>';
     }
     openModal('<div class="detail-head"><h3>' + esc(f.code) + ' · ' + esc(f.name) + '</h3>' +
       '<button class="icon-btn" data-act="close-modal" title="关闭">' + icon('close') + '</button></div>' +
@@ -2538,6 +2731,16 @@
       '<datalist id="feCatList">' + categoryNames().map((c) => '<option value="' + esc(c) + '"></option>').join('') + '</datalist>' +
       '<textarea class="text" id="feNote" rows="3" placeholder="备注">' + esc(f.note || '') + '</textarea>' +
       '<div class="actions"><button class="btn primary" data-act="push-file-edit" data-id="' + f.id + '">保存修改</button></div></details>' : ''));
+    if (preview) {
+      (async () => {
+        const url = await fileUrl(f);
+        const box = $('filePreviewBox');
+        if (!box) return;
+        box.innerHTML = url
+          ? '<img class="file-preview" src="' + esc(url) + '" alt="' + esc(f.name) + '">'
+          : '<div class="sub">文件不在本机了</div>';
+      })();
+    }
   }
 
   function readFileEditForm() {
@@ -2635,14 +2838,24 @@
 
   async function saveLocalFile(file, opts) {
     opts = opts || {};
-    const ext = localExt(file.name);
+    const ext = localExt(opts.presetName || file.name) || localExt(file.name);
     if (!ext) throw new Error('文件没有扩展名');
     const allowed = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.txt', '.md'];
     if (allowed.indexOf(ext) < 0) throw new Error('不支持 ' + ext);
     const old = opts.replaceId ? (db.filesCache || []).find((x) => x.id === opts.replaceId) : null;
     const id = old ? old.id : uid();
     const now = new Date().toISOString();
-    await localPut({ id, blob: file });
+    const name = opts.presetName || (old ? old.name : file.name);
+    let stored = null;
+    if (docsNative()) {
+      // 直接写成 docs/ 下的真文件，库里只记它的名字和大小
+      stored = await writeDocFile(id, name, ext, file);
+      if (old && old.fileName && old.fileName !== stored.fileName) {
+        try { Native.trashDoc(old.fileName); Native.purgeDoc(old.fileName); } catch (e) {}
+      }
+    } else {
+      await idbPut({ id, blob: file });
+    }
     if (old?._url) { try { URL.revokeObjectURL(old._url); } catch (e) {} liveBlobUrls.delete(old._url); }
     const meta = old || {
       id: id,
@@ -2652,10 +2865,10 @@
       ownerId: 'local',
       visibility: 'private',
     };
-    meta.name = opts.presetName || (old ? old.name : file.name);
+    meta.name = name;
     meta.ext = ext;
     meta.mime = file.type || '';
-    meta.size = file.size;
+    meta.size = stored ? stored.size : file.size;
     meta.category = opts.presetCategory || (old ? old.category : '') || '待分类';
     ensureCategory(meta.category);
     meta.tags = old && Array.isArray(old.tags) ? old.tags : [];
@@ -2665,6 +2878,11 @@
     meta.__local = true;
     meta._url = blobUrlFor(file);
     meta._missing = false;
+    if (stored) {
+      meta.fileName = stored.fileName;
+      meta.mtime = stored.mtime;
+      blobCache.set(id, { blob: file, key: stored.fileName + ':' + stored.size + ':' + stored.mtime });
+    }
     if (!old) db.filesCache.push(meta);
     delete db.fileEdits[id];
     save();
@@ -2745,7 +2963,7 @@
     // Word 是能编辑的文档，默认交给外部应用（WPS 等）打开；
     // 想看只读预览时点菜单里的「查看内容」，会带 inApp 走应用内渲染
     if ((extNow === '.docx' || extNow === '.doc') && !(opts && opts.inApp)
-        && QB.hasNative() && window.Native && Native.openLocalDocBegin) {
+        && docsNative()) {
       openExternalFile(f);
       return;
     }
@@ -2761,7 +2979,7 @@
     if (['.pdf'].includes(ext)) type = 'pdf';
     else if (['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) type = 'image';
     else if (['.docx'].includes(ext)) type = 'docx';
-    if (!fileUrl(vf)) {
+    if (!(await fileUrl(vf))) {
       toast('本机文件不存在，可能已被清理');
       return;
     }
@@ -3030,9 +3248,9 @@
     if (!window.pdfjsLib) throw new Error('PDF 组件没加载');
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/vendor/pdf.worker.min.js';
     pages.innerHTML = '<div class="viewer-loading">正在打开 PDF…</div>';
-    const res = await fetch(fileUrl(f));
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const buf = await res.arrayBuffer();
+    const srcBlob = await fileBlob(f);
+    if (!srcBlob) throw new Error('文件不在本机了');
+    const buf = await srcBlob.arrayBuffer();
     viewer.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
     viewer.pageCount = viewer.pdf.numPages;
     const first = await viewer.pdf.getPage(1);
@@ -3103,9 +3321,8 @@
   }
 
   async function loadImageViewer(f, pages) {
-    const res = await fetch(fileUrl(f));
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const blob = await res.blob();
+    const blob = await fileBlob(f);
+    if (!blob) throw new Error('文件不在本机了');
     const objUrl = URL.createObjectURL(blob);
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -3138,9 +3355,9 @@
   async function loadDocxViewer(f, pages) {
     if (!window.mammoth) throw new Error('Word 组件没加载');
     pages.innerHTML = '<div class="viewer-loading">正在打开 Word…</div>';
-    const res = await fetch(fileUrl(f));
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const buf = await res.arrayBuffer();
+    const srcBlob = await fileBlob(f);
+    if (!srcBlob) throw new Error('文件不在本机了');
+    const buf = await srcBlob.arrayBuffer();
     const out = await mammoth.convertToHtml({ arrayBuffer: buf });
     pages.innerHTML = '<div class="docx-body">' + out.value + '</div>';
     viewer.page = 1; viewer.pageCount = 1;
@@ -3525,43 +3742,33 @@
   // 安卓端一份到应用私有目录，再用 content:// 交给 WPS / 系统阅读器。
   // 外部应用改完保存回去，回到 App 时会比对修改时间自动读回来。
   function externalNameFor(f) {
-    const ext = String(f.ext || '').replace(/[^a-z0-9.]/gi, '');
-    const base = String(f.name || 'file').replace(/[\\/:*?"<>|\r\n]/g, '_').slice(-60);
     // 必须带扩展名：WPS / 系统阅读器靠文件名判断格式，没有 .docx 就认不出来
-    return (String(f.id || 'x') + '_' + base + ext).slice(-90);
+    return docFileName(f.id, f.name, f.ext);
   }
 
   async function openExternalFile(f) {
-    if (!QB.hasNative() || !window.Native || !Native.openLocalDocBegin) {
+    if (!QB.hasNative() || !window.Native || !Native.openLocalDocEnd) {
       toast('网页版不能调其他应用；装到手机/平板上可以直接用 WPS 打开');
       return;
     }
-    let url = fileUrl(f);
-    if (!url) {
-      await hydrateLocalFiles();
-      url = fileUrl(f);
-    }
-    if (!url) { toast('本机文件不存在，可能已被清理'); return; }
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const blob = await res.blob();
-      if (!blob.size) { toast('文件是空的'); return; }
-      const name = externalNameFor(f);
-      const r0 = JSON.parse(Native.openLocalDocBegin(name) || '{}');
-      if (!r0.ok) { toast('打不开：' + (r0.error || '准备文件失败')); return; }
-      toast('正在用其他应用打开…');
-      const CHUNK = 1024 * 1024;
-      for (let off = 0; off < blob.size; off += CHUNK) {
-        const b64 = await fileToBase64(blob.slice(off, off + CHUNK));
-        const r = JSON.parse(Native.appendLocalDoc(name, b64) || '{}');
-        if (!r.ok) { toast('写入失败：' + (r.error || '未知错误')); return; }
+      // 文件早就在 docs/ 里了，直接把它交出去；只有迁移前的老资料才现写一次
+      if (!f.fileName || !docsNative()) {
+        const blob = await fileBlob(f);
+        if (!blob || !blob.size) { toast('文件不在本机了'); return; }
+        const stored = await writeDocFile(f.id, f.name, f.ext, blob);
+        f.fileName = stored.fileName;
+        f.size = stored.size;
+        f.mtime = stored.mtime;
+        save();
       }
-      const out = JSON.parse(Native.openLocalDocEnd(name, f.mime || '') || '{}');
+      const st = JSON.parse(Native.docStat(f.fileName) || '{}');
+      if (!st.ok || !Number(st.size)) { toast('文件不在本机了，可能已被清理'); return; }
+      toast('正在用其他应用打开…');
+      const out = JSON.parse(Native.openLocalDocEnd(f.fileName, f.mime || '') || '{}');
       if (!out.ok) { toast('打不开：' + (out.error || '未知错误')); return; }
-      f.nativeName = name;
       f.externalAt = Number(out.mtime) || 0;
-      f.externalSize = Number(out.size) || blob.size;
+      f.externalSize = Number(out.size) || f.size;
       save();
       toast('已交给外部应用，改完保存后回到这里会自动同步');
     } catch (e) {
@@ -3572,39 +3779,26 @@
   // 回到前台时检查：外部应用是不是把这些文件改过了
   async function syncExternalEdits() {
     if (!QB.hasNative() || !window.Native || !Native.docStat || !Native.readDocChunk) return;
-    const list = (db.filesCache || []).filter((f) => f.nativeName);
+    // 只查真的交出去打开过的（externalAt>0）。自己写盘的文件 mtime 也在变，
+    // 拿它当"可能被外部改过"会把刚导入的文件也误判成外部修改。
+    const list = (db.filesCache || []).filter((f) => f.fileName && Number(f.externalAt) > 0);
     if (!list.length) return;
-    const CHUNK = 1024 * 1024;
     let synced = 0;
     for (const f of list) {
       try {
-        const s = JSON.parse(Native.docStat(f.nativeName) || '{}');
+        const s = JSON.parse(Native.docStat(f.fileName) || '{}');
         if (!s.ok || !s.mtime) continue;
         // 时间没明显变、大小也没变 → 不是外部改的（刚写出去的 1.5 秒内是我们自己写的）
-        // 只看时间会漏掉「编辑器一打开就立刻保存」的情况，所以大小变化也算数
-        const grew = Number(s.size) !== Number(f.externalSize || 0);
+        const grew = Number(s.size) !== Number(f.externalSize || f.size || 0);
         if (!grew && Number(s.mtime) <= Number(f.externalAt || 0) + 1500) continue;
-        if (Number(s.size) > 200 * 1024 * 1024) continue; // 异常大，跳过
-        const parts = [];
-        let off = 0;
-        while (true) {
-          const r = JSON.parse(Native.readDocChunk(f.nativeName, off, CHUNK) || '{}');
-          if (!r.ok) break;
-          if (r.data) parts.push(b64ToBytes(r.data));
-          off += Number(r.read) || 0;
-          if (!(Number(r.read) > 0) || off >= Number(r.total || s.size || 0)) break;
-        }
-        if (!parts.length) continue;
-        const blob = new Blob(parts, { type: f.mime || 'application/octet-stream' });
-        if (!blob.size) continue;
-        await localPut({ id: f.id, blob });
-        if (f._url) { try { URL.revokeObjectURL(f._url); } catch (e) {} liveBlobUrls.delete(f._url); }
-        f._url = blobUrlFor(blob);
-        f.size = blob.size;
+        blobCache.delete(f.id);
+        if (f._url) { try { URL.revokeObjectURL(f._url); } catch (e) {} liveBlobUrls.delete(f._url); f._url = ''; }
+        f.size = Number(s.size) || f.size;
+        f.mtime = Number(s.mtime) || f.mtime;
         f.version = (Number(f.version) || 1) + 1;
         f.updatedAt = new Date().toISOString();
         f.externalAt = Number(s.mtime) || 0;
-        f.externalSize = blob.size;
+        f.externalSize = Number(s.size) || f.size;
         f._missing = false;
         synced++;
       } catch (e) {}
@@ -4323,7 +4517,19 @@
           const ext = f.ext === '.md' ? '.md' : '.txt';
           const file = new File([body], base + ext, { type: ext === '.md' ? 'text/markdown' : 'text/plain' });
           try {
-            await localPut({ id: f.id, blob: file });
+            if (docsNative()) {
+              const stored = await writeDocFile(f.id, base, ext, file);
+              if (f.fileName && f.fileName !== stored.fileName) {
+                try { Native.trashDoc(f.fileName); Native.purgeDoc(f.fileName); } catch (e) {}
+              }
+              f.fileName = stored.fileName;
+              f.size = stored.size;
+              f.mtime = stored.mtime;
+              blobCache.set(f.id, { blob: file, key: stored.fileName + ':' + stored.size + ':' + stored.mtime });
+            } else {
+              await localPut({ id: f.id, blob: file });
+              f.size = file.size;
+            }
           } catch (e) {
             toast('保存正文失败：' + e.message);
             return;
@@ -4331,7 +4537,6 @@
           if (f._url) { try { URL.revokeObjectURL(f._url); } catch (e) {} liveBlobUrls.delete(f._url); }
           f._url = blobUrlFor(file);
           f.ext = ext;
-          f.size = file.size;
           f.version = (Number(f.version) || 1) + 1;
         }
         f.name = name;
@@ -4573,6 +4778,11 @@
       if (!confirm('移入垃圾站？保留 ' + TRASH_KEEP_DAYS + ' 天，期间可以还原。')) return;
       const f = db.filesCache.find((x) => x.id === id);
       if (!f) return;
+      // 文件也挪进 trash/，不然垃圾站里只剩一条记录、原件早没了
+      if (f.fileName && docsNative()) {
+        try { Native.trashDoc(f.fileName); } catch (e) {}
+      }
+      blobCache.delete(id);
       db.filesCache = db.filesCache.filter((x) => x.id !== id);
       db.trashCache.unshift(Object.assign({}, f, { kind: 'file', trashed: true, trashedAt: new Date().toISOString() }));
       delete db.fileEdits[id];
@@ -4582,6 +4792,9 @@
       renderFiles();
       return;
     }
+    if (act === 'open-docs-path') { openDocsPath(); return; }
+    if (act === 'scan-docs') { scanDocs(); return; }
+    if (act === 'import-orphans') { importOrphanDocs(); return; }
     if (act === 'open-trash') {
       const purged = pruneTrash();
       if (purged) save();
@@ -4622,6 +4835,10 @@
       }
       db.filesCache.push(restored);
       db.filesCache.sort((a, b) => (a.no || 0) - (b.no || 0));
+      // 文件也跟着从 trash/ 挪回来
+      if (x.fileName && docsNative()) {
+        try { Native.restoreDoc(x.fileName); } catch (e) {}
+      }
       save();
       toast('已还原到资料库');
       if (!db.trashCache.length) fileTrashMode = false;
@@ -4635,7 +4852,14 @@
       if (!confirm(isRec ? '彻底删除？这条记录将无法恢复。' : '彻底删除？这会删掉本机保存的原件，不能恢复。')) return;
       (async () => {
         try {
-          if (!isRec) await localDelete(id);
+          if (!isRec) {
+            if (item && item.fileName && docsNative()) {
+              try { Native.purgeDoc(item.fileName); } catch (e) {}
+            } else {
+              await localDelete(id);
+            }
+            blobCache.delete(id);
+          }
           db.trashCache = db.trashCache.filter((x) => x.id !== id);
           save();
           toast(db.trashCache.length ? '已彻底删除' : '垃圾站已空，已返回');
@@ -6343,6 +6567,32 @@
     if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);
   }
 
+  // 把还留在网页数据库里的老资料搬到 docs/，只跑一次
+  async function migrateToFiles() {
+    if (!docsNative()) return;
+    const all = (db.filesCache || []).concat(db.trashCache || []);
+    const todo = all.filter((f) => !f.fileName && f.__local);
+    if (!todo.length) return;
+    let moved = 0;
+    for (const f of todo) {
+      try {
+        const rec = await idbGet(f.id);
+        if (!rec || !rec.blob || !rec.blob.size) continue;
+        const stored = await writeDocFile(f.id, f.name, f.ext, rec.blob);
+        f.fileName = stored.fileName;
+        f.size = stored.size;
+        f.mtime = stored.mtime;
+        f._missing = false;
+        if (f.trashed) { try { Native.trashDoc(f.fileName); } catch (e) {} }
+        moved++;
+      } catch (e) {}
+    }
+    if (moved) {
+      save();
+      toast('已把 ' + moved + ' 份资料搬到本地文件夹');
+    }
+  }
+
   async function boot() {
     try {
       if (QB.hasNative() && window.Native.ready) Native.ready();
@@ -6361,6 +6611,8 @@
     const purgedTrash = pruneTrash();
     if (purgedTrash) save();
     showTab('files');
+    // 老资料还在网页数据库里：闲下来时搬到文件系统，搬完就能删掉那套猜谜逻辑
+    setTimeout(() => { migrateToFiles(); }, 1200);
     setTimeout(maybeOpenSharedImport, 500);
     if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);
     // 电脑端（页面由 tools/lan-host.mjs 提供）：启动时接上本机服务，记录一变就镜像过去
