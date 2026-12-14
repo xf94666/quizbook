@@ -1730,3 +1730,12 @@ body.theme-dark .reader-md pre { background: #17222e; }
 #modalBody.kb-compact .editor-count { display: none; }
 #modalBody.kb-compact .editor-text { min-height: 0; }
 #modalBody.kb-compact .editor-title { margin-bottom: 4px; }
+
+/* 备注小窗：多行输入 + 清空/保存 */
+.note-sheet-text {
+  width: 100%; min-height: 84px; resize: none; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  background: #fff; color: var(--ink); font-size: 14px; line-height: 1.6;
+}
+.note-actions { justify-content: flex-end; }
+body.theme-dark .note-sheet-text { background: #101a24; border-color: #2a3846; }

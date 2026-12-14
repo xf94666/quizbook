@@ -1809,6 +1809,37 @@
       '<i>' + label + '</i><span id="' + labelId + '">' + esc(text) + '</span></button>';
   }
 
+  // ── 备注（0.4.6）：编辑页不再常驻一条输入框，改成胶囊按钮点开小窗填 ──────
+  const NOTE_TARGET = {
+    paper: { input: 'paperNote', label: 'paperNoteLabel' },
+    edit: { input: 'editPaperNote', label: 'editPaperNoteLabel' },
+  };
+  let noteSheetTarget = 'paper';
+
+  function openNoteSheet(target) {
+    noteSheetTarget = NOTE_TARGET[target] ? target : 'paper';
+    const cur = (($(NOTE_TARGET[noteSheetTarget].input) || {}).value || '').trim();
+    showPicker('<div class="picker-head"><b>备注</b>' +
+      '<button class="icon-btn" data-act="close-picker" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="picker-body">' +
+      '<textarea id="noteSheetText" class="text note-sheet-text" maxlength="120" rows="3" placeholder="一句话说明，比如来源、年份">' +
+      esc(cur) + '</textarea>' +
+      '<div class="picker-new note-actions"><button class="btn small" data-act="note-clear">清空</button>' +
+      '<button class="btn primary small" data-act="note-save">保存</button></div>' +
+      '<div class="hint tiny">最多 120 字，用来记来源、年份、版本这些</div></div>');
+  }
+
+  function applyNote(text) {
+    const cfg = NOTE_TARGET[noteSheetTarget];
+    if (!cfg) return;
+    const val = String(text || '').trim().slice(0, 120);
+    const input = $(cfg.input);
+    if (input) input.value = val;
+    const label = $(cfg.label);
+    if (label) label.textContent = val || '未填';
+    closePicker();
+  }
+
   // ── Markdown 快捷格式条：放在正文上方，键盘从下面升起也挡不到 ────────
   function mdBar(targetId) {
     const b = (label, kind) => '<button type="button" class="md-btn" data-act="md" data-md="' + kind +
@@ -1994,6 +2025,8 @@
       '<div class="editor-chips">' +
       pickChip('分类', 'paperCatLabel', cat || '待分类', 'pick-cat', 'paper') +
       '<input type="hidden" id="paperCategory" value="' + esc(cat) + '">' +
+      pickChip('备注', 'paperNoteLabel', prefill.note || '未填', 'edit-note', 'paper') +
+      '<input type="hidden" id="paperNote" value="' + esc(prefill.note || '') + '">' +
       '</div></div>' +
       '<input id="paperName" class="editor-title" maxlength="80" placeholder="名称，例如：数据库期末卷" value="' + esc(prefill.name || '') + '">' +
       '<div id="paperTextBox"' + (useText ? '' : ' class="hidden"') + '>' +
@@ -2013,7 +2046,6 @@
       '<b>上传文件</b><span>PDF / Word / 图片</span></button>' +
       '<button class="kind-card' + (useText ? ' on' : '') + '" data-act="paper-kind" data-kind="text">' + icon('list') +
       '<b>写文本</b><span>直接输入或粘贴</span></button></div>' +
-      '<label class="editor-note-row">备注<input id="paperNote" class="editor-note" maxlength="120" placeholder="一句话说明，比如来源、年份" value="' + esc(prefill.note || '') + '"></label>' +
       '</div></div>', { full: true });
     initDraft('paper-new');
   }
@@ -2033,15 +2065,13 @@
       '<div class="editor-chips">' +
       pickChip('分类', 'editCatLabel', cat || '待分类', 'pick-cat', 'edit') +
       '<input type="hidden" id="editPaperCategory" value="' + esc(cat) + '">' +
+      pickChip('备注', 'editPaperNoteLabel', f.note || '未填', 'edit-note', 'edit') +
+      '<input type="hidden" id="editPaperNote" value="' + esc(f.note || '') + '">' +
       '</div></div>' +
       '<input id="editPaperName" class="editor-title" maxlength="80" placeholder="名称" value="' + esc(f.name) + '">' +
       (textPaper ? mdBar('editPaperText') + '<textarea id="editPaperText" class="editor-text" placeholder="内容">正在读取…</textarea>' +
         '<div class="editor-count" id="paperCount"></div>'
-        : '<div class="editor-note-hint">这份资料是文件，正文在文件里改不了；名称、分类和备注可以改。</div>') +
-      '<div class="editor-foot">' +
-      '<div class="editor-foot-inner">' +
-      '<label class="editor-note-row">备注<input id="editPaperNote" class="editor-note" maxlength="120" placeholder="一句话说明" value="' + esc(f.note || '') + '"></label>' +
-      '</div></div>', { full: true });
+        : '<div class="editor-note-hint">这份资料是文件，正文在文件里改不了；名称、分类和备注可以改。</div>'), { full: true });
     if (textPaper) {
       (async () => {
         try {
@@ -4009,6 +4039,9 @@
     if (act === 'create-quick-category') { createQuickCategory(); return; }
     if (act === 'pick-cat') { openCatPicker(b.getAttribute('data-target') || ''); return; }
     if (act === 'pick-paper') { openPaperPicker(b.getAttribute('data-target') || ''); return; }
+    if (act === 'edit-note') { openNoteSheet(b.getAttribute('data-target') || ''); return; }
+    if (act === 'note-save') { const t = $('noteSheetText'); applyNote(t ? t.value : ''); return; }
+    if (act === 'note-clear') { const t = $('noteSheetText'); if (t) t.value = ''; applyNote(''); return; }
     if (act === 'close-picker') { closePicker(); return; }
     if (act === 'picker-cat') {
       applyCategoryTo(pickerTarget, b.getAttribute('data-cat') || '');

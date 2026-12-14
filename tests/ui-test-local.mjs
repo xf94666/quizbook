@@ -222,6 +222,31 @@ await click('.fab[data-act="view-edit-paper"]');
 await sleep(800);
 const loadedBody = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
 check('编辑页回填 TXT 正文', loadedBody.includes('完全保存在手机里'), loadedBody.slice(0, 80));
+
+// 备注：不再是一条常驻输入框，收成和分类一样的胶囊，点开小窗填
+const noteUI = await evalJs(`(() => {
+  const chip = document.querySelector('[data-act="edit-note"][data-target="edit"]');
+  const inp = document.getElementById('editPaperNote');
+  return JSON.stringify({
+    chip: !!chip, chipText: (document.getElementById('editPaperNoteLabel') || {}).textContent || '',
+    hidden: !!inp && inp.type === 'hidden', foot: !!document.querySelector('.editor-foot'),
+  });
+})()`);
+const noteUIo = JSON.parse(noteUI);
+check('备注收成胶囊按钮，不再占一条输入框',
+  noteUIo.chip && noteUIo.hidden && noteUIo.foot === false && noteUIo.chipText === '未填', noteUI);
+await click('[data-act="edit-note"][data-target="edit"]');
+await sleep(350);
+const noteSheet = await evalJs(`JSON.stringify({ ta: !!document.getElementById('noteSheetText'), save: !!document.querySelector('[data-act="note-save"]'), picker: !document.getElementById('picker').classList.contains('hidden') })`);
+const noteSheetO = JSON.parse(noteSheet);
+check('点备注胶囊弹出小窗', noteSheetO.ta && noteSheetO.save && noteSheetO.picker, noteSheet);
+await evalJs(`(() => { document.getElementById('noteSheetText').value = '老师给的往年卷'; return true; })()`);
+await click('[data-act="note-save"]');
+await sleep(350);
+const noteAfter = await evalJs(`JSON.stringify({ label: (document.getElementById('editPaperNoteLabel') || {}).textContent, val: (document.getElementById('editPaperNote') || {}).value, closed: document.getElementById('picker').classList.contains('hidden') })`);
+const noteAfterO = JSON.parse(noteAfter);
+check('备注保存后胶囊显示内容', noteAfterO.label === '老师给的往年卷' && noteAfterO.val === '老师给的往年卷' && noteAfterO.closed, noteAfter);
+
 await evalJs(`(() => {
   document.getElementById('editPaperName').value = '本机语文卷改';
   document.getElementById('editPaperText').value = '改过的正文，仍然在手机里。';
@@ -232,6 +257,8 @@ await click('[data-act="save-paper-edit"]');
 await sleep(900);
 text = await body();
 check('TXT 可以改名并保存', text.includes('本机语文卷改'), text.slice(0, 300));
+const savedNote = await evalJs(`(() => { const d = JSON.parse(localStorage.getItem('qb.local.v1') || '{}'); return (d.filesCache && d.filesCache[0] && d.filesCache[0].note) || ''; })()`);
+check('备注跟着资料一起保存', savedNote === '老师给的往年卷', savedNote);
 await click('.paper-row');
 await sleep(700);
 await click('.fab[data-act="view-edit-paper"]');
