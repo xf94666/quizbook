@@ -3,7 +3,10 @@ package com.quizbook.local;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -16,6 +19,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -868,6 +872,138 @@ public class MainActivity extends Activity {
             downloadAndOpen(url, name);
         }
 
+        /** 把网页里存在本机的文件写到私有目录，再交给 WPS / 系统阅读器打开。
+         *  分块写：先 Begin 建文件，再 Append 一片片追加，最后 End 拉起外部应用，
+         *  这样几十 MB 的 PDF 也不会因为一次传一个大字符串而卡死。 */
+        @JavascriptInterface
+        public String openLocalDocBegin(String name) {
+            try {
+                File out = new File(docsDir(), safeName(name));
+                FileOutputStream fos = new FileOutputStream(out, false);
+                fos.write(new byte[0]);
+                fos.close();
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("size", out.length());
+                return o.toString();
+            } catch (Exception e) {
+                return err("准备文件失败：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String appendLocalDoc(String name, String base64) {
+            try {
+                File out = new File(docsDir(), safeName(name));
+                byte[] bytes = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+                FileOutputStream fos = new FileOutputStream(out, true);
+                fos.write(bytes);
+                fos.close();
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("size", out.length());
+                return o.toString();
+            } catch (Exception e) {
+                return err("写入失败：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String openLocalDocEnd(String name, String mime) {
+            try {
+                File out = new File(docsDir(), safeName(name));
+                if (!out.exists() || out.length() < 1) throw new RuntimeException("空文件");
+                final Uri uri = DocProvider.uriFor(out);
+                final String m = (mime == null || mime.isEmpty()) ? mimeForName(out.getName()) : mime;
+                final Intent view = new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(uri, m);
+                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                // 排除自己：本应用也注册了 VIEW 意图，不排掉的话会「自己打开自己」，
+                // 弹回本应用的「导入分享内容」页，看起来像打开失败。
+                PackageManager pm = getPackageManager();
+                List<ResolveInfo> all = pm.queryIntentActivities(view, 0);
+                final List<ComponentName> exclude = new ArrayList<>();
+                for (ResolveInfo ri : all) {
+                    String pkg = ri.activityInfo.packageName;
+                    if (getPackageName().equals(pkg)) {
+                        exclude.add(new ComponentName(pkg, ri.activityInfo.name));
+                    }
+                }
+                if (all.size() - exclude.size() <= 0) {
+                    JSONObject o = new JSONObject();
+                    o.put("ok", false);
+                    o.put("error", "没有能打开这种文件的应用，装个 WPS 再试");
+                    return o.toString();
+                }
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            Intent chooser = Intent.createChooser(view, "用其他应用打开");
+                            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            if (!exclude.isEmpty()) {
+                                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                                        exclude.toArray(new ComponentName[0]));
+                            }
+                            startActivity(chooser);
+                        } catch (Exception e) {
+                            Toast.makeText(MainActivity.this, "没有能打开这种文件的应用", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("file", out.getName());
+                o.put("mtime", out.lastModified());
+                o.put("size", out.length());
+                return o.toString();
+            } catch (Exception e) {
+                return err("打开失败：" + e.getMessage());
+            }
+        }
+
+        /** 外部应用改完文件没：返回大小和修改时间 */
+        @JavascriptInterface
+        public String docStat(String name) {
+            JSONObject o = new JSONObject();
+            try {
+                File f = new File(docsDir(), safeName(name));
+                o.put("ok", f.exists());
+                o.put("size", f.exists() ? f.length() : 0);
+                o.put("mtime", f.exists() ? f.lastModified() : 0);
+            } catch (Exception e) {
+                try { o.put("ok", false); } catch (Exception ignored) {}
+            }
+            return o.toString();
+        }
+
+        /** 分块把外部改好的文件读回网页，避免一次传几十 MB 的字符串 */
+        @JavascriptInterface
+        public String readDocChunk(String name, int offset, int length) {
+            JSONObject o = new JSONObject();
+            try {
+                File f = new File(docsDir(), safeName(name));
+                if (!f.exists() || f.length() < 1) { o.put("ok", false); return o.toString(); }
+                int len = length > 0 ? length : 1024 * 1024;
+                java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r");
+                long pos = Math.max(0, offset);
+                if (pos > raf.length()) pos = raf.length();
+                raf.seek(pos);
+                if (len > raf.length() - pos) len = (int) (raf.length() - pos);
+                byte[] buf = new byte[Math.max(0, len)];
+                int read = buf.length > 0 ? raf.read(buf) : 0;
+                raf.close();
+                o.put("ok", true);
+                o.put("data", read > 0 ? Base64.encodeToString(buf, 0, read, Base64.NO_WRAP) : "");
+                o.put("read", Math.max(0, read));
+                o.put("total", f.length());
+            } catch (Exception e) {
+                try { o.put("ok", false); o.put("error", e.getMessage()); } catch (Exception ignored) {}
+            }
+            return o.toString();
+        }
+
         @JavascriptInterface
         public void openUrl(String url) {
             try {
@@ -995,6 +1131,14 @@ public class MainActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    private File docsDir() {
+        File base = getExternalFilesDir(null);
+        if (base == null) base = getFilesDir();
+        File dir = new File(base, "docs");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
     }
 
     private String safeName(String name) {

@@ -49,13 +49,35 @@ public class DocProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        if (mode != null && (mode.contains("w") || mode.contains("+"))) throw new FileNotFoundException("read only");
-        return ParcelFileDescriptor.open(fileFor(uri), ParcelFileDescriptor.MODE_READ_ONLY);
+        // 允许写：外部应用（WPS 等）改完可以直接保存回这个文件，App 再读回来同步
+        boolean write = mode != null && (mode.contains("w") || mode.contains("+"));
+        return ParcelFileDescriptor.open(fileFor(uri),
+                write ? ParcelFileDescriptor.MODE_READ_WRITE : ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    private static String typeForName(String name) {
+        String n = name == null ? "" : name.toLowerCase();
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (n.endsWith(".doc")) return "application/msword";
+        if (n.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if (n.endsWith(".xls")) return "application/vnd.ms-excel";
+        if (n.endsWith(".pptx")) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        if (n.endsWith(".txt")) return "text/plain";
+        if (n.endsWith(".md")) return "text/markdown";
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".gif")) return "image/gif";
+        return "application/octet-stream";
     }
 
     @Override
     public String getType(Uri uri) {
-        return "application/octet-stream";
+        // 外部应用（WPS / 系统阅读器）会拿这个类型判断能不能接，
+        // 一律回 octet-stream 会让它们认不出 docx / pdf。
+        String name = uri.getLastPathSegment();
+        return typeForName(Uri.decode(name == null ? "" : name));
     }
 
     @Override

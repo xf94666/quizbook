@@ -449,19 +449,23 @@ textarea.text:focus { border-color: var(--green); }
   display: flex; flex-direction: column; align-items: center; gap: 14px;
   box-shadow: var(--shadow);
 }
-.trash-head { grid-template-columns: minmax(0, 1fr) 92px 146px; }
-.trash-row { grid-template-columns: 34px minmax(0, 1fr) 92px 146px; }
+.trash-head { grid-template-columns: minmax(0, 1fr) 92px 182px; }
+.trash-row { grid-template-columns: 34px minmax(0, 1fr) 92px 182px; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.trash-actions .btn { padding: 5px 9px; font-size: 12px; }
+.trash-actions .btn { padding: 5px 9px; font-size: 12px; white-space: nowrap; flex: 0 0 auto; }
 
 @media (max-width: 640px) {
   .explorer-head { grid-template-columns: minmax(0, 1fr) 72px 34px; }
   .explorer-head .col-date, .file-date { display: none; }
   .file-row { grid-template-columns: 30px minmax(0, 1fr) 72px 30px; gap: 8px; padding-left: 10px; padding-right: 10px; }
-  .trash-head { grid-template-columns: minmax(0, 1fr) 72px 116px; }
-  .trash-row { grid-template-columns: 30px minmax(0, 1fr) 72px 116px; }
-  .trash-row .file-date { display: block; }
   .file-name { font-size: 14px; }
+  /* 窄屏垃圾站：一行放名称，操作按钮单独一行，避免「还原 / 彻底删除」被挤成竖排 */
+  .trash-head { display: none; }
+  .trash-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .trash-row .file-primary { flex: 1 1 calc(100% - 46px); min-width: 0; }
+  .trash-row .file-date { display: flex; flex: 0 0 auto; align-items: baseline; gap: 8px; }
+  .trash-row .trash-left { display: inline; margin-top: 0; }
+  .trash-row .trash-actions { flex: 1 1 100%; justify-content: flex-end; }
 }
 
 /* 登录 / 加入群组 */
@@ -1739,3 +1743,14 @@ body.theme-dark .reader-md pre { background: #17222e; }
 }
 .note-actions { justify-content: flex-end; }
 body.theme-dark .note-sheet-text { background: #101a24; border-color: #2a3846; }
+
+/* ── 垃圾站（记录也进来，保留 30 天）＋危险操作统一红色 ───────────── */
+.ftype.rec { background: #eef1ff; color: #3350b3; }
+.trash-left { display: block; margin-top: 3px; font-style: normal; font-size: 11px; color: var(--muted); }
+.trash-left.warn { color: var(--red); }
+.explorer-empty .hint { margin-top: 8px; font-size: 12px; line-height: 1.7; }
+
+/* 小窗列表行里的删除（阅读页 ⋯）：和白底衬一起也是红的 */
+.pick-row.danger, .pick-row.danger .ico { color: var(--red); }
+.pick-row.danger:active { background: var(--red-soft); }
+body.theme-dark .pick-row.danger { color: #ff8079; }
