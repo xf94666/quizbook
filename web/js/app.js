@@ -1157,9 +1157,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.5';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.4.6';
     } catch (e) {}
-    return '0.4.5';
+    return '0.4.6';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1345,12 +1345,18 @@
       '<input id="recordSearch" class="text" placeholder="搜索记录、资料或分类" value="' + esc(recordQuery) + '"></label></div>';
 
     if (all.length) {
+      const counts = {};
+      all.forEach((r) => { const c = String(r.category || '').trim() || '未分类'; counts[c] = (counts[c] || 0) + 1; });
+      let shown = cats.slice().sort((a, b) => (counts[b] || 0) - (counts[a] || 0)).slice(0, 4);
+      if (recordFilter && shown.indexOf(recordFilter) < 0) shown = shown.slice(0, 3).concat([recordFilter]);
+      const restN = cats.filter((c) => shown.indexOf(c) < 0).length;
       html += '<div class="cat-bar"><button class="chip ' + (!recordFilter ? 'on' : '') +
         '" data-act="record-filter" data-cat="">全部</button>';
-      cats.forEach((c) => {
+      shown.forEach((c) => {
         html += '<button class="chip ' + (recordFilter === c ? 'on' : '') + '" data-act="record-filter" data-cat="' +
           esc(c) + '">' + esc(c) + '</button>';
       });
+      html += '<button class="chip more" data-act="record-more-cats">更多' + (restN ? ' <em>' + restN + '</em>' : '') + '</button>';
       html += '</div>';
     }
 
@@ -1369,7 +1375,7 @@
       const cat = String(r.category || '').trim();
       const headLabel = r.paperName || (cat ? '仅分类' : '未关联资料');
       const hasHist = Array.isArray(r.history) && r.history.length;
-      html += '<div class="record-card" data-act="edit-record" data-id="' + esc(r.id) + '">' +
+      html += '<div class="record-card" data-act="view-record" data-id="' + esc(r.id) + '">' +
         '<div class="record-card-head"><span class="record-paper">' + icon('folder') + esc(headLabel) + '</span>' +
         (cat ? '<span class="record-cat">' + icon('tag') + esc(cat) + '</span>' : '') +
         '<span class="record-date">' + esc(fmtRecordTime(r.updatedAt || r.createdAt)) + '</span>' +
@@ -2094,6 +2100,231 @@
     })();
   }
 
+  // ── 阅读态（0.4.6）：点记录/资料先进只读页，右下角铅笔再进编辑 ───────
+  let recordViewRaw = false;  // false=渲染 Markdown，true=原文
+  let recordViewId = '';
+  let recordViewKind = 'record';
+
+  function mdInline(s) {
+    let x = esc(String(s || ''));
+    x = x.replace(/`([^`]+)`/g, '<code>$1</code>');
+    x = x.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    x = x.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    x = x.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return x;
+  }
+
+  /** 极简 Markdown → HTML：标题、列表、引用、代码块、行内样式；一行一段，保留换行语义 */
+  function renderMd(text) {
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    let out = '';
+    let inCode = false;
+    let codeBuf = [];
+    let inList = false;
+    const closeList = () => { if (inList) { out += '</ul>'; inList = false; } };
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (/^\s*```/.test(ln)) {
+        if (inCode) {
+          out += '<pre><code>' + esc(codeBuf.join('\n')) + '</code></pre>';
+          codeBuf = [];
+          inCode = false;
+        } else {
+          closeList();
+          inCode = true;
+        }
+        continue;
+      }
+      if (inCode) { codeBuf.push(ln); continue; }
+      if (!ln.trim()) { closeList(); out += '<div class="md-gap"></div>'; continue; }
+      const h = /^(#{1,4})\s+(.*)$/.exec(ln);
+      if (h) {
+        closeList();
+        const lv = h[1].length;
+        out += '<h' + (lv + 2) + ' class="md-h">' + mdInline(h[2]) + '</h' + (lv + 2) + '>';
+        continue;
+      }
+      if (/^\s*([-*+]|\d+\.)\s+/.test(ln)) {
+        if (!inList) { out += '<ul>'; inList = true; }
+        out += '<li>' + mdInline(ln.replace(/^\s*([-*+]|\d+\.)\s+/, '')) + '</li>';
+        continue;
+      }
+      if (/^\s*>\s?/.test(ln)) {
+        closeList();
+        out += '<blockquote>' + mdInline(ln.replace(/^\s*>\s?/, '')) + '</blockquote>';
+        continue;
+      }
+      closeList();
+      out += '<p class="md-p">' + mdInline(ln) + '</p>';
+    }
+    if (inCode) out += '<pre><code>' + esc(codeBuf.join('\n')) + '</code></pre>';
+    closeList();
+    return out;
+  }
+
+  function readerChips(items) {
+    return '<div class="reader-chips">' + items.join('') + '</div>';
+  }
+
+  function readerToggleBtn() {
+    return '<button class="editor-mode" data-act="record-view-mode" id="viewModeBtn">' +
+      (recordViewRaw ? '原文' : '渲染') + '</button>';
+  }
+
+  function openRecordView(id) {
+    const r = (db.records || []).find((x) => x.id === id);
+    if (!r) return;
+    recordViewId = r.id;
+    recordViewKind = 'record';
+    const content = String(r.content || '');
+    const title = String(r.title || '').trim();
+    const cat = String(r.category || '').trim();
+    const paperName = r.paperName || ((r.paperId && (db.filesCache.find((f) => f.id === r.paperId) || {}).name) || '');
+    const stamp = r.updatedAt || r.createdAt;
+    const histN = Array.isArray(r.history) ? r.history.length : 0;
+    const hasMd = /(^|\n)(#{1,4}\s|[-*+]\s|\d+\.\s|>\s|```)|`|\*\*/m.test(content);
+    openModal(
+      '<div class="editor-head">' +
+      '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
+      '<span class="editor-head-title">记录</span>' +
+      (hasMd ? readerToggleBtn() : '<span class="editor-save"></span>') +
+      '<button class="editor-more" data-act="view-more-record" data-id="' + esc(r.id) + '" title="更多">' + icon('more') + '</button>' +
+      '</div>' +
+      '<div class="reader-meta">' + esc(fmtRecordTime(stamp)) + (histN ? ' · 编辑 ' + histN + ' 次' : '') + '</div>' +
+      readerChips([
+        '<span class="chip-btn">分类<i>' + esc(cat || '未分类') + '</i></span>',
+        '<span class="chip-btn">资料<i>' + esc(paperName || '未关联') + '</i></span>',
+      ]) +
+      '<div class="reader-scroll" id="readerScroll">' +
+      (title ? '<h1 class="reader-title">' + esc(title) + '</h1>' : '') +
+      '<div class="reader-body" id="readerBody">' +
+      (content ? (recordViewRaw ? '<pre class="reader-pre">' + esc(content) + '</pre>' : '<div class="reader-md">' + renderMd(content) + '</div>')
+        : '<p class="reader-empty">这条记录还没有正文。</p>') +
+      '</div></div>' +
+      '<button class="fab" data-act="view-edit-record" data-id="' + esc(r.id) + '" title="编辑">' + icon('pencil') + '</button>',
+      { full: true }
+    );
+  }
+
+  function openPaperView(id) {
+    const f = db.filesCache.find((x) => x.id === id);
+    if (!f) return;
+    recordViewId = f.id;
+    recordViewKind = 'paper';
+    const cat = f.category || '待分类';
+    openModal(
+      '<div class="editor-head">' +
+      '<button class="editor-back" data-act="close-modal" title="返回">' + icon('back') + '</button>' +
+      '<span class="editor-head-title">资料</span>' +
+      readerToggleBtn() +
+      '<button class="editor-more" data-act="view-more-paper" data-id="' + esc(f.id) + '" title="更多">' + icon('more') + '</button>' +
+      '</div>' +
+      '<div class="reader-meta">' + esc(fmtRecordTime(f.updatedAt || f.createdAt)) + ' · ' + esc(fmtSize(f.size)) + '</div>' +
+      readerChips(['<span class="chip-btn">分类<i>' + esc(cat) + '</i></span>']) +
+      '<div class="reader-scroll"><h1 class="reader-title">' + esc(f.name) + '</h1>' +
+      '<div class="reader-body" id="paperViewBody"><p class="reader-empty">正在读取…</p></div></div>' +
+      '<button class="fab" data-act="view-edit-paper" data-id="' + esc(f.id) + '" title="编辑">' + icon('pencil') + '</button>',
+      { full: true }
+    );
+    (async () => {
+      try {
+        let body = '';
+        const rec = await localGet(f.id);
+        if (rec && rec.blob) body = await rec.blob.text();
+        else {
+          const url = fileUrl(f);
+          if (!url) throw new Error('本机文件不存在');
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          body = await res.text();
+        }
+        const el = $('paperViewBody');
+        if (el) {
+          el.innerHTML = recordViewRaw
+            ? '<pre class="reader-pre">' + esc(body) + '</pre>'
+            : '<div class="reader-md">' + renderMd(body) + '</div>';
+        }
+      } catch (e) {
+        const el = $('paperViewBody');
+        if (el) el.innerHTML = '<p class="reader-empty">读取正文失败：' + esc(e.message) + '</p>';
+      }
+    })();
+  }
+
+  /** 阅读页右上“更多”：编辑 / 历史 / 删除 */
+  function openReaderMenu(kind, id) {
+    const isRecord = kind === 'record';
+    const rec = isRecord ? (db.records || []).find((x) => x.id === id) : null;
+    const hasHist = !!(rec && Array.isArray(rec.history) && rec.history.length);
+    showPicker('<div class="picker-head"><b>操作</b>' +
+      '<button class="icon-btn" data-act="close-picker" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="picker-body">' +
+      '<button class="pick-row" data-act="' + (isRecord ? 'view-edit-record' : 'view-edit-paper') + '" data-id="' + esc(id) + '">' + icon('pencil') + '编辑</button>' +
+      (hasHist ? '<button class="pick-row" data-act="record-history" data-id="' + esc(id) + '">' + icon('refresh') + '编辑历史</button>' : '') +
+      '<button class="pick-row danger" data-act="' + (isRecord ? 'delete-record' : 'delete-file') + '" data-id="' + esc(id) + '">' + icon('trash') + '删除</button>' +
+      '</div>');
+  }
+
+  // ── 分类筛选面板（0.4.6）：顶栏只放常用分类，"更多"里搜索 / 新建 ───────
+  let filterSheetKind = 'record';
+
+  function catFilterChips(q) {
+    const cur = filterSheetKind === 'record' ? recordFilter : fileCategory;
+    let cats = categoryNames();
+    const counts = {};
+    if (filterSheetKind === 'record') {
+      (db.records || []).forEach((r) => { const c = String(r.category || '').trim() || '未分类'; counts[c] = (counts[c] || 0) + 1; });
+      if (counts['未分类']) cats = cats.concat(['未分类']);
+    } else {
+      db.filesCache.forEach((f) => { const c = normalizeCategory(f.category) || '待分类'; counts[c] = (counts[c] || 0) + 1; });
+    }
+    cats = cats.slice().sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
+    const totalN = filterSheetKind === 'record' ? (db.records || []).length : db.filesCache.length;
+    const ql = String(q || '').trim().toLowerCase();
+    let chips = '<button type="button" class="chip ' + (!cur ? 'on' : '') + '" data-act="filter-cat" data-cat="">全部' +
+      (totalN ? ' <em>' + totalN + '</em>' : '') + '</button>';
+    let hit = 0;
+    cats.forEach((c) => {
+      if (ql && c.toLowerCase().indexOf(ql) < 0) return;
+      hit++;
+      chips += '<button type="button" class="chip ' + (cur === c ? 'on' : '') + '" data-act="filter-cat" data-cat="' + esc(c) + '">' +
+        esc(c) + (counts[c] ? ' <em>' + counts[c] + '</em>' : '') + '</button>';
+    });
+    if (!hit && ql) chips += '<div class="hint tiny">没有匹配的分类，可在下面新建</div>';
+    return chips;
+  }
+
+  function openCatFilterSheet(kind) {
+    filterSheetKind = kind;
+    showPicker('<div class="picker-head"><b>全部分类</b>' +
+      '<button class="icon-btn" data-act="close-picker" title="关闭">' + icon('close') + '</button></div>' +
+      '<div class="picker-body"><label class="explorer-search">' + icon('search') +
+      '<input id="catFilterSearch" class="text" autocomplete="off" placeholder="搜索分类">' +
+      '</label><div class="chip-bar wrap" id="catFilterChips">' + catFilterChips('') + '</div>' +
+      '<div class="picker-new"><input id="catFilterNew" class="text" maxlength="20" autocomplete="off" placeholder="新建分类">' +
+      '<button class="btn primary small" data-act="filter-cat-create">' + icon('plus') + '新建</button></div>' +
+      '<div class="hint tiny">常用分类按条数排到前面，也能搜索或新建</div></div>');
+  }
+
+  function pickFilterCat(cat) {
+    if (filterSheetKind === 'record') { recordFilter = cat || ''; }
+    else { fileCategory = cat || ''; }
+    closePicker();
+    if (filterSheetKind === 'record') renderRecords();
+    else renderFiles();
+  }
+
+  function createFilterCat() {
+    const input = $('catFilterNew');
+    const name = normalizeCategory(input && input.value);
+    if (!name) { toast('先输入分类名称'); if (input) input.focus(); return; }
+    if (name === '待分类') { toast('“待分类”是默认分类，不能新建'); return; }
+    ensureCategory(name);
+    save();
+    pickFilterCat(name);
+    toast('分类已创建并切换：' + name);
+  }
+
   function renderFiles() {
     if (fileTrashMode) { renderTrash(); return; }
     const cats = materialCategories();
@@ -2110,11 +2341,17 @@
       '<button class="icon-btn" data-act="sync-files" title="刷新">' + icon('refresh') + '</button>' +
       '<button class="btn ghost small" data-act="manage-categories">' + icon('tag') + '分类管理</button></div>';
 
+    const fcounts = {};
+    db.filesCache.forEach((f) => { const c = normalizeCategory(f.category) || '待分类'; fcounts[c] = (fcounts[c] || 0) + 1; });
+    let fshown = cats.slice().sort((a, b) => (fcounts[b] || 0) - (fcounts[a] || 0)).slice(0, 4);
+    if (fileCategory && fshown.indexOf(fileCategory) < 0) fshown = fshown.slice(0, 3).concat([fileCategory]);
+    const frest = cats.filter((c) => fshown.indexOf(c) < 0).length;
     html += '<div class="cat-bar"><button class="chip ' + (!fileCategory ? 'on' : '') + '" data-act="paper-cat" data-cat="">全部</button>';
-    cats.forEach((c) => {
+    fshown.forEach((c) => {
       html += '<button class="chip ' + (fileCategory === c ? 'on' : '') + '" data-act="paper-cat" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
     });
-    html += '<button class="chip add" data-act="new-category">' + icon('plus') + '分类</button></div>';
+    html += '<button class="chip more" data-act="paper-more-cats">更多' + (frest ? ' <em>' + frest + '</em>' : '') + '</button>';
+    html += '</div>';
 
     html += '<div class="explorer-toolbar"><label class="explorer-search">' + icon('search') +
       '<input id="fileSearch" class="text" placeholder="搜索资料" value="' + esc(fileQuery) + '"></label>' +
@@ -2136,7 +2373,7 @@
     list.forEach((f) => {
       const badge = fileBadge(f);
       const mine = !f.ownerId || !currentUser || f.ownerId === currentUser.id;
-      html += '<div class="paper-row" data-act="' + (mine ? 'edit-paper' : 'file-view') + '" data-id="' + esc(f.id) + '">' +
+      html += '<div class="paper-row" data-act="' + (mine ? (isTextFile(f) ? 'view-paper' : 'file-view') : 'file-view') + '" data-id="' + esc(f.id) + '">' +
         '<span class="ftype ' + badge.cls + '">' + badge.label + '</span>' +
         '<div class="paper-main"><div class="paper-name">' + esc(f.name) + '</div>' +
         '<div class="paper-sub">' + esc(f.category || '待分类') + ' · ' + esc(fmtDate(f.updatedAt)) + ' · ' + esc(fmtSize(f.size)) + '</div></div>' +
@@ -3191,23 +3428,36 @@
   // 返回键统一由 JS 先判断：有弹层就先关弹层，安卓端拿到 false 才走系统返回。
   // （历史记录方式已经去掉：弹层没入栈时按返回会直接把 App 甩出去。）
   // opts.full：占满整屏的编辑页，不再是居中弹窗
-  // 编辑页高度锁定：键盘弹起时窗口会被 resize（adjustResize），如果编辑页跟着变矮，页面就会整体被压缩/上顶。
-  // 这里把编辑页高度钉在打开那一刻，键盘只在下面盖住一块，正文照旧内部滚动，Markdown 工具条固定在视口底部（键盘上沿）。
-  let editorLockH = 0;
-  function lockEditorViewport() {
-    editorLockH = window.innerHeight || 0;
-    if (editorLockH) modal.style.height = editorLockH + 'px';
+  // 全屏页高度跟着键盘走：键盘弹起时 visualViewport 会变矮，这里把弹层缩到它的高度，
+  // 正文区（textarea / 阅读区）自己滚动，光标永远落在键盘上方可见的地方。
+  let vvTimer = 0;
+  function applyFullViewport() {
+    if (!modal.classList.contains('full')) return;
+    const vv = window.visualViewport;
+    const h = Math.round(vv ? vv.height : (window.innerHeight || 0));
+    const t = Math.round(vv ? vv.offsetTop : 0);
+    if (!h) return;
+    modal.style.top = t + 'px';
+    modal.style.height = h + 'px';
+    modal.style.bottom = 'auto';
+    // 键盘吃掉太多高度时，先藏掉备注行和字数，把空间让给正文
+    modalBody.classList.toggle('kb-compact', h < 520);
   }
-  function unlockEditorViewport() {
-    editorLockH = 0;
+  function unlockFullViewport() {
+    modal.style.top = '';
     modal.style.height = '';
+    modal.style.bottom = '';
+    modalBody.classList.remove('kb-compact');
   }
-  function syncEditorViewport() {
-    if (!editorLockH || !modal.classList.contains('full')) return;
-    modal.style.height = editorLockH + 'px';
+  function onViewportChange() {
+    clearTimeout(vvTimer);
+    vvTimer = setTimeout(applyFullViewport, 50);
   }
-  window.addEventListener('resize', syncEditorViewport);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', syncEditorViewport);
+  window.addEventListener('resize', onViewportChange);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onViewportChange);
+    window.visualViewport.addEventListener('scroll', onViewportChange);
+  }
 
   function openModal(html, opts) {
     const full = !!(opts && opts.full);
@@ -3223,7 +3473,7 @@
     modal.classList.toggle('full', full);
     modalBody.classList.toggle('has-mdbar', full && html.indexOf('class="md-bar"') >= 0);
     modal.classList.remove('hidden');
-    if (full) lockEditorViewport();
+    if (full) applyFullViewport();
   }
   function closeModal() {
     if (uploadModeResolve) {
@@ -3238,7 +3488,7 @@
     modal.classList.add('hidden');
     modal.classList.remove('full');
     modalBody.innerHTML = '';
-    unlockEditorViewport();
+    unlockFullViewport();
     lanPage = null;
     if (lanPollTimer) { clearInterval(lanPollTimer); lanPollTimer = 0; }
     if (pendingSharedCheck) {
@@ -3833,6 +4083,22 @@
       return;
     }
     if (act === 'new-paper') { openNewPaper(); return; }
+    if (act === 'view-record') { openRecordView(b.getAttribute('data-id')); return; }
+    if (act === 'view-paper') { openPaperView(b.getAttribute('data-id')); return; }
+    if (act === 'view-edit-record') { openRecordModal(b.getAttribute('data-id')); return; }
+    if (act === 'view-edit-paper') { openEditPaper(b.getAttribute('data-id')); return; }
+    if (act === 'view-more-record') { openReaderMenu('record', b.getAttribute('data-id')); return; }
+    if (act === 'view-more-paper') { openReaderMenu('paper', b.getAttribute('data-id')); return; }
+    if (act === 'record-more-cats') { openCatFilterSheet('record'); return; }
+    if (act === 'paper-more-cats') { openCatFilterSheet('paper'); return; }
+    if (act === 'filter-cat') { pickFilterCat(b.getAttribute('data-cat') || ''); return; }
+    if (act === 'filter-cat-create') { createFilterCat(); return; }
+    if (act === 'record-view-mode') {
+      recordViewRaw = !recordViewRaw;
+      if (recordViewKind === 'paper') openPaperView(recordViewId);
+      else openRecordView(recordViewId);
+      return;
+    }
     if (act === 'edit-paper') { openEditPaper(b.getAttribute('data-id')); return; }
     if (act === 'save-paper-edit') {
       (async () => {
@@ -4345,6 +4611,10 @@
       if (box) { box.focus(); try { box.setSelectionRange(box.value.length, box.value.length); } catch (err) {} }
     }
     if (e.target && e.target.id === 'pickerPaperSearch') renderPickerPapers(e.target.value);
+    if (e.target && e.target.id === 'catFilterSearch') {
+      const box = $('catFilterChips');
+      if (box) box.innerHTML = catFilterChips(e.target.value);
+    }
     if (e.target && e.target.id === 'vmNote') {
       saveViewerMarks();
     }

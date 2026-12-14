@@ -1639,3 +1639,94 @@ body.theme-dark .lan-input { background: #101a24; border-color: #2a3846; color: 
   .lan-actions { padding-bottom: 18px; }
   .lan-body .hint { max-width: 700px; margin-left: auto; margin-right: auto; }
 }
+
+/* ── 0.4.6 阅读态 + 分类折叠 + 全屏页 FAB ───────────────────────────── */
+.chip em {
+  font-style: normal; margin-left: 4px; font-size: 11px; line-height: 1;
+  color: var(--muted); opacity: .85;
+}
+.chip.on em { color: var(--green); opacity: 1; }
+.chip.more { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+
+/* 全屏阅读页顶部工具按钮 */
+.editor-mode {
+  flex: none; height: 30px; padding: 0 10px; margin-right: 2px;
+  border: 1px solid var(--line); border-radius: 99px; background: #fff;
+  color: var(--muted); font-size: 11.5px; display: inline-flex; align-items: center;
+}
+.editor-mode:active { background: var(--green-soft); }
+.editor-more {
+  width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px;
+  background: none; color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+}
+.editor-more .ico { width: 18px; height: 18px; }
+.editor-more:active { background: var(--green-soft); }
+body.theme-dark .editor-mode { background: #17222e; border-color: #2a3846; }
+
+/* 阅读页主体：meta + 胶囊 + 可滚动正文 */
+.reader-meta {
+  flex: none; padding: 0 22px 6px; color: var(--muted); font-size: 12px; line-height: 1.7;
+}
+.reader-chips {
+  flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 22px 10px;
+}
+.reader-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 4px 22px 96px;
+}
+@media (min-width: 900px) {
+  .reader-meta, .reader-chips, .reader-scroll { max-width: 880px; margin-left: auto; margin-right: auto; width: 100%; }
+}
+.reader-title {
+  margin: 6px 0 14px; font-size: 22px; line-height: 1.45; font-weight: 600;
+  color: var(--ink); word-break: break-word;
+}
+.reader-body { color: var(--ink); font-size: 15px; line-height: 1.85; word-break: break-word; }
+.reader-empty { margin: 0; color: var(--muted); font-size: 13px; }
+.reader-pre {
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+  font-family: inherit; font-size: 14.5px; line-height: 1.8; color: var(--ink);
+}
+
+/* 简易 Markdown 渲染 */
+.reader-md h1, .reader-md h2, .reader-md h3, .reader-md h4, .reader-md h5, .reader-md h6 {
+  margin: 18px 0 8px; color: var(--ink); line-height: 1.5; font-weight: 600;
+}
+.reader-md h3 { font-size: 17px; }
+.reader-md h4 { font-size: 15.5px; }
+.reader-md h5, .reader-md h6 { font-size: 15px; }
+.reader-md p, .reader-md .md-p { margin: 0 0 10px; }
+.reader-md ul { margin: 0 0 10px; padding-left: 22px; }
+.reader-md li { margin-bottom: 5px; }
+.reader-md .md-gap { height: 6px; }
+.reader-md code {
+  padding: 1px 5px; border-radius: 5px; background: var(--green-soft);
+  font-size: 13.5px; word-break: break-all;
+}
+.reader-md pre {
+  margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; overflow-x: auto;
+  background: #f5f7f5; font-size: 13.5px; line-height: 1.7;
+  white-space: pre; font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.reader-md pre code { background: none; padding: 0; font-size: inherit; word-break: normal; }
+.reader-md blockquote {
+  margin: 0 0 12px; padding: 2px 0 2px 12px; border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.reader-md hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
+body.theme-dark .reader-md pre { background: #17222e; }
+
+/* 全屏页右下角圆形按钮（阅读页“编辑”） */
+.modal.full .fab {
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 45;
+}
+
+/* 分类筛选面板：数量小字 + 新建行 */
+.hint.tiny { margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+
+/* 键盘把视口压得很矮时（横屏平板常见）：藏次要行，正文拿回空间 */
+#modalBody.kb-compact .editor-foot,
+#modalBody.kb-compact .editor-count { display: none; }
+#modalBody.kb-compact .editor-text { min-height: 0; }
+#modalBody.kb-compact .editor-title { margin-bottom: 4px; }
