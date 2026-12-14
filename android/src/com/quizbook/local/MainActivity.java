@@ -1004,6 +1004,142 @@ public class MainActivity extends Activity {
             return o.toString();
         }
 
+        /** 导入资料：分块写进 docs/，不再把文件塞进网页数据库 */
+        @JavascriptInterface
+        public String saveDocBegin(String name) {
+            try {
+                File out = new File(docsDir(), safeName(name));
+                FileOutputStream fos = new FileOutputStream(out, false);
+                fos.write(new byte[0]);
+                fos.close();
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                return o.toString();
+            } catch (Exception e) {
+                return err("准备文件失败：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String saveDocChunk(String name, String base64) {
+            try {
+                File out = new File(docsDir(), safeName(name));
+                byte[] bytes = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+                FileOutputStream fos = new FileOutputStream(out, true);
+                fos.write(bytes);
+                fos.close();
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("size", out.length());
+                return o.toString();
+            } catch (Exception e) {
+                return err("写入失败：" + e.getMessage());
+            }
+        }
+
+        /** 收尾：只回大小和时间，不拉起任何外部应用 */
+        @JavascriptInterface
+        public String saveDocFinish(String name) {
+            try {
+                File out = new File(docsDir(), safeName(name));
+                if (!out.exists()) throw new RuntimeException("文件没写成功");
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("file", out.getName());
+                o.put("size", out.length());
+                o.put("mtime", out.lastModified());
+                return o.toString();
+            } catch (Exception e) {
+                return err("保存失败：" + e.getMessage());
+            }
+        }
+
+        /** 删资料：先挪进 trash/，30 天后才真删 */
+        @JavascriptInterface
+        public String trashDoc(String name) {
+            try {
+                File src = new File(docsDir(), safeName(name));
+                JSONObject o = new JSONObject();
+                if (!src.exists()) { o.put("ok", true); o.put("moved", false); return o.toString(); }
+                File dst = new File(trashDir(), safeName(name));
+                if (dst.exists()) dst.delete();
+                boolean ok = src.renameTo(dst);
+                o.put("ok", ok);
+                o.put("moved", ok);
+                return o.toString();
+            } catch (Exception e) {
+                return err("移入垃圾站失败：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String restoreDoc(String name) {
+            try {
+                File src = new File(trashDir(), safeName(name));
+                JSONObject o = new JSONObject();
+                if (!src.exists()) { o.put("ok", true); o.put("moved", false); return o.toString(); }
+                File dst = new File(docsDir(), safeName(name));
+                boolean ok = src.renameTo(dst);
+                o.put("ok", ok);
+                o.put("moved", ok);
+                return o.toString();
+            } catch (Exception e) {
+                return err("还原失败：" + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public String purgeDoc(String name) {
+            try {
+                File f = new File(trashDir(), safeName(name));
+                JSONObject o = new JSONObject();
+                o.put("ok", !f.exists() || f.delete());
+                return o.toString();
+            } catch (Exception e) {
+                return err("删除失败：" + e.getMessage());
+            }
+        }
+
+        /** 列 docs/ 里的文件：文件还在、库里没了的那种，能扫出来重新入库 */
+        @JavascriptInterface
+        public String listDocs() {
+            try {
+                JSONArray arr = new JSONArray();
+                File[] fs = docsDir().listFiles();
+                if (fs != null) {
+                    for (File f : fs) {
+                        if (!f.isFile()) continue;
+                        JSONObject o = new JSONObject();
+                        o.put("name", f.getName());
+                        o.put("size", f.length());
+                        o.put("mtime", f.lastModified());
+                        arr.put(o);
+                    }
+                }
+                JSONObject root = new JSONObject();
+                root.put("ok", true);
+                root.put("dir", docsDir().getAbsolutePath());
+                root.put("files", arr);
+                return root.toString();
+            } catch (Exception e) {
+                return err("列文件失败：" + e.getMessage());
+            }
+        }
+
+        /** 「我的」页显示存储路径用 */
+        @JavascriptInterface
+        public String docsDirPath() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("path", docsDir().getAbsolutePath());
+                o.put("trash", trashDir().getAbsolutePath());
+                return o.toString();
+            } catch (Exception e) {
+                return err(e.getMessage());
+            }
+        }
+
         @JavascriptInterface
         public void openUrl(String url) {
             try {
@@ -1137,6 +1273,13 @@ public class MainActivity extends Activity {
         File base = getExternalFilesDir(null);
         if (base == null) base = getFilesDir();
         File dir = new File(base, "docs");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /** 垃圾站：删掉的资料先挪到这里，满 30 天才真删 */
+    private File trashDir() {
+        File dir = new File(docsDir(), "trash");
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }

@@ -1351,6 +1351,14 @@ body.theme-dark .actions-gap { background: transparent; }
 .pick-row em { font-style: normal; flex: none; color: var(--green); font-size: 12.5px; }
 .pick-row:active { background: var(--green-soft); }
 
+.path-box {
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  margin-top: 10px; background: var(--card);
+}
+.path-box b { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.path-text { font-size: 12.5px; line-height: 1.55; word-break: break-all; color: var(--ink); }
+.orphan-list .pick-row { margin-top: 8px; }
+
 .picker { position: fixed; inset: 0; z-index: 60; background: rgba(20,30,25,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .picker.hidden { display: none; }
 .picker-box {
