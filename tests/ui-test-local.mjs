@@ -176,18 +176,24 @@ const idbOk = await evalJs(`new Promise((resolve) => {
 check('文件 Blob 写入 IndexedDB', idbOk);
 
 await click('.paper-row');
-await sleep(800);
+await sleep(900);
 text = await modalText();
 const editorDbg = await evalJs(`(() => {
   const m = document.getElementById('modal');
   const b = document.getElementById('modalBody');
-  return JSON.stringify({ hidden: m.classList.contains('hidden'), full: m.classList.contains('full'), title: (b.querySelector('.editor-head-title') || {}).textContent, save: (b.querySelector('.editor-save') || {}).textContent, taVal: (document.getElementById('editPaperText') || {}).value, name: (document.getElementById('editPaperName') || {}).value });
+  return JSON.stringify({ hidden: m.classList.contains('hidden'), full: m.classList.contains('full'), title: (b.querySelector('.editor-head-title') || {}).textContent, hasTitle: !!(b.querySelector('.reader-title')), hasFab: !!(b.querySelector('.fab[data-act="view-edit-paper"]')), hasTextarea: !!document.getElementById('editPaperText'), body: (b.querySelector('.reader-body') || {}).textContent || '' });
 })()`);
 const editorDbgObj = JSON.parse(editorDbg);
-check('点资料行直接进编辑页，正文可读',
+check('点资料行先进只读阅读页，正文可读',
   editorDbgObj.hidden === false && editorDbgObj.full === true && editorDbgObj.title === '资料'
-    && String(editorDbgObj.taVal || '').includes('完全保存在手机里'),
+    && editorDbgObj.hasTitle && editorDbgObj.hasFab && !editorDbgObj.hasTextarea
+    && String(editorDbgObj.body || '').includes('完全保存在手机里'),
   editorDbg);
+// 阅读页右下角铅笔进入编辑页
+await click('.fab[data-act="view-edit-paper"]');
+await sleep(800);
+const paperEditLoaded = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
+check('阅读页右下角铅笔能进编辑页并回填正文', paperEditLoaded.includes('完全保存在手机里'), paperEditLoaded.slice(0, 80));
 
 // 三点菜单里保留“查看内容”，文本资料仍走原来的纯文本预览
 await click('[data-act="close-modal"]');
@@ -211,6 +217,8 @@ check('菜单里的查看内容能正常预览', text.includes('完全保存在�
 await click('[data-act="close-modal"]');
 await sleep(250);
 await click('.paper-row');
+await sleep(700);
+await click('.fab[data-act="view-edit-paper"]');
 await sleep(800);
 const loadedBody = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
 check('编辑页回填 TXT 正文', loadedBody.includes('完全保存在手机里'), loadedBody.slice(0, 80));
@@ -225,7 +233,9 @@ await sleep(900);
 text = await body();
 check('TXT 可以改名并保存', text.includes('本机语文卷改'), text.slice(0, 300));
 await click('.paper-row');
-await sleep(900);
+await sleep(700);
+await click('.fab[data-act="view-edit-paper"]');
+await sleep(800);
 const editedTa = await evalJs(`(document.getElementById('editPaperText') || {}).value || ''`);
 check('TXT 修改后的正文生效', editedTa.includes('改过的正文'), editedTa.slice(0, 80));
 await click('[data-act="close-modal"]');
@@ -298,16 +308,34 @@ await sleep(250);
 text = await body();
 check('资料页显示改名后的分类', text.includes('期末复习') && text.includes('分类管理'));
 
-// 资料页“＋ 分类”：轻量新建，不打开整个分类管理
-await click('[data-act="new-category"]');
+// 资料页分类栏只放常用（全部 + 4 个 + 更多），多出来的收进“更多”面板（可搜索 / 新建）
+await click('[data-act="manage-categories"]');
 await sleep(300);
-const quickOpen = await evalJs(`(() => ({
-  asked: !!document.getElementById('quickCatName'),
+for (const n of ['常用A', '常用B', '常用C', '常用D']) {
+  await evalJs(`(() => { document.getElementById('newCatName').value = ${JSON.stringify(n)}; return true; })()`);
+  await click('[data-act="create-category"]');
+  await sleep(280);
+}
+await click('[data-act="close-modal"]');
+await sleep(300);
+const catBarUI = await evalJs(`(() => {
+  const chips = [...document.querySelectorAll('.cat-bar .chip')];
+  return { n: chips.length, more: !!document.querySelector('.cat-bar .chip.more'), moreTxt: (document.querySelector('.cat-bar .chip.more') || {}).textContent || '' };
+})()`);
+check('顶部分类栏只显示 全部 + 4 个常用 + 更多',
+  catBarUI.n === 6 && catBarUI.more && /更多/.test(catBarUI.moreTxt), JSON.stringify(catBarUI));
+await click('[data-act="paper-more-cats"]');
+await sleep(400);
+const morePanel = await evalJs(`(() => ({
+  search: !!document.getElementById('catFilterSearch'),
+  create: !!document.getElementById('catFilterNew'),
   manager: !!document.getElementById('newCatName'),
+  chips: document.querySelectorAll('#catFilterChips .chip').length,
 }))()`);
-check('＋ 分类 打开轻量新建框', quickOpen.asked === true && quickOpen.manager === false, JSON.stringify(quickOpen));
-await evalJs(`(() => { document.getElementById('quickCatName').value = '快捷分类'; return true; })()`);
-await click('[data-act="create-quick-category"]');
+check('更多分类面板有搜索与新建',
+  morePanel.search && morePanel.create && !morePanel.manager && morePanel.chips > 5, JSON.stringify(morePanel));
+await evalJs(`(() => { document.getElementById('catFilterNew').value = '快捷分类'; return true; })()`);
+await click('[data-act="filter-cat-create"]');
 await sleep(450);
 text = await body();
 check('快捷分类创建成功', text.includes('快捷分类'), text.slice(0, 400));
@@ -554,8 +582,8 @@ const recCardUI = await evalJs(`(() => {
   const f = document.querySelector('.fab');
   return { act: c ? c.getAttribute('data-act') : '', more: !!m, fab: !!f, fabAct: f ? f.getAttribute('data-act') : '' };
 })()`);
-check('记录卡片整卡就是编辑入口，右侧三点、右下角圆形新建',
-  recCardUI.act === 'edit-record' && recCardUI.more && recCardUI.fab && recCardUI.fabAct === 'new-record',
+check('记录卡片整卡进阅读页，右侧三点、右下角圆形新建',
+  recCardUI.act === 'view-record' && recCardUI.more && recCardUI.fab && recCardUI.fabAct === 'new-record',
   JSON.stringify(recCardUI));
 const recMenuUI = await evalJs(`(() => {
   const btn = document.querySelector('.record-card .card-more');
@@ -606,8 +634,17 @@ await sleep(400);
 text = await body();
 check('记录可以只填分类', text.includes('只分类记录') && text.includes('仅分类'), text.slice(0, 600));
 
-// 编辑已有记录：同样是整屏页，元信息在标题上方，底部字数按已有内容算
-await click('[data-act="edit-record"]');
+// 编辑已有记录：先点卡片进阅读页，再点右下角铅笔进整屏编辑页
+await click('.record-card');
+await sleep(600);
+const recViewUI = await evalJs(`(() => {
+  const b = document.getElementById('modalBody');
+  const r = b.querySelector('.reader-scroll');
+  return { hasScroll: !!r, title: (b.querySelector('.reader-title') || {}).textContent || '', modeBtn: !!(b.querySelector('.editor-mode')), fab: !!(b.querySelector('.fab[data-act="view-edit-record"]')), ta: !!document.getElementById('recordText') };
+})()`);
+check('点记录卡片先进只读阅读页', recViewUI.hasScroll && recViewUI.fab && !recViewUI.ta, JSON.stringify(recViewUI));
+await shot('local-record-view.png');
+await click('.fab[data-act="view-edit-record"]');
 await sleep(500);
 const editRecUI = await evalJs(`(() => {
   const m = document.getElementById('modal');
@@ -676,10 +713,13 @@ const afterKb = await evalJs(`(() => {
     h: Math.round(body.getBoundingClientRect().height),
     vh: window.innerHeight,
     barBottom: Math.round(bar.getBoundingClientRect().bottom),
+    barTop: Math.round(bar.getBoundingClientRect().top),
+    taBottom: Math.round((document.getElementById('recordText') || {}).getBoundingClientRect().bottom),
   };
 })()`);
-check('键盘弹起时编辑页不缩、页面不被上顶，格式条贴在键盘上沿',
-  afterKb.vh < beforeKb.vh && afterKb.h >= beforeKb.h - 2 && Math.abs(afterKb.barBottom - afterKb.vh) <= 2,
+check('键盘弹起时编辑页跟着缩到键盘上沿，正文不被格式条和键盘切开',
+  afterKb.vh < beforeKb.vh && afterKb.h <= afterKb.vh + 2 && Math.abs(afterKb.barBottom - afterKb.vh) <= 2
+    && afterKb.taBottom <= afterKb.barTop + 2 && afterKb.taBottom > afterKb.barTop - 120,
   JSON.stringify({ before: beforeKb, after: afterKb }));
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 await sleep(350);
