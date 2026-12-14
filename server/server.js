@@ -17,13 +17,55 @@ const ROOT = path.join(__dirname, '..');
 const WEB = path.join(ROOT, 'web');
 const DATA = process.env.QUIZBOOK_DATA ? path.resolve(process.env.QUIZBOOK_DATA) : path.join(ROOT, 'data');
 const PORT = Number(process.env.QUIZBOOK_PORT || 8730);
+const HOST = String(process.env.QUIZBOOK_HOST || '0.0.0.0');
 const MAX_BODY = 40 * 1024 * 1024;
 const AUTH_WINDOW = 10 * 60 * 1000;
 const AUTH_MAX_FAILS = 15;
+const ACCOUNT_MAX_FAILS = 10;
 const authFails = new Map();
+const accountFails = new Map();
+
+function isLoopback(addr) {
+  const a = String(addr || '');
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
 
 function authIp(req) {
-  return String(req.socket.remoteAddress || 'unknown');
+  const remote = String(req.socket.remoteAddress || 'unknown');
+  // 经过 Tailscale Serve 时所有请求都来自回环，用它的身份头按用户限流；
+  // 只在回环连接上信任这个头，避免局域网直连伪造。
+  if (isLoopback(remote)) {
+    const who = String(req.headers['tailscale-user-login'] || '').trim();
+    if (who) return 'ts:' + who.slice(0, 80);
+  }
+  return remote;
+}
+
+function accountKey(name) {
+  return String(name || '').trim().toLowerCase().slice(0, 40);
+}
+
+function accountBlocked(name) {
+  const key = accountKey(name);
+  if (!key) return false;
+  const rec = accountFails.get(key);
+  if (!rec) return false;
+  if (rec.reset < Date.now()) { accountFails.delete(key); return false; }
+  return rec.count >= ACCOUNT_MAX_FAILS;
+}
+
+function noteAccountFail(name) {
+  const key = accountKey(name);
+  if (!key) return;
+  const now = Date.now();
+  const rec = accountFails.get(key);
+  if (!rec || rec.reset < now) accountFails.set(key, { count: 1, reset: now + AUTH_WINDOW });
+  else rec.count += 1;
+}
+
+function noteAccountOk(name) {
+  const key = accountKey(name);
+  if (key) accountFails.delete(key);
 }
 
 function authBlocked(req) {
@@ -61,10 +103,11 @@ const MIME = {
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, {
     'Content-Type': type,
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=15552000',
   });
   res.end(body);
 }
@@ -110,15 +153,26 @@ async function api(req, res, pathname, query) {
     if (authBlocked(req)) return json(res, 429, { ok: false, error: '尝试次数太多，请 10 分钟后再试' });
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    const name = String((body && body.name) || '').trim();
+    if (accountBlocked(name)) return json(res, 429, { ok: false, error: '尝试次数太多，请 10 分钟后再试' });
     try {
       const r = login(DATA, body || {});
       noteAuthOk(req);
+      noteAccountOk(name);
       return json(res, 200, { ok: true, ...r });
     }
-    catch (e) { noteAuthFail(req); return json(res, e.status || 401, { ok: false, error: String(e.message || e) }); }
+    catch (e) {
+      noteAuthFail(req);
+      noteAccountFail(name);
+      return json(res, e.status || 401, { ok: false, error: String(e.message || e) });
+    }
   }
 
-  const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || query.get('token') || '';
+  // query token 只留给浏览器直接加载的原始/批注文件流；JSON API 必须走 Authorization，
+  // 避免 token 出现在访问日志、Referer 和历史记录里还能调用其他接口。
+  const streamPath = /^\/api\/v1\/files\/[A-Za-z0-9_-]+\/(raw|marked)$/.test(pathname);
+  const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') ||
+    (streamPath ? String(query.get('token') || '') : '');
   const user = authenticate(DATA, authToken);
   if (!user) return json(res, 401, { ok: false, error: '请先登录' });
 
@@ -270,8 +324,10 @@ async function api(req, res, pathname, query) {
       'Content-Type': raw.meta.mime || 'application/octet-stream',
       'Content-Length': raw.meta.size,
       'Content-Disposition': 'inline; filename="file' + ext + '"; filename*=UTF-8\'\'' + encodeURIComponent(name),
-      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Strict-Transport-Security': 'max-age=15552000',
     });
     return fs.createReadStream(raw.path).pipe(res);
   }
@@ -301,8 +357,10 @@ async function api(req, res, pathname, query) {
       'Content-Type': raw.mark.mime || 'application/octet-stream',
       'Content-Length': raw.mark.size,
       'Content-Disposition': 'inline; filename="marked' + (raw.mark.ext || '') + '"; filename*=UTF-8\'\'' + encodeURIComponent(name),
-      'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Strict-Transport-Security': 'max-age=15552000',
     });
     return fs.createReadStream(raw.path).pipe(res);
   }
@@ -376,6 +434,10 @@ function serveStatic(req, res, pathname) {
   res.writeHead(200, {
     'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
     'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Strict-Transport-Security': 'max-age=15552000',
   });
   fs.createReadStream(file).pipe(res);
 }
@@ -392,12 +454,17 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, HOST, () => {
   const ips = Object.values(os.networkInterfaces()).flat()
     .filter((n) => n && n.family === 'IPv4' && !n.internal)
     .map((n) => n.address);
   console.log(`QuizBook server: http://localhost:${PORT}`);
-  ips.forEach((ip) => console.log(`  局域网: http://${ip}:${PORT}`));
+  if (HOST === '0.0.0.0') {
+    ips.forEach((ip) => console.log(`  局域网: http://${ip}:${PORT}`));
+  } else {
+    console.log(`  只监听 ${HOST}:${PORT}；本机或反向代理才能访问`);
+    console.log(`  HTTPS 提示: tailscale serve --bg ${PORT}（先开 MagicDNS + HTTPS 证书）`);
+  }
   console.log(`  data: ${DATA}`);
   console.log(`  群组邀请码: ${getInviteCode(DATA)}（也可用 QUIZBOOK_INVITE 指定）`);
 });

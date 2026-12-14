@@ -2,7 +2,7 @@
 
 一个极简资料工具：**资料**、**做题记录**、**我的** 三个页面。默认全部保存在本机；也可以登录自己的服务器，让多个人各用各的账号，或同一账号在多台设备登录，只比对“谁更新了、是哪台设备”。
 
-工作名 `QuizBook`，包名 `com.quizbook.local`，当前版本 `0.5.0`。
+工作名 `QuizBook`，包名 `com.quizbook.local`，当前版本 `0.5.1`。
 
 ## 页面
 
@@ -78,6 +78,28 @@ node server/server.js        # 默认 8730，监听 0.0.0.0
 
 打开 `http://<服务器IP>:8730/`，第一次创建第一个账号（名字 + 6 位 PIN）；之后加入的人需要服务器控制台打印的邀请码。
 
+### 没有域名：Tailscale Serve 给一个受信任 HTTPS
+
+不需要买域名、不需要公网 IP、不用开路由器端口，Tailscale 的 Serve 会用 `*.ts.net` 给你发一张受信任证书。Tailscale 只装在操作系统上，**不用往每个 App 里塞 SDK**。
+
+1. 服务器电脑和手机/平板都装 Tailscale，登录同一个 tailnet。
+2. 管理后台 → DNS：开启 **MagicDNS** 和 **HTTPS Certificates**（个人免费计划够用；机器名会出现在 Certificate Transparency 公开日志，别用敏感名字）。
+3. 服务器上只让 Node 监听回环，再交给 Serve：
+
+```powershell
+$env:QUIZBOOK_HOST = "127.0.0.1"
+node server/server.js
+
+# 另开管理员终端
+tailscale serve --bg 8730
+tailscale serve status
+```
+
+4. 用输出里的 `https://<机器名>.<tailnet>.ts.net` 打开；App 的 `server.txt` 或「我的 → 换服务器」填同一个地址（443，不带 `:8730`）。
+5. **Funnel 保持关闭**，Serve 只在 tailnet 内；`tailscale serve reset` 可取消。
+
+网络要求：需要能出站访问 Tailscale（优先 UDP 41641，封了会走 TCP 443 的 DERP 中继，慢一些）；完全断外网的局域网不可靠，这时改用私有 CA 或 HTTP + 应用层加密。Tailscale 数据面本身是 WireGuard 端到端加密，Serve 额外提供浏览器信任的 TLS 和正常 Web API 环境。
+
 - 每个账号私有一份：账号 A 的记录、分类、资料不会出现在账号 B 里。
 - 同一账号可以在多台设备登录；每台设备第一次登录后自动生成一个设备 ID，可在「我的 → 本机名称」里改成“客厅平板”这种好认的名字。
 - 服务器只存“这个账号当前的数据指纹（SHA-256）、版本号、时间、设备名”，**不存记录正文，也不存资料文件**；文件是 `data/sync/<账号ID>.json`，权限 600。
@@ -87,6 +109,8 @@ node server/server.js        # 默认 8730，监听 0.0.0.0
 - 登录后可以把升级前未登录的本机数据复制到当前账号；只复制，不删除本机模式里的原数据。
 
 安全边界：6 位 PIN 只适合自己人使用；只在局域网或 HTTPS 后面暴露。公网暴露前请加 HTTPS、换更长口令，并限制访问来源。
+
+HTTP 侧已做的收紧：登录失败按 IP + 账号各自限流，连续错 10 次锁 10 分钟；JSON 接口不再接受 `?token=`（只有文件流 raw/marked 可以）；不再放通配 CORS；响应带 `nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 和 HSTS。用 `QUIZBOOK_HOST=127.0.0.1` 可以让 Node 只服务 Tailscale/Caddy 这类本机反向代理，局域网直连也进不来。
 
 ## 局域网同步
 
@@ -130,7 +154,7 @@ node tools/lan-host.mjs          # 默认 8787，可传端口号
 web/               无框架前端：index.html / css / js
 android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1、version.txt、dist/quizbook.apk
 tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）
-tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、lan-test.mjs / lan-ui-test.mjs（局域网）
+tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
 docs/              设计文档
 server/            账号、同步指针与文件接口；node server/server.js
 data/              服务端运行数据（账号、同步指针、样例资料），已被 .gitignore 排除
