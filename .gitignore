@@ -16,3 +16,5 @@ tests/doctester/.build/
 tests/doctester/dist/
 tests/shot-chrome-*
 tests/shot-data-*
+tests/chrome-sync-*
+tests/chrome-sync-*
