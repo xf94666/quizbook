@@ -122,7 +122,7 @@ let text = await body();
 check('启动就是资料页', text.includes('资料') && text.includes('新建'));
 check('没有登录/服务器界面', !text.includes('登录') && !text.includes('连不上服务器') && !text.includes('6 位 PIN'));
 check('底部有三个入口', text.includes('资料') && text.includes('记录') && text.includes('我的'));
-check('启动只探测账号状态，不拉服务器数据', apiRequests.filter((u) => !u.includes('/auth/status')).length === 0, apiRequests.join(' | '));
+check('启动不拉服务器数据', apiRequests.filter((u) => !u.includes('/auth/status')).length === 0, apiRequests.join(' | '));
 
 await click('[data-act="new-paper"]');
 await sleep(200);

@@ -133,10 +133,17 @@ let B = null;
 try {
   await waitServer();
 
-  // 设备 A：第一次打开，创建账号
+  // 设备 A：第一次打开默认本机模式，账号是「我的」里的可选入口
   A = await openPage('a', 9241, 1280, 900);
+  check('首次打开不强制注册', (await A.evalJs('!!document.querySelector(".auth-wrap")')) === false);
+  await A.click('[data-tab="me"]');
+  await sleep(600);
   let text = await A.body();
-  check('首次打开是创建账号页', text.includes('创建第一个账号') && text.includes('6 位 PIN'), text.slice(0, 160));
+  check('「我的」有账号与云同步入口', text.includes('账号与云同步') && text.includes('未登录'), text.slice(0, 300));
+  await A.click('[data-act="open-auth"]');
+  await sleep(700);
+  text = await A.body();
+  check('点入口后是创建账号页', text.includes('创建第一个账号') && text.includes('6 位 PIN'), text.slice(0, 160));
   check('登录页说明服务器只存指纹', text.includes('服务器只记最新指纹'), text.slice(0, 260));
   await A.shot('sync-login.png');
 
@@ -200,10 +207,20 @@ try {
   text = await A.body();
   check('刷新后仍保持登录', !text.includes('创建第一个账号') && text.includes('同步状态') && text.includes('甲'), text.slice(0, 300));
 
-  // 设备 B：同一账号登录，数据是空的，所以两端不同
+  // 设备 B：默认本机模式，从「我的」入口登录同一账号；先验证能退回本机
   B = await openPage('b', 9242, 1280, 900);
+  await B.click('[data-tab="me"]');
+  await sleep(500);
+  await B.click('[data-act="open-auth"]');
+  await sleep(700);
   text = await B.body();
-  check('第二台设备打开是登录页', text.includes('登录') && text.includes('6 位 PIN'), text.slice(0, 160));
+  check('第二台设备从入口打开登录页', text.includes('登录') && text.includes('6 位 PIN'), text.slice(0, 160));
+  await B.click('[data-act="auth-skip"]');
+  await sleep(700);
+  text = await B.body();
+  check('登录页可以退回本机模式', text.includes('账号与云同步') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
+  await B.click('[data-act="open-auth"]');
+  await sleep(700);
   await B.evalJs(`(() => {
     const n = document.getElementById('authName'); n.value = '甲'; n.dispatchEvent(new Event('input', { bubbles: true }));
     const p = document.getElementById('authPin'); p.value = '123456'; p.dispatchEvent(new Event('input', { bubbles: true }));
