@@ -883,6 +883,7 @@
       '<label class="auth-label">6 位 PIN<input id="authPin" class="text auth-input" inputmode="numeric" maxlength="6" type="password" autocomplete="current-password" placeholder="••••••"></label>' +
       (authMode === 'register' && !setup ? '<label class="auth-label">邀请码<input id="authInvite" class="text auth-input" autocapitalize="characters" placeholder="向服务器主人索取"></label>' : '') +
       '<button class="btn primary auth-submit" data-act="auth-submit">' + (authMode === 'login' ? '进入资料库' : (setup ? '创建账号' : '加入群组')) + '</button>' +
+      '<button class="btn ghost auth-skip" data-act="auth-skip">' + (setup ? '先不创建，用本机' : '先不登录，回本机') + '</button>' +
       '<div class="auth-server"><span>' + esc(QB.serverBase()) + '</span><button data-act="edit-server">换服务器</button></div>' +
       '</div></div>';
     document.body.classList.add('auth-mode');
@@ -923,6 +924,13 @@
     } catch (e) {
       toast('连不上服务器：' + (e.message || '请检查地址'));
     }
+  }
+
+  // 账号是可选功能：从登录页退回本机模式，原页面还在哪就回哪
+  async function skipAuth() {
+    const back = tab;
+    await enterLocal();
+    if (back && back !== 'files') showTab(back);
   }
 
   async function enterUser(token, user, silent) {
@@ -1626,9 +1634,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.1';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.2';
     } catch (e) {}
-    return '0.5.1';
+    return '0.5.2';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1791,7 +1799,7 @@
   function syncCardHtml() {
     if (!isLoggedIn()) {
       return '<div class="settings-group">' +
-        meRow('user', '账号', '登录后每个人私有；同一账号可在多台设备登录', 'open-auth', '未登录') +
+        meRow('user', '账号与云同步', '登录后可在多台设备间同步；不登录只用本机', 'open-auth', '未登录') +
         '</div>';
     }
     const b = syncBadge();
@@ -4803,6 +4811,7 @@
       return;
     }
     if (act === 'auth-submit') { submitAuth(); return; }
+    if (act === 'auth-skip') { skipAuth(); return; }
     if (act === 'open-auth') { startAuth(); return; }
     if (act === 'open-sync') { openSyncPanel(); return; }
     if (act === 'sync-check') {
@@ -7226,16 +7235,8 @@
       }
     }
 
-    try {
-      const s = await QB.api('/auth/status');
-      authStatus = s;
-      authMode = s.needsSetup ? 'register' : 'login';
-      renderAuth(s);
-    } catch (e) {
-      // 连不上或账号接口不可用：保留原来的纯本机模式，之后可在「我的」里再登录
-      await enterLocal();
-      if (e.status) toast('服务器暂时不可用，先在本机使用');
-    }
+    // 账号是可选功能：默认直接进本机模式，要用云同步时从「我的 → 账号与云同步」再登录
+    await enterLocal();
   }
 
   boot();

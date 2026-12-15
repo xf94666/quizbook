@@ -504,6 +504,7 @@ textarea.text:focus { border-color: var(--green); }
 .auth-label .text { margin-top: 6px; }
 .auth-input { height: 46px; font-size: 15px; }
 .auth-submit { width: 100%; height: 46px; margin-top: 16px; font-size: 15px; border-radius: 12px; }
+.auth-skip { width: 100%; height: 44px; margin-top: 10px; border-radius: 12px; font-size: 14px; }
 .auth-server {
   display: flex; justify-content: space-between; gap: 8px; align-items: center;
   color: var(--muted); font-size: 11px; margin-top: 14px;
