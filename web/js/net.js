@@ -7,11 +7,49 @@
   function setToken(t) { token = String(t || ''); }
   function getToken() { return token; }
 
+  // 壳里的 Java 桥是同步阻塞的：直接调会卡住 WebView 的界面线程。
+  // 新壳用 apiAsync（后台线程跑网络，完成后回调 JS）；老壳没有这个方法才退回同步调用。
+  const NATIVE_TIMEOUT = 12000;
+  let cbSeq = 0;
+  const cbPending = new Map();
+
+  function nativeApi(pathname, method, body, tk) {
+    return new Promise(function (resolve, reject) {
+      if (!window.Native || typeof window.Native.apiAsync !== 'function') {
+        try { resolve(window.Native.api(pathname, method, body, tk)); }
+        catch (e) { reject(e); }
+        return;
+      }
+      const id = 'qbapi_' + (++cbSeq);
+      const timer = setTimeout(function () {
+        if (!cbPending.has(id)) return;
+        cbPending.delete(id);
+        reject(new Error('连接超时（12 秒）'));
+      }, NATIVE_TIMEOUT);
+      cbPending.set(id, { resolve: resolve, timer: timer });
+      try {
+        window.Native.apiAsync(pathname, method, body, tk, id);
+      } catch (e) {
+        clearTimeout(timer);
+        cbPending.delete(id);
+        reject(e);
+      }
+    });
+  }
+
+  window.__qbApiDone = function (id, text) {
+    const p = cbPending.get(id);
+    if (!p) return;
+    cbPending.delete(id);
+    clearTimeout(p.timer);
+    p.resolve(text);
+  };
+
   async function raw(path, opt) {
     opt = opt || {};
     if (hasNative()) {
       const body = opt.body == null ? '' : JSON.stringify(opt.body);
-      const text = await Native.api('/api/v1' + path, opt.method || 'GET', body, token);
+      const text = await nativeApi('/api/v1' + path, opt.method || 'GET', body, token);
       if (text == null || text === '') throw new Error('服务器没有响应');
       return text;
     }

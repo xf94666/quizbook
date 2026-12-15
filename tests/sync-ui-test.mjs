@@ -140,10 +140,11 @@ try {
   await sleep(600);
   let text = await A.body();
   check('「我的」有账号与云同步入口', text.includes('账号与云同步') && text.includes('未登录'), text.slice(0, 300));
+  check('账号与局域网同步在同一组', await A.evalJs(`(() => { const g = document.querySelectorAll('#view .settings-group')[0]; return !!g && g.innerText.includes('账号与云同步') && g.innerText.includes('局域网同步'); })()`), '');
   await A.click('[data-act="open-auth"]');
   await sleep(700);
   text = await A.body();
-  check('点入口后是创建账号页', text.includes('创建第一个账号') && text.includes('6 位 PIN'), text.slice(0, 160));
+  check('点入口后是登录页', text.includes('登录') && text.includes('6 位 PIN') && text.includes('先不登录，回本机'), text.slice(0, 160));
   check('登录页说明服务器只存指纹', text.includes('服务器只记最新指纹'), text.slice(0, 260));
   await A.shot('sync-login.png');
 
@@ -156,7 +157,7 @@ try {
   await A.evalJs(`(() => {
     const n = document.getElementById('authName'); n.value = '甲'; n.dispatchEvent(new Event('input', { bubbles: true }));
     const p = document.getElementById('authPin'); p.value = '123456'; p.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('[data-act="auth-submit"]').click();
+    document.querySelector('[data-act="auth-submit"][data-mode="register"]').click();
     return true;
   })()`);
   check('创建账号后进入资料页', await waitFor(A, `!document.body.classList.contains('auth-mode') && !!document.querySelector('[data-tab="files"]')`));

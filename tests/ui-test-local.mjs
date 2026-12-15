@@ -20,13 +20,15 @@ const MIME = {
 
 fs.mkdirSync(dataDir, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// 纯静态服务：没有账号 API，首页会探测一次 /auth/status 失败后落到本机模式
+// 纯静态服务：没有账号 API；应用启动不访问服务器，账号页也要填了地址点登录才连
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/') p = '/index.html';
   if (p.startsWith('/api/')) {
-    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end('{"ok":false,"error":"no api in local test"}');
+    setTimeout(() => {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end('{"ok":false,"error":"no api in local test"}');
+    }, 200);
     return;
   }
   const f = path.join(ROOT, 'web', p);
@@ -122,7 +124,7 @@ let text = await body();
 check('启动就是资料页', text.includes('资料') && text.includes('新建'));
 check('没有登录/服务器界面', !text.includes('登录') && !text.includes('连不上服务器') && !text.includes('6 位 PIN'));
 check('底部有三个入口', text.includes('资料') && text.includes('记录') && text.includes('我的'));
-check('启动不拉服务器数据', apiRequests.filter((u) => !u.includes('/auth/status')).length === 0, apiRequests.join(' | '));
+check('启动不拉服务器数据', apiRequests.length === 0, apiRequests.join(' | '));
 
 await click('[data-act="new-paper"]');
 await sleep(200);
@@ -281,7 +283,7 @@ await evalJs('location.reload()');
 await sleep(1800);
 text = await body();
 check('刷新后资料仍在', text.includes('本机语文卷'));
-check('刷新后仍不拉服务器数据', apiRequests.filter((u) => !u.includes('/auth/status')).length === 0, apiRequests.join(' | '));
+check('刷新后仍不拉服务器数据', apiRequests.length === 0, apiRequests.join(' | '));
 
 // 分类管理：资料页入口、创建、改名、批量合并/删除
 check('资料页有分类管理入口', text.includes('分类管理') && text.includes('分类'));
@@ -771,6 +773,57 @@ text = await body();
 check('我的页存在外观与更新', text.includes('我的') && text.includes('外观') && text.includes('检查更新') && text.includes('自动检查更新'), text.slice(0, 600));
 check('我的页有分类管理入口', text.includes('分类管理') && text.includes('管理'), text.slice(0, 600));
 check('我的页有账户名入口', text.includes('局域网名称') && /账户 ID · /.test(text), text.slice(0, 300));
+
+// 账号与云同步：和局域网同步放在同一组；页面先要服务器地址，点了登录才连服务器
+const group0 = await evalJs(`(() => { const g = document.querySelectorAll('#view .settings-group')[0]; return g ? g.innerText : ''; })()`);
+check('账号与局域网同步在同一组', group0.includes('账号与云同步') && group0.includes('局域网同步'), group0.slice(0, 200));
+// 模拟安卓壳（浏览器版没有服务器地址输入）
+await evalJs(`(() => {
+  window.__apiCalls = [];
+  window.__savedServer = '';
+  window.Native = {
+    api: function (p) { window.__apiCalls.push(p); return '{"__error":"HTTP 404 no api in local test"}'; },
+    apiAsync: function (p, m, b, t, id) {
+      window.__apiCalls.push(p);
+      setTimeout(function () { window.__qbApiDone(id, '{"__error":"HTTP 404 no api in local test"}'); }, 600);
+    },
+    server: function () { return 'http://127.0.0.1:8730'; },
+    setServer: function (v) { window.__savedServer = v; },
+  };
+  return true;
+})()`);
+await click('[data-act="open-auth"]');
+const authPage = await evalJs(`(() => ({
+  server: !!document.getElementById('authServer'),
+  placeholder: (document.getElementById('authServer') || {}).placeholder || '',
+  calls: window.__apiCalls.length,
+  text: document.body.innerText
+}))()`);
+check('账号页先要服务器地址，不自动连接',
+  authPage.server && authPage.placeholder.includes('192.168') && authPage.calls === 0 && authPage.text.includes('6 位 PIN'),
+  JSON.stringify({ server: authPage.server, calls: authPage.calls }));
+await evalJs(`(() => {
+  document.getElementById('authServer').value = '192.168.1.10:8730';
+  document.getElementById('authName').value = '小林';
+  document.getElementById('authPin').value = '123456';
+  return true;
+})()`);
+await click('[data-act="auth-submit"]');
+const connectingText = await evalJs(`(() => (document.querySelector('[data-act="auth-submit"]') || {}).textContent || '')()`);
+check('点了登录才显示正在连接', connectingText.includes('正在连接'), connectingText);
+await sleep(1200);
+const authFailed = await evalJs(`(() => ({
+  saved: window.__savedServer,
+  calls: window.__apiCalls,
+  toast: (document.getElementById('toast') || {}).innerText || '',
+  still: !!document.querySelector('.auth-wrap')
+}))()`);
+check('地址补全协议后保存', authFailed.saved === 'http://192.168.1.10:8730', authFailed.saved);
+check('连不上时提示并停在账号页', authFailed.calls.length === 1 && authFailed.toast.length > 0 && authFailed.still,
+  JSON.stringify({ toast: authFailed.toast, calls: authFailed.calls }));
+await click('[data-act="auth-skip"]');
+await sleep(400);
+await evalJs(`(() => { try { delete window.Native; } catch (e) {} return !window.Native; })()`);
 
 // 账户改名：走独立小窗，保存后写进 qb.account.v1，页面上换成新名字
 await click('[data-act="account-rename"]');
