@@ -1298,6 +1298,32 @@ public class MainActivity extends Activity {
                 if (conn != null) conn.disconnect();
             }
         }
+
+        /** 异步版 api：网络请求放到后台线程，结果回调给网页，避免把 WebView 界面线程卡住 */
+        @JavascriptInterface
+        public void apiAsync(final String path, final String method, final String body, final String token, final String cbId) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        out = api(path, method, body, token);
+                    } catch (Throwable t) {
+                        out = err(t.getClass().getSimpleName() + ": " + t.getMessage());
+                    }
+                    final String text = out == null ? "{}" : out;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (web != null) {
+                                    web.evaluateJavascript("window.__qbApiDone&&window.__qbApiDone(" +
+                                            JSONObject.quote(cbId) + "," + JSONObject.quote(text) + ")", null);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
+        }
     }
 
     /** 局域网同步服务：只做 HTTP 收发，业务交给网页里的 JS。 */

@@ -14,8 +14,6 @@
   let db = load(LS_KEY);
   let currentUser = null;
   let authToken = '';
-  let authMode = 'login';   // login / register
-  let authStatus = null;
   let syncInfo = null;      // 当前账号的同步指针快照
   let syncTimer = 0;
   let syncBusy = false;
@@ -859,32 +857,51 @@
     if (role) role.textContent = (user.groupName || '我的圈子') + (user.isOwner ? ' · 群主' : '');
   }
 
-  function renderAuth(status) {
-    authStatus = status || authStatus || { needsSetup: true, groupName: '我的圈子' };
-    const setup = !!authStatus.needsSetup;
-    authMode = setup ? 'register' : authMode;
+  // 服务器地址：内置的 127.0.0.1 只是占位，没手动配过就留空让用户自己填
+  function nativeServerNow() {
+    try {
+      if (QB.hasNative() && window.Native.server) return String(Native.server() || '');
+    } catch (e) {}
+    return '';
+  }
+
+  function serverIsPlaceholder(v) {
+    return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(String(v || '').trim());
+  }
+
+  // 填 IP:端口 也能用；没写协议补 http://，没写端口补 8730
+  function normalizeServer(v) {
+    let s = String(v || '').trim().replace(/\s+/g, '');
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+    if (/^https?:\/\/[^/]+$/i.test(s) && !/:\d+$/i.test(s)) s += ':8730';
+    return s.replace(/\/+$/, '');
+  }
+
+  // 账号页：先填服务器地址和账号，点按钮才连服务器；打开页面本身不发任何请求
+  function renderAuth() {
+    const native = QB.hasNative();
+    const cur = native ? nativeServerNow() : '';
+    const prefill = native && !serverIsPlaceholder(cur) ? cur : '';
     if (view) view.innerHTML =
       '<div class="auth-wrap">' +
       '<div class="auth-brand"><div class="auth-brand-top"><div class="auth-mark">Q</div>' +
       '<div class="auth-name">QuizBook</div></div>' +
       '<div class="auth-copy">资料，<br>放在自己的服务器上。</div>' +
       '<div class="auth-slogan">每个账号的资料和记录只在本机；服务器只记最新指纹、时间和设备。</div>' +
-      '<div class="auth-serverline">' + esc(QB.serverBase()) + '</div></div>' +
+      '<div class="auth-serverline">' + esc(native ? (prefill || '还没填服务器地址') : QB.serverBase()) + '</div></div>' +
       '<div class="auth-card">' +
-      '<h1 class="auth-heading">' + (setup ? '创建第一个账号' : (authMode === 'login' ? '登录' : '加入圈子')) + '</h1>' +
-      (setup ? '' :
-        '<div class="auth-switch">' +
-        '<button data-act="auth-mode" data-mode="login" class="' + (authMode === 'login' ? 'on' : '') + '">登录</button>' +
-        '<button data-act="auth-mode" data-mode="register" class="' + (authMode === 'register' ? 'on' : '') + '">加入</button>' +
-        '</div>') +
-      (authStatus && authStatus.offline ? '<div class="auth-alert">连不上服务器，请检查服务是否启动或更换地址。</div>' : '') +
-      (setup ? '<div class="auth-lead">服务器只保存账号和同步指针，不保存记录内容。</div>' : '') +
+      '<h1 class="auth-heading">账号与云同步</h1>' +
+      (native
+        ? '<label class="auth-label">服务器地址<input id="authServer" class="text auth-input" autocomplete="off" spellcheck="false" value="' + esc(prefill) + '" placeholder="例如 192.168.1.10:8730"></label>' +
+          '<div class="auth-lead">先填服务器的 IP 和端口；点下面的按钮才会连接，不会自动去连。</div>'
+        : '<div class="auth-lead">服务器地址由访问地址决定：' + esc(QB.serverBase()) + '</div>') +
       '<label class="auth-label">名字<input id="authName" class="text auth-input" autocomplete="username" placeholder="例如 小林"></label>' +
       '<label class="auth-label">6 位 PIN<input id="authPin" class="text auth-input" inputmode="numeric" maxlength="6" type="password" autocomplete="current-password" placeholder="••••••"></label>' +
-      (authMode === 'register' && !setup ? '<label class="auth-label">邀请码<input id="authInvite" class="text auth-input" autocapitalize="characters" placeholder="向服务器主人索取"></label>' : '') +
-      '<button class="btn primary auth-submit" data-act="auth-submit">' + (authMode === 'login' ? '进入资料库' : (setup ? '创建账号' : '加入群组')) + '</button>' +
-      '<button class="btn ghost auth-skip" data-act="auth-skip">' + (setup ? '先不创建，用本机' : '先不登录，回本机') + '</button>' +
-      '<div class="auth-server"><span>' + esc(QB.serverBase()) + '</span><button data-act="edit-server">换服务器</button></div>' +
+      '<label class="auth-label">邀请码（加入已在使用中的服务器才要填）<input id="authInvite" class="text auth-input" autocapitalize="characters" placeholder="服务器上还没有账号时留空"></label>' +
+      '<button class="btn primary auth-submit" data-act="auth-submit" data-mode="login">登录</button>' +
+      '<button class="btn auth-submit" data-act="auth-submit" data-mode="register">第一次用这台服务器，加入圈子</button>' +
+      '<button class="btn ghost auth-skip" data-act="auth-skip">先不登录，回本机</button>' +
       '</div></div>';
     document.body.classList.add('auth-mode');
     renderSideUser(null);
@@ -894,36 +911,38 @@
     if (viewerEl) viewerEl.classList.add('hidden');
   }
 
-  async function submitAuth() {
+  async function submitAuth(mode) {
+    mode = mode === 'register' ? 'register' : 'login';
     const name = ($('authName') && $('authName').value || '').trim();
     const pin = ($('authPin') && $('authPin').value || '').trim();
     const invite = ($('authInvite') && $('authInvite').value || '').trim();
     if (!name || !/^\d{6}$/.test(pin)) { toast('名字和 6 位 PIN 都要填'); return; }
-    const btn = document.querySelector('[data-act="auth-submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = '请稍候…'; }
-    const mode = authMode;
+    const serverInput = $('authServer');
+    if (serverInput) {
+      const server = normalizeServer(serverInput.value);
+      if (!server) { toast('先填服务器地址，例如 192.168.1.10:8730'); serverInput.focus(); return; }
+      try { if (window.Native && Native.setServer) Native.setServer(server); } catch (e) {}
+    }
+    const label = mode === 'login' ? '登录' : '加入';
+    const btn = document.querySelector('[data-act="auth-submit"][data-mode="' + mode + '"]');
+    if (btn) { btn.disabled = true; btn.textContent = '正在连接服务器…'; }
     try {
       const path = mode === 'register' ? '/auth/register' : '/auth/login';
       const r = await QB.api(path, { method: 'POST', body: { name, pin, invite } });
       await enterUser(r.token, r.user, true);
       toast(mode === 'register' ? '已创建「' + r.user.name + '」，资料只属于这个账号' : '欢迎回来，' + r.user.name);
     } catch (e) {
-      toast(e.message || '登录失败');
+      toast(e && e.status ? (e.message || label + '失败') : '连不上服务器：' + ((e && e.message) || '请检查地址和端口'));
       if (btn) {
         btn.disabled = false;
-        btn.textContent = mode === 'login' ? '进入资料库' : (authStatus && authStatus.needsSetup ? '创建账号' : '加入群组');
+        btn.textContent = mode === 'login' ? '登录' : '第一次用这台服务器，加入圈子';
       }
     }
   }
 
-  async function startAuth() {
-    try {
-      const s = await QB.api('/auth/status');
-      authStatus = s;
-      renderAuth(s);
-    } catch (e) {
-      toast('连不上服务器：' + (e.message || '请检查地址'));
-    }
+  // 账号是可选功能：入口只打开配置页，填好地址点登录才连服务器
+  function startAuth() {
+    renderAuth();
   }
 
   // 账号是可选功能：从登录页退回本机模式，原页面还在哪就回哪
@@ -956,8 +975,6 @@
   async function enterLocal() {
     currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
     authToken = '';
-    authStatus = null;
-    authMode = 'login';
     syncInfo = null;
     QB.setToken('');
     LS_KEY = 'qb.local.v1';
@@ -1634,9 +1651,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.2';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.3';
     } catch (e) {}
-    return '0.5.2';
+    return '0.5.3';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1800,6 +1817,7 @@
     if (!isLoggedIn()) {
       return '<div class="settings-group">' +
         meRow('user', '账号与云同步', '登录后可在多台设备间同步；不登录只用本机', 'open-auth', '未登录') +
+        meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
         '</div>';
     }
     const b = syncBadge();
@@ -1812,6 +1830,7 @@
         '<div class="setting-value sync-value">' + esc(syncDetailText()) + '</div></div>' +
         '<div class="setting-side"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
         '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
+      meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       meRow('device', '本机名称', esc(d.name) + ' · 用来区分多台设备', 'sync-rename-device', '修改') +
       (legacy.total ? meRow('archive', '并入本机数据',
         '把未登录时的 ' + legacy.records + ' 条记录、' + legacy.files + ' 份资料、' + legacy.cats + ' 个分类复制到这个账号',
@@ -1963,7 +1982,6 @@
       (docsNative() ? (isLoggedIn()
         ? meRow('folder', '扫描本地文件', '登录账号时不扫描共享文件夹，避免把别的账号的文件登记进来', '', '已关闭')
         : meRow('folder', '扫描本地文件', '文件还在、库里没了的那种，能扫出来重新登记', 'scan-docs', '扫描')) : '') +
-      meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       '</div>' +
       '<div class="settings-group">' +
       meRow('archive', '备份与恢复', '预留功能，后续版本加入', '', '预留') +
@@ -4447,13 +4465,6 @@
     openModal(html);
   }
 
-  function openServerModal() {
-    const cur = QB.hasNative() ? (window.Native.server ? window.Native.server() : '') : '';
-    openModal('<h3>服务器地址</h3><div class="sub">例如 http://192.168.1.10:8730</div>' +
-      '<input class="text" id="serverInput" value="' + esc(cur) + '" placeholder="http://192.168.1.10:8730">' +
-      '<div class="actions"><button class="btn" data-act="close-modal">取消</button><button class="btn primary" data-act="save-server">保存</button></div>');
-  }
-
   function openAbout() {
     openModal('<h3>关于</h3><div class="about-version">QuizBook ' + esc(appVersion()) + '</div>' +
       '<div class="about-row"><div><b>检查更新</b><span>从 GitHub Releases 拉取最新版本</span></div>' +
@@ -4805,12 +4816,7 @@
       return;
     }
 
-    if (act === 'auth-mode') {
-      authMode = b.getAttribute('data-mode') || 'login';
-      renderAuth();
-      return;
-    }
-    if (act === 'auth-submit') { submitAuth(); return; }
+    if (act === 'auth-submit') { submitAuth(b.getAttribute('data-mode')); return; }
     if (act === 'auth-skip') { skipAuth(); return; }
     if (act === 'open-auth') { startAuth(); return; }
     if (act === 'open-sync') { openSyncPanel(); return; }
@@ -5523,23 +5529,6 @@
       clearDraft();
       closeModal();
       toast('已丢弃这次修改');
-      return;
-    }
-    if (act === 'edit-server') { openServerModal(); return; }
-    if (act === 'save-server') {
-      const val = ($('serverInput') || {}).value || '';
-      if (QB.hasNative() && window.Native.setServer) {
-        let v = val.trim().replace(/\s+/g, '');
-        if (!/^https?:\/\//i.test(v)) v = 'http://' + v;
-        if (/^https?:\/\/[^/]+$/i.test(v) && !/:\d+$/i.test(v)) v += ':8730';
-        Native.setServer(v);
-        closeModal();
-        toast('已保存，正在连接…');
-        clearAuth();
-        startAuth();
-      } else {
-        toast('当前是网页版，服务器地址由访问地址决定');
-      }
       return;
     }
     if (act === 'pick-docx') {
