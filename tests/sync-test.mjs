@@ -1,6 +1,6 @@
 // 服务端账号 + 同步指针 + 私有资料的端到端测试。
 // 跑法：node tests/sync-test.mjs
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +19,7 @@ function check(name, ok, extra = '') {
 let server;
 function startServer() {
   server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-    env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT) },
+    env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -62,21 +62,24 @@ try {
   await waitServer();
 
   const st0 = await api('/api/v1/auth/status');
-  check('空服务器需要创建第一个账号', st0.json && st0.json.needsSetup === true, JSON.stringify(st0.json));
+  check('空服务器状态：没有账号、要邀请码', st0.json && st0.json.needsSetup === true && st0.json.inviteRequired === true, JSON.stringify(st0.json));
 
-  const reg = await api('/api/v1/auth/register', { method: 'POST', body: { name: '甲', pin: '123456' } });
+  let r = await api('/api/v1/auth/register', { method: 'POST', body: { name: 'jia', password: 'jia12345' } });
+  check('不填邀请码注册被拒（第一个账号也一样）', r.status === 403, JSON.stringify(r.json));
+
+  const reg = await api('/api/v1/auth/register', { method: 'POST', body: { name: 'jia', password: 'jia12345', invite: 'test123' } });
   const tokenA = reg.json && reg.json.token;
-  check('第一个账号可直接创建', reg.status === 200 && !!tokenA && reg.json.user.id === 'u1', JSON.stringify(reg.json && reg.json.user));
+  check('带邀请码可注册，角色是 member', reg.status === 200 && !!tokenA && reg.json.user.id === 'u1' && reg.json.user.role === 'member', JSON.stringify(reg.json && reg.json.user));
 
   const me = await api('/api/v1/auth/me', { token: tokenA });
-  check('token 可换回账号', me.status === 200 && me.json.user.name === '甲', JSON.stringify(me.json));
+  check('token 可换回账号且带角色', me.status === 200 && me.json.user.name === 'jia' && me.json.user.role === 'member', JSON.stringify(me.json));
 
   const H1 = 'a'.repeat(64);
   const H2 = 'b'.repeat(64);
   const H3 = 'c'.repeat(64);
   const sum = (n) => ({ records: n, files: 0, categories: 0 });
 
-  let r = await api('/api/v1/sync/check', { method: 'POST', token: tokenA, body: { deviceId: 'dev_alpha', deviceName: 'Windows 电脑', hash: H1, summary: sum(0) } });
+  r = await api('/api/v1/sync/check', { method: 'POST', token: tokenA, body: { deviceId: 'dev_alpha', deviceName: 'Windows 电脑', hash: H1, summary: sum(0) } });
   check('第一次检查返回 empty', r.status === 200 && r.json.status === 'empty' && r.json.seq === 0, JSON.stringify(r.json));
 
   r = await api('/api/v1/sync/commit', { method: 'POST', token: tokenA, body: { deviceId: 'dev_alpha', deviceName: 'Windows 电脑', hash: H1, baseSeq: 0, summary: sum(2) } });
@@ -112,22 +115,24 @@ try {
   const state = await api('/api/v1/sync/state', { token: tokenA });
   check('状态接口返回两台设备', state.status === 200 && state.json.devices.length === 2, JSON.stringify(state.json.devices));
 
-  const invite = fs.readFileSync(path.join(DATA, 'invite.txt'), 'utf8').trim();
-  r = await api('/api/v1/auth/register', { method: 'POST', body: { name: '乙', pin: '654321', invite } });
+  r = await api('/api/v1/auth/register', { method: 'POST', body: { name: 'yier', password: 'yier1234', invite: 'TEST123' } });
   const tokenB = r.json && r.json.token;
-  check('第二个账号需要邀请码并可创建', r.status === 200 && !!tokenB && r.json.user.id === 'u2', JSON.stringify(r.json));
+  check('第二个账号需要邀请码并可创建', r.status === 200 && !!tokenB && r.json.user.id === 'u2' && r.json.user.role === 'member', JSON.stringify(r.json));
 
-  const txt = Buffer.from('这是甲的私人资料').toString('base64');
-  r = await api('/api/v1/files', { method: 'POST', token: tokenA, body: { name: '私人笔记.txt', data: txt, category: '私人分类' } });
-  check('甲上传资料默认 private', r.status === 200 && r.json.file.visibility === 'private', JSON.stringify(r.json.file));
+  r = await api('/api/v1/attempts', { method: 'POST', token: tokenA, body: { attempts: [{ id: 'a1', bankId: 'b1', qid: 'q1', at: new Date().toISOString(), day: '2026-12-16', correct: true, ms: 1200, mode: 'seq' }] } });
+  check('练习记录可上传', r.status === 200 && r.json.accepted === 1, JSON.stringify(r.json));
 
-  const filesA = await api('/api/v1/files', { token: tokenA });
-  const filesB = await api('/api/v1/files', { token: tokenB });
-  check('甲能看到自己的资料', filesA.json.files.length === 1, JSON.stringify(filesA.json.files));
-  check('乙看不到甲的资料', filesB.json.files.length === 0, JSON.stringify(filesB.json.files));
+  const roleTool = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'admin.mjs'), '--data', DATA, 'role', 'jia', 'admin'], { encoding: 'utf8' });
+  check('管理员工具可标角色', roleTool.status === 0, (roleTool.stdout || '') + (roleTool.stderr || ''));
+  const meAdmin = await api('/api/v1/auth/me', { token: tokenA });
+  check('角色改动不用重新登录就生效', meAdmin.status === 200 && meAdmin.json.user.role === 'admin', JSON.stringify(meAdmin.json));
 
-  const catB = await api('/api/v1/categories', { token: tokenB });
-  check('乙也看不到甲的分类名', !catB.json.categories.includes('私人分类'), JSON.stringify(catB.json.categories));
+  const offTool = spawnSync(process.execPath, [path.join(ROOT, 'tools', 'admin.mjs'), '--data', DATA, 'invite-required', 'off'], { encoding: 'utf8' });
+  check('管理员工具可关掉邀请码', offTool.status === 0, (offTool.stdout || '') + (offTool.stderr || ''));
+  const stOff = await api('/api/v1/auth/status');
+  check('状态接口反映邀请码已关闭', stOff.json && stOff.json.inviteRequired === false, JSON.stringify(stOff.json));
+  r = await api('/api/v1/auth/register', { method: 'POST', body: { name: 'bing', password: 'bing12345' } });
+  check('关掉后不用邀请码也能注册', r.status === 200 && r.json.user.id === 'u3', JSON.stringify(r.json));
 
   const noAuth = await api('/api/v1/sync/check', { method: 'POST', body: { deviceId: 'dev_x', deviceName: 'x', hash: H1 } });
   check('未登录不能提交同步检查', noAuth.status === 401, String(noAuth.status));

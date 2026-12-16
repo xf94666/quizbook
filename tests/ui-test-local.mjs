@@ -122,7 +122,7 @@ const click = (selector) => evalJs(`(() => { const el = document.querySelector($
 
 let text = await body();
 check('启动就是资料页', text.includes('资料') && text.includes('新建'));
-check('没有登录/服务器界面', !text.includes('登录') && !text.includes('连不上服务器') && !text.includes('6 位 PIN'));
+check('没有登录/服务器界面', !text.includes('登录') && !text.includes('连不上服务器') && !text.includes('确认密码'));
 check('底部有三个入口', text.includes('资料') && text.includes('记录') && text.includes('我的'));
 check('启动不拉服务器数据', apiRequests.length === 0, apiRequests.join(' | '));
 
@@ -800,12 +800,12 @@ const authPage = await evalJs(`(() => ({
   text: document.body.innerText
 }))()`);
 check('账号页先要服务器地址，不自动连接',
-  authPage.server && authPage.placeholder.includes('192.168') && authPage.calls === 0 && authPage.text.includes('6 位 PIN'),
+  authPage.server && authPage.placeholder.includes('192.168') && authPage.calls === 0 && authPage.text.includes('密码'),
   JSON.stringify({ server: authPage.server, calls: authPage.calls }));
 await evalJs(`(() => {
   document.getElementById('authServer').value = '192.168.1.10:8730';
   document.getElementById('authName').value = '小林';
-  document.getElementById('authPin').value = '123456';
+  document.getElementById('authPassword').value = 'abc12345';
   return true;
 })()`);
 await click('[data-act="auth-submit"]');
@@ -818,9 +818,29 @@ const authFailed = await evalJs(`(() => ({
   toast: (document.getElementById('toast') || {}).innerText || '',
   still: !!document.querySelector('.auth-wrap')
 }))()`);
-check('地址补全协议后保存', authFailed.saved === 'http://192.168.1.10:8730', authFailed.saved);
+check('地址补全协议后保存', authFailed.saved === 'https://192.168.1.10:8730', authFailed.saved);
 check('连不上时提示并停在账号页', authFailed.calls.length === 1 && authFailed.toast.length > 0 && authFailed.still,
   JSON.stringify({ toast: authFailed.toast, calls: authFailed.calls }));
+// 账号页切后台再回来（安卓壳会调 __qbResume），不能把账号页盖成“我的”却留下隐藏的底部标签
+await evalJs(`window.__qbResume && window.__qbResume()`);
+await sleep(300);
+const afterResume = await evalJs(`(() => ({
+  stillAuth: !!document.querySelector('.auth-wrap') && !!document.getElementById('authName'),
+  viewMy: document.querySelector('#view .top h1') ? document.querySelector('#view .top h1').textContent === '我的' : false,
+  tabsHidden: document.getElementById('tabs').classList.contains('hidden')
+}))()`);
+check('账号页回到前台不会被“我的”页盖掉', afterResume.stillAuth && !afterResume.viewMy && afterResume.tabsHidden, JSON.stringify(afterResume));
+const backHandled = await evalJs(`window.__qbBack()`);
+await sleep(500);
+const backState = await evalJs(`(() => ({
+  auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
+  tabsHidden: document.getElementById('tabs').classList.contains('hidden'),
+  filesTab: !!document.querySelector('#tabs [data-tab="files"]'),
+  title: document.querySelector('#view .top h1') ? document.querySelector('#view .top h1').textContent : ''
+}))()`);
+check('账号页按系统返回键回到原页面并恢复底部标签', backHandled === true && !backState.auth && !backState.tabsHidden && backState.filesTab && backState.title === '我的', JSON.stringify(backState) + ' handled=' + backHandled);
+await click('[data-act="open-auth"]');
+await sleep(250);
 await click('[data-act="auth-skip"]');
 await sleep(400);
 await evalJs(`(() => { try { delete window.Native; } catch (e) {} return !window.Native; })()`);

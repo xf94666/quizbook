@@ -2,7 +2,7 @@
 
 一个极简资料工具：**资料**、**做题记录**、**我的** 三个页面。默认全部保存在本机；也可以登录自己的服务器，让多个人各用各的账号，或同一账号在多台设备登录，只比对“谁更新了、是哪台设备”。
 
-工作名 `QuizBook`，包名 `com.quizbook.local`，当前版本 `0.5.3`。
+工作名 `QuizBook`，包名 `com.quizbook.local`，当前版本 `0.5.4`。
 
 ## 页面
 
@@ -55,7 +55,7 @@
 - 运行日志：应用私有目录 `files/logs/`，按天一个文件（`app-2026-12-14.log`）。
 - 资料元数据、做题记录：WebView 的 `localStorage`。未登录用键 `qb.local.v1`；登录后按账号分开存，`u1` 用 `qb.v1`，其他账号用 `qb.v1:<账号ID>`。只存文件名、大小、修改时间，不存文件内容。
 - 登录与同步指针：`localStorage` 里的 `qb.auth`（登录 token 和账号）、`qb.device.v1`（本机设备 ID/名称）、`qb.sync.v1:<账号ID>`（上次看到的同步状态缓存）。
-- 服务器端：`data/accounts.json`（账号、PIN 的 scrypt 哈希）、`data/auth-secret`（token 签名密钥）、`data/sync/<账号ID>.json`（最新指纹、版本号、设备名和每台设备上次同步到的指纹），不含记录或资料正文。
+- 服务器端：`data/quizbook.db`（SQLite：账号、密码哈希、角色、邀请码、题库、练习记录、同步指针）、`data/auth-secret`（token 签名密钥）；不含记录正文或资料文件。旧版 JSON/JSONL 数据会在启动时自动迁入，原文件保留可回滚（旧版 `data/invite.txt` 只在首次启动时搬进数据库）。
 - 没保存的表单草稿：另一处 `localStorage`（键 `qb.drafts.v1`），和正式数据分开存。
 - 卸载 App 或在系统设置里清除应用数据，会把资料、记录、日志一起删掉。重要资料请另存一份原文件。
 
@@ -73,10 +73,16 @@
 不登录也能用，全部留在本机。想让多个人各用各的，或同一账号在多台设备登录，就在自己的电脑/服务器上跑：
 
 ```powershell
-node server/server.js        # 默认 8730，监听 0.0.0.0
+node server/server.js        # 默认 8730，只监听 127.0.0.1
 ```
 
-打开 `http://<服务器IP>:8730/` 默认就是本机模式，不会强制注册；要同步时在「我的 → 账号与云同步」里先填服务器地址（IP:端口），点「第一次用这台服务器，加入圈子」创建第一个账号（名字 + 6 位 PIN），之后加入的人需要服务器控制台打印的邀请码。打开这个页面不会自动连服务器，点了登录/加入才连。
+默认只监听本机，适合前面挂 Caddy / Nginx 反向代理（见下方「用 Caddy 统一入口」）。想让局域网里的手机直接连，显式放开：
+
+```powershell
+$env:QUIZBOOK_HOST='0.0.0.0'; node server/server.js
+```
+
+打开 `http://127.0.0.1:8730/`（或反代后的地址）默认就是本机模式，不会强制注册；要同步时在「我的 → 账号与云同步」里先填服务器地址（IP:端口），点「注册」创建账号（账号 3–20 位、字母开头，密码至少 8 位并同时含字母和数字）。**注册默认要邀请码，第一个账号也一样**，邀请码在服务器控制台启动时打印。打开这个页面不会自动连服务器，点了登录/注册才连。
 
 ### 没有域名：Tailscale Serve 给一个受信任 HTTPS
 
@@ -100,17 +106,90 @@ tailscale serve status
 
 网络要求：需要能出站访问 Tailscale（优先 UDP 41641，封了会走 TCP 443 的 DERP 中继，慢一些）；完全断外网的局域网不可靠，这时改用私有 CA 或 HTTP + 应用层加密。Tailscale 数据面本身是 WireGuard 端到端加密，Serve 额外提供浏览器信任的 TLS 和正常 Web API 环境。
 
+### 有公网 IP：自签证书 + App 内置证书固定
+
+不用域名、也不用 CA。生成一张自签证书，**App 只信任这一张**（证书固定），传输同样走标准 TLS；手机浏览器直接打开会提示“不安全”，但 App 内正常。
+
+```powershell
+# 换成你的公网 IP；默认有效期 10 年
+pwsh -NoProfile -File tools\make-cert.ps1 -Ip 203.0.113.10
+```
+
+产物：
+- `server/certs/server-cert.pem` 和 `server-key.pem`：Node 启动时自动识别并改走 https（私钥不要提交，已在 `.gitignore` 里）。
+- `android/server-cert.cer`：打包时进 `assets/`，App 里只信这张证书。
+
+然后在路由器把 8730 端口映射到这台机器，并用 `$env:QUIZBOOK_HOST='0.0.0.0'` 启动（或交给 Caddy 反代），App 的服务器地址填 `https://<公网IP>:8730`。
+
+注意：
+- 证书固定会跳过主机名校验，公网 IP 变了只需改 App 里的地址，不用重签证书。
+- 只有本 App 认这张证书；想让浏览器也认，得装一次根证书，或直接用上面的 Tailscale。
+- 私钥泄露等于证书作废：删掉 `server/certs/` 重新生成并重打包 APK。
+- 密码至少 8 位并同时含字母和数字（服务端强制）；登录限流（10 次锁 10 分钟）继续生效。
+
+### 用 Caddy 统一入口（可选）
+
+同一台机器上还有别的服务时，只对外暴露 443，用路径区分：
+
+```powershell
+# 1) 启动 QuizBook（默认就只监听 127.0.0.1）
+node server/server.js
+
+# 2) 另开一个窗口启动 Caddy（单文件 exe，无需安装）
+caddy run --config deploy/Caddyfile --adapter caddyfile
+```
+
+[deploy/Caddyfile](deploy/Caddyfile) 已经写好：`/quizbook/*` 去掉前缀转发到 `127.0.0.1:8730`，证书复用 `server/certs/` 里的自签证书。App 的服务器地址改成 `https://<公网IP>/quizbook` 即可；要并行跑别的服务，照注释里的 `handle /other/*` 再加一段。
+
 - 每个账号私有一份：账号 A 的记录、分类、资料不会出现在账号 B 里。
 - 同一账号可以在多台设备登录；每台设备第一次登录后自动生成一个设备 ID，可在「我的 → 本机名称」里改成“客厅平板”这种好认的名字。
-- 服务器只存“这个账号当前的数据指纹（SHA-256）、版本号、时间、设备名”，**不存记录正文，也不存资料文件**；文件是 `data/sync/<账号ID>.json`，权限 600。
+- 服务器只存“这个账号当前的数据指纹（SHA-256）、版本号、时间、设备名”，**不存记录正文，也不存资料文件**；对应 `data/quizbook.db` 里的 `sync_state` 与 `sync_devices` 两张表。
 - “我的 → 同步状态”显示：已同步 / 本机较新 / 服务器较新 / 两端不同，并给出最近一次更新的设备和时间。
 - 保存后会自动比对；如果只有这台设备改过，会自动把指纹和时间记到服务器。另一台设备打开时会看到“服务器较新”，并提示是哪台设备、什么时候。
 - 如果两台设备都改过，显示“两端不同”；点“以本机为准”只改服务器上的指针，**不会覆盖、删除或搬运另一台设备的记录**。
 - 登录后可以把升级前未登录的本机数据复制到当前账号；只复制，不删除本机模式里的原数据。
 
-安全边界：6 位 PIN 只适合自己人使用；只在局域网或 HTTPS 后面暴露。公网暴露前请加 HTTPS、换更长口令，并限制访问来源。
+安全边界：这套账号只适合自己人使用；只在局域网或 HTTPS 后面暴露。公网暴露前请加 HTTPS，并限制访问来源。
 
-HTTP 侧已做的收紧：登录失败按 IP + 账号各自限流，连续错 10 次锁 10 分钟；JSON 接口不再接受 `?token=`（只有文件流 raw/marked 可以）；不再放通配 CORS；响应带 `nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 和 HSTS。用 `QUIZBOOK_HOST=127.0.0.1` 可以让 Node 只服务 Tailscale/Caddy 这类本机反向代理，局域网直连也进不来。
+HTTP 侧已做的收紧：登录失败按 IP + 账号各自限流，连续错 10 次锁 10 分钟；JSON 接口只认 `Authorization` 头；不再放通配 CORS；响应带 `nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 和 HSTS。服务默认只监听 `127.0.0.1`，只服务 Tailscale/Caddy 这类本机反向代理，局域网直连也进不来（要直连时显式设 `QUIZBOOK_HOST=0.0.0.0`）。
+
+### 管理员与邀请码开关
+
+`users.role` 有两种：`admin` 和 `member`。**注册一律是普通成员，第一个账号也一样，没有任何自动提权**。新装或升级上来的库在还没有管理员时，先用命令行设一个（服务器启动时也会打印这句提示）：
+
+```powershell
+node tools/admin.mjs role 你的账号 admin           # 设完刷新网页，「我的」里就有「管理」了
+node tools/admin.mjs create-admin admin 12345678  # 或直接建一个管理员（初始密码，首次登录强制改密）
+```
+
+初始密码账号（`users.must_change_password = 1`）登录后只能访问 `/auth/me`、`/auth/change-password`、`/auth/change-name`，其余接口返回 403 `code: must_change_password`；网页会上一个改完才能进的强制改密页。
+
+所有登录用户都可以改自己的密码和账号名：
+
+- `POST /api/v1/auth/change-password` `{ oldPassword, newPassword }`（新密码 8–64 位，必须同时含字母和数字）
+- `POST /api/v1/auth/change-name` `{ name, password }`（要输当前密码确认；改名后旧账号名立刻不能登录）
+
+网页入口在「我的 → 修改账号 / 修改密码」。
+
+有了管理员之后就在网页上操作：打开「我的 → 管理」，会切到一页独立的整页管理页（不是弹窗，顶部或底部点“返回我的”回来），里面能看到所有账号、改角色、看和换群组邀请码、开关“注册要不要填邀请码”。改完立刻生效，不用重启服务，被提权的人刷新页面就多出这个入口。
+
+几条边界：
+
+- 普通成员调管理接口一律 403，入口也看不到。
+- 不能改自己的角色，免得最后一个管理员把自己关在门外；真要救回来用命令行。
+- 邀请码只能 4–32 位字母或数字，存的时候统一转大写。
+
+命令行是同样的事的**后门**（管理面板进不去时用，直连 SQLite）：
+
+```powershell
+node tools/admin.mjs status                  # 看账号、角色、邀请码状态
+node tools/admin.mjs role 你的账号 admin           # 设成管理员
+node tools/admin.mjs create-admin admin 12345678  # 新建初始密码管理员（首次登录必须改密）
+node tools/admin.mjs invite-required off     # 关掉邀请码，之后注册不用填
+node tools/admin.mjs invite-code ABC123      # 换一个邀请码
+```
+
+要连别的数据目录时加 `--data <目录>`，或设 `QUIZBOOK_DATA`。
 
 ## 局域网同步
 
@@ -153,11 +232,11 @@ node tools/lan-host.mjs          # 默认 8787，可传端口号
 ```
 web/               无框架前端：index.html / css / js
 android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1、version.txt、dist/quizbook.apk
-tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）
-tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
+tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码
+tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、admin-test.mjs / admin-ui-test.mjs（管理员权限、角色、邀请码与面板）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
 docs/              设计文档
 server/            账号、同步指针与文件接口；node server/server.js
-data/              服务端运行数据（账号、同步指针、样例资料），已被 .gitignore 排除
+data/              服务端运行数据（SQLite 数据库、密钥、邀请码、旧版 JSON），已被 .gitignore 排除
 ```
 
 ## 安卓打包
@@ -186,7 +265,7 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 
 ## 分支
 
-只使用 `main` 单分支开发：本地修改、测试通过后直接提交到 `main`，不维护 `develop` / `feature/*` / `release/*`。需要留档时用 tag。
+按 `docs/开发与分支规范.md` 走：功能改动从主线切 `feature/*` 分支，在分支上开发并跑测试，再通过 PR 合并回 `main`；`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号在发版时统一升一次，功能分支不要改版本号。
 
 ## 已知限制
 
@@ -195,3 +274,21 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 - 上传压缩只处理图片；PDF / Word 不重新编码。
 - `.doc` 旧格式不支持，请先另存为 `.docx` 或 PDF。
 - 自动更新依赖 GitHub Releases；国内网络打不开 GitHub 时需要自备网络条件。
+
+## 问题反馈、反馈 CLI 与 Windows 版
+
+- 普通用户在「我的 → 问题反馈」填写问题类型和描述，提交时自动附带当前页面、环境信息和最近运行日志（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
+- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，并标记已读/已处理。接口：`POST /api/v1/feedback`、`GET /api/v1/admin/feedback`、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`（非管理员返回 403）。
+- 反馈 CLI 在 `tools/feedback.mjs`，必须联网访问服务器，不读取本机数据库。登录 token 独立保存在 `%APPDATA%\QuizBook\cli.json`（Windows）或 `~/.config/quizbook/cli.json`。装好后命令是 `quizbook-feedback`：
+
+```text
+quizbook-feedback login <管理员账号> [密码] --server https://你的地址/quizbook
+quizbook-feedback list
+quizbook-feedback show <反馈ID>
+quizbook-feedback status <反馈ID> read|done|new
+quizbook-feedback pull --out feedback-inbox
+quizbook-feedback logout
+```
+
+- Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。
+- 测试：`node tests/feedback-test.mjs`（15/15）、`node tests/feedback-cli-test.mjs`（10/10）、`node tests/feedback-ui-test.mjs`（13/13）。

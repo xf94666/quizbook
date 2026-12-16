@@ -1,7 +1,6 @@
 // 同步指针：每个账号只存“最新数据指纹 + 版本号 + 每台设备上次同步到的指纹”，
-// 不存记录、资料正文或文件。哈希由客户端算，服务端只负责比较和记录时间/设备。
-import fs from 'node:fs';
-import path from 'node:path';
+// 不存记录、资料正文或文件。数据存 SQLite（sync_state / sync_devices）。
+import { openDb, tx } from './db.js';
 
 const MAX_DEVICES = 20;
 const MAX_RECENT = 10;
@@ -12,12 +11,14 @@ function fail(message, status) {
   return e;
 }
 
-function syncDir(dataDir) { return path.join(dataDir, 'sync'); }
-
-function statePath(dataDir, uid) {
+function checkUid(uid) {
   const id = String(uid || '');
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw fail('账号 ID 不正确');
-  return path.join(syncDir(dataDir), id + '.json');
+  return id;
+}
+
+function parseJson(s, fallback) {
+  try { return JSON.parse(s); } catch (e) { return fallback; }
 }
 
 function emptyState(uid) {
@@ -25,24 +26,83 @@ function emptyState(uid) {
 }
 
 function readState(dataDir, uid) {
-  let raw;
-  try { raw = fs.readFileSync(statePath(dataDir, uid), 'utf8'); }
-  catch (e) { if (e.code === 'ENOENT') return emptyState(uid); throw fail('同步状态读取失败', 500); }
-  let s;
-  try { s = JSON.parse(raw); } catch (e) { throw fail('同步状态已损坏，请检查 data/sync/ 下的文件', 500); }
-  if (!s || typeof s !== 'object') throw fail('同步状态格式不正确', 500);
-  if (!s.devices || typeof s.devices !== 'object') s.devices = {};
-  if (!Array.isArray(s.recent)) s.recent = [];
-  s.seq = Number(s.seq) || 0;
-  return s;
+  const id = checkUid(uid);
+  const db = openDb(dataDir);
+  const row = db.prepare('SELECT * FROM sync_state WHERE user_id = ?').get(id);
+  if (!row) return emptyState(id);
+  const devices = {};
+  const devs = db.prepare('SELECT * FROM sync_devices WHERE user_id = ?').all(id);
+  for (const d of devs) {
+    devices[d.device_id] = {
+      id: d.device_id,
+      name: d.name || '',
+      baseHash: d.base_hash || '',
+      baseSeq: Number(d.base_seq) || 0,
+      firstSeen: d.first_seen || '',
+      lastSeen: d.last_seen || '',
+      summary: parseJson(d.summary, null),
+    };
+  }
+  return {
+    schema: 1,
+    uid: id,
+    seq: Number(row.seq) || 0,
+    latest: parseJson(row.latest_json, null),
+    devices,
+    recent: parseJson(row.recent_json, []),
+  };
 }
 
 function writeState(dataDir, state) {
-  fs.mkdirSync(syncDir(dataDir), { recursive: true });
-  const target = statePath(dataDir, state.uid);
-  const tmp = target + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, target);
+  const id = checkUid(state.uid);
+  const db = openDb(dataDir);
+  const latest = state.latest || null;
+  tx(db, () => {
+    db.prepare(`INSERT INTO sync_state(user_id, seq, latest_hash, latest_seq, latest_device_id, latest_device_name, latest_at, latest_json, recent_json)
+      VALUES(?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        seq = excluded.seq,
+        latest_hash = excluded.latest_hash,
+        latest_seq = excluded.latest_seq,
+        latest_device_id = excluded.latest_device_id,
+        latest_device_name = excluded.latest_device_name,
+        latest_at = excluded.latest_at,
+        latest_json = excluded.latest_json,
+        recent_json = excluded.recent_json`)
+      .run(id,
+        Number(state.seq) || 0,
+        latest ? latest.hash : null,
+        latest ? Number(latest.seq) || 0 : null,
+        latest ? latest.deviceId : null,
+        latest ? latest.deviceName : null,
+        latest ? latest.at : null,
+        latest ? JSON.stringify(latest) : null,
+        JSON.stringify(state.recent || []));
+
+    const ids = Object.keys(state.devices || {});
+    const st = db.prepare(`INSERT INTO sync_devices(user_id, device_id, name, base_hash, base_seq, first_seen, last_seen, summary)
+      VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(user_id, device_id) DO UPDATE SET
+        name = excluded.name,
+        base_hash = excluded.base_hash,
+        base_seq = excluded.base_seq,
+        first_seen = excluded.first_seen,
+        last_seen = excluded.last_seen,
+        summary = excluded.summary`);
+    for (const key of ids) {
+      const d = state.devices[key];
+      if (!d || !d.id) continue;
+      st.run(id, d.id, d.name || '', d.baseHash || '', Number(d.baseSeq) || 0,
+        d.firstSeen || '', d.lastSeen || '', d.summary ? JSON.stringify(d.summary) : null);
+    }
+    if (ids.length) {
+      const marks = ids.map(() => '?').join(',');
+      db.prepare(`DELETE FROM sync_devices WHERE user_id = ? AND device_id NOT IN (${marks})`)
+        .run(id, ...ids);
+    } else {
+      db.prepare('DELETE FROM sync_devices WHERE user_id = ?').run(id);
+    }
+  });
 }
 
 function cleanHash(v) {
