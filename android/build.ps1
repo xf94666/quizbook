@@ -49,6 +49,13 @@ if (Test-Path $serverTxt) {
   Set-Content -LiteralPath (Join-Path $gen 'assets\server.txt') -Value 'http://127.0.0.1:8730' -Encoding UTF8 -NoNewline
 }
 
+# 自签证书：有就内置，App 只信任这一张（证书固定）
+$certSrc = Join-Path $root 'server-cert.cer'
+if (Test-Path $certSrc) {
+  Copy-Item $certSrc (Join-Path $gen 'assets\server-cert.cer') -Force
+  Write-Host '> 已内置服务器证书（https 证书固定）'
+}
+
 Write-Host '> aapt2 compile'
 & $aapt2 compile --dir (Join-Path $root 'res') -o (Join-Path $gen 'res.zip')
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 compile 失败' }

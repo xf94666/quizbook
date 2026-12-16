@@ -1812,3 +1812,58 @@ body.theme-dark .dev-row { border-bottom-color: #1d2a36; }
 body.theme-dark .dev-row.me { background: #143327; }
 body.theme-dark .dev-tag { border-color: #2a3846; }
 .sync-value { word-break: normal; overflow-wrap: break-word; }
+
+/* ── 管理（整页，只有管理员看得到） ─────────────────────── */
+.admin-lead { margin: 0 2px 10px; }
+.admin-block { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 0 14px; }
+.admin-block-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; font-size: 12.5px; color: var(--ink);
+  background: #fafbfc; border-bottom: 1px solid var(--line);
+}
+.admin-block-title > span { font-size: 11.5px; color: var(--muted); }
+.invite-code { display: flex; align-items: center; gap: 8px; padding: 12px; flex-wrap: wrap; }
+.invite-code code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 16px; font-weight: 600; letter-spacing: .12em;
+  padding: 4px 10px; border-radius: 8px; background: var(--green-soft); color: var(--green);
+}
+.admin-block .setting-row { border-bottom: 0; }
+.admin-block .setting-row .seg { flex: none; width: 132px; }
+.admin-block .setting-row .seg button { white-space: nowrap; padding: 0 6px; }
+.admin-list { display: flex; flex-direction: column; }
+.admin-row { padding: 10px 12px; border-bottom: 1px solid #eef1f5; }
+.admin-row:last-child { border-bottom: 0; }
+.admin-row.me { background: var(--green-soft); }
+.admin-top { display: flex; align-items: center; gap: 8px; }
+.admin-main { flex: 1; min-width: 0; }
+.admin-main b { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; }
+.admin-self {
+  padding: 0 5px; border: 1px solid currentColor; border-radius: 999px;
+  font-size: 10px; font-weight: 400; color: var(--green);
+}
+.admin-sub { margin-top: 3px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.role-badge {
+  flex: none; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; background: #f1f2f4; color: #5f5e5a;
+}
+.role-badge.admin { background: var(--green-soft); color: var(--green); }
+.admin-row .btn { flex: none; }
+body.theme-dark .admin-block { background: var(--card); border-color: #2a3846; }
+body.theme-dark .admin-block-title { background: #101a24; border-bottom-color: #2a3846; }
+body.theme-dark .admin-row { border-bottom-color: #1d2a36; }
+body.theme-dark .admin-row.me { background: #143327; }
+body.theme-dark .admin-self { color: #7fd0a9; }
+body.theme-dark .invite-code code { background: #143327; color: #7fd0a9; }
+body.theme-dark .role-badge { background: #1c2833; color: #9aa7b3; }
+body.theme-dark .role-badge.admin { background: #143327; color: #7fd0a9; }
+
+/* ── 问题反馈 ─────────────────────────────────────────── */
+.fb-cat { font-size: 11px; font-weight: 400; color: var(--muted); }
+.fb-preview { margin-top: 4px; font-size: 12.5px; color: #4b5563; line-height: 1.5; overflow-wrap: anywhere; }
+.fb-message { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: #f6f7f9; font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-label { margin: 10px 0 5px; font-size: 12px; color: var(--muted); }
+.fb-log { max-height: 220px; overflow: auto; }
+.field textarea.text { min-height: 112px; resize: vertical; font: inherit; line-height: 1.55; }
+body.theme-dark .fb-preview { color: #b8c2cc; }
+body.theme-dark .fb-message { background: #101a24; color: #dbe3ea; }
