@@ -131,11 +131,16 @@ try {
   const me = await (await fetch(APP.replace(/\/$/, '') + '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + reg.token } })).json();
   check('服务器端已清掉强制改密标记', me.ok && me.user.mustChangePassword === false, JSON.stringify(me.user));
 
-  // 「我的」里改自己的密码和账号
+  // 「我的」头像进入账号设置，再改自己的密码和账号
   await evalJs(`document.querySelector('#tabs [data-tab="me"]').click()`);
   await sleep(400);
+  check('「我的」点头像可进账号设置', await evalJs(`!!document.querySelector('.me-card[data-act="open-account-settings"]')`));
+  await evalJs(`document.querySelector('[data-act="open-account-settings"]').click()`);
+  await sleep(300);
   let text = await evalJs('document.getElementById("view").innerText');
-  check('「我的」有修改账号和修改密码入口', text.includes('修改账号') && text.includes('修改密码'), text.slice(0, 320));
+  check('账号设置页有用户名、修改密码和切换账号入口',
+    text.includes('账号设置') && text.includes('用户名') && text.includes('修改密码') && text.includes('切换账号'),
+    text.slice(0, 320));
 
   await evalJs(`document.querySelector('[data-act="open-change-password"]').click()`);
   check('打开修改密码弹窗', await waitFor(`!!document.querySelector('#changePwOld')`));
@@ -152,8 +157,16 @@ try {
   await evalJs(`document.getElementById('changeNameInput').value='adminboss'; document.getElementById('changeNamePassword').value='Admin67890'; document.querySelector('[data-act="change-name-submit"]').click()`);
   check('修改账号成功提示', await waitFor(`/账号已改为/.test(document.getElementById('toast').innerText)`));
   await sleep(500);
-  check('侧栏和「我的」都显示新账号', await evalJs(`document.getElementById('sideUserName').textContent === 'adminboss' && document.getElementById('view').innerText.includes('adminboss')`));
+  check('侧栏和账号设置页都显示新账号', await evalJs(`document.getElementById('sideUserName').textContent === 'adminboss' && document.getElementById('view').innerText.includes('adminboss')`));
   await send('Page.captureScreenshot', { format: 'png' }).then((r) => fs.writeFileSync(path.join(outDir, 'account-settings.png'), Buffer.from(r.data, 'base64')));
+
+  await evalJs(`document.querySelector('[data-act="account-settings-back"]').click()`);
+  await sleep(250);
+  await evalJs(`document.querySelector('[data-act="open-lan"]').click()`);
+  await sleep(500);
+  const lanText = await evalJs(`document.getElementById('modalBody').innerText`);
+  check('局域网页直接显示当前账号名，不再有单独名称设置', lanText.includes('adminboss') && !lanText.includes('对外名称') && !lanText.includes('局域网名称'), lanText.slice(0, 160));
+  await evalJs(`document.querySelector('[data-act="lan-back-home"]').click()`);
 
   check('页面无 JS 异常', errors.length === 0, errors.join(' | '));
 } catch (e) {

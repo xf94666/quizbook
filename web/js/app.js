@@ -16,6 +16,8 @@
   let authMode = 'login';   // 账号页当前是登录还是注册
   let authScreen = false;   // 正停在账号页/强制改密整页：别让“我的”页的定时刷新把它盖回去
   let authBackToSwitch = false; // 从「切换账号 → 添加新账号」进的登录页，取消时回切换页
+  let accountSettingsOpen = false; // 账号设置整页：从「我的」头像进入
+  let accountSwitchReturnSettings = false; // 从账号设置进切换页，返回时回账号设置
   let accountSwitchOpen = false; // 切换账号是整页，不是弹窗
   let accountManage = false;     // 切换账号页右上角「管理」是否展开移除按钮
   let syncInfo = null;      // 当前账号的同步指针快照
@@ -1039,6 +1041,8 @@
   async function enterUser(token, user, silent) {
     authScreen = false;
     authBackToSwitch = false;
+    accountSettingsOpen = false;
+    accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
     authToken = token;
@@ -1049,6 +1053,7 @@
     db = load(LS_KEY);
     syncInfo = loadSyncInfoFor(user.id);
     saveAuth();
+    lanPushAccountMeta();
     const tabs = $('tabs');
     if (tabs) tabs.classList.remove('hidden');
     document.body.classList.remove('auth-mode');
@@ -1117,6 +1122,8 @@
   async function enterLocal() {
     authScreen = false;
     authBackToSwitch = false;
+    accountSettingsOpen = false;
+    accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
     currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
@@ -1129,6 +1136,7 @@
     document.body.classList.remove('auth-mode');
     const tabs = $('tabs');
     if (tabs) tabs.classList.remove('hidden');
+    lanPushAccountMeta();
     renderSideUser(currentUser);
     await hydrateLocalFiles();
     showTab('files');
@@ -1155,6 +1163,8 @@
     tab = name;
     recordsOpen = false;
     adminOpen = false;
+    accountSettingsOpen = false;
+    accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
     markTab(name);
@@ -1164,7 +1174,8 @@
 
   function render() {
     if (authScreen) return;
-    if (accountSwitchOpen) renderAccountSwitch();
+    if (accountSettingsOpen) renderAccountSettings();
+    else if (accountSwitchOpen) renderAccountSwitch();
     else if (adminOpen && isAdminUser()) renderAdminPanel();
     else if (tab === 'records') renderRecords();
     else if (tab === 'me') renderMe();
@@ -1350,16 +1361,12 @@
   function syncCardHtml() {
     if (!isLoggedIn()) {
       return '<div class="settings-group">' +
-        meRow('user', '账号与云同步', '登录后可在多台设备间同步；不登录只用本机', 'open-auth', '未登录') +
-        (savedAccounts().length ? meRow('swap', '切换账号', '本机已保存 ' + savedAccounts().length + ' 个账号，可直接切换', 'open-account-switch', savedAccounts().length + ' 个') : '') +
         meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
-        meRow('user', '局域网名称', '局域网同步中对方会看到这个名字', 'account-rename', accountName() || '还没命名') +
         '</div>';
     }
     const b = syncBadge();
     const d = getDevice();
     const legacy = legacyCounts();
-    const accountsCount = savedAccounts().length;
     return '<div class="settings-group">' +
       '<div class="setting-row" data-act="open-sync">' +
         '<div class="setting-main"><div class="setting-title">' + icon('refresh') + '同步状态</div>' +
@@ -1367,20 +1374,61 @@
         '<div class="setting-value sync-value">' + esc(syncDetailText()) + '</div></div>' +
         '<div class="setting-side"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
         '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
-      meRow('swap', '切换账号', accountsCount > 1 ? '本机已保存 ' + accountsCount + ' 个账号，可直接切换' : '添加另一个账号，之后可免密切换', 'open-account-switch', accountsCount > 1 ? (accountsCount + ' 个') : '添加') +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       meRow('device', '本机名称', esc(d.name) + ' · 用来区分多台设备', 'sync-rename-device', '修改') +
-      meRow('user', '修改账号', '当前账号：' + esc(currentUser.name || '') + '，改后用它登录', 'open-change-name', '修改') +
-      meRow('settings', '修改密码', '改完以后用新密码登录', 'open-change-password', '修改') +
       (legacy.total ? meRow('archive', '并入本机数据',
         '把未登录时的 ' + legacy.records + ' 条记录、' + legacy.files + ' 份资料、' + legacy.cats + ' 个分类复制到这个账号',
         'sync-import-local', legacy.total + ' 项') : '') +
-      meRow('info', '退出登录', '只退出这台设备，服务器上的指针不动', 'logout', '') +
       '</div>';
+  }
+
+  function openAccountSettings() {
+    accountSettingsOpen = true;
+    accountSwitchReturnSettings = false;
+    tab = 'me';
+    markTab('me');
+    renderAccountSettings();
+  }
+
+  function closeAccountSettings() {
+    accountSettingsOpen = false;
+    accountSwitchReturnSettings = false;
+    renderMe();
+    markTab('me');
+  }
+
+  function renderAccountSettings() {
+    const logged = isLoggedIn();
+    const saved = savedAccounts();
+    const name = logged ? (currentUser.name || '未命名账号') : (accountLabel() || '未命名账户');
+    const avatar = '<span class="account-avatar account-avatar-view">' + esc(initials(name)) + '</span>';
+    let rows = '';
+    if (logged) {
+      const sub = [currentUser.groupName || '我的圈子', isAdminUser() ? '管理员' : ''].filter(Boolean).join(' · ');
+      rows +=
+        '<div class="setting-row"><div class="setting-main"><div class="setting-title">头像</div>' +
+        '<div class="setting-value">' + esc(sub) + '</div></div><div class="setting-side">' + avatar + '</div></div>' +
+        meRow('user', '用户名', '', 'open-change-name', name) +
+        meRow('settings', '修改密码', '', 'open-change-password', '') +
+        meRow('swap', '切换账号', '', 'open-account-switch', saved.length > 1 ? (saved.length + ' 个') : '添加');
+    } else {
+      rows +=
+        '<div class="setting-row"><div class="setting-main"><div class="setting-title">头像</div>' +
+        '<div class="setting-value">本机账号</div></div><div class="setting-side">' + avatar + '</div></div>' +
+        meRow('user', '用户名', '', 'account-rename', name) +
+        meRow('user', '登录或注册', '', 'open-auth', '') +
+        (saved.length ? meRow('swap', '切换账号', '', 'open-account-switch', saved.length + ' 个') : '');
+    }
+    view.innerHTML = '<div class="switch-top">' +
+      '<button class="btn ghost small switch-back" data-act="account-settings-back" aria-label="返回">' + icon('back') + '</button>' +
+      '<h1>账号设置</h1><span class="switch-side"></span></div>' +
+      '<div class="settings-group account-settings-group">' + rows + '</div>' +
+      (logged ? '<button class="account-logout-btn" data-act="logout">退出登录</button>' : '');
   }
 
   function openAccountSwitch() {
     if (!isLoggedIn() && !savedAccounts().length) { startAuth(); return; }
+    accountSwitchReturnSettings = !!accountSettingsOpen;
     accountManage = false;
     accountSwitchOpen = true;
     renderAccountSwitch();
@@ -1389,6 +1437,9 @@
   function closeAccountSwitch() {
     accountSwitchOpen = false;
     accountManage = false;
+    const backToSettings = accountSwitchReturnSettings;
+    accountSwitchReturnSettings = false;
+    if (backToSettings) { accountSettingsOpen = true; renderAccountSettings(); return; }
     renderMe();
     markTab('me');
   }
@@ -1597,6 +1648,7 @@
       const r = await QB.api('/auth/change-name', { method: 'POST', body: { name: name, password: password } });
       if (r.user) currentUser = r.user;
       saveAuth();
+      lanPushAccountMeta();
       renderSideUser(currentUser);
       closeModal();
       toast('账号已改为 ' + currentUser.name);
@@ -1635,7 +1687,7 @@
       saveAuth();
       closeModal();
       toast('密码已修改，下次登录用新密码');
-      if (tab === 'me') renderMe();
+      if (tab === 'me') render();
     } catch (e) {
       if (btn) btn.disabled = false;
       toast((e && e.message) || '修改失败');
@@ -1950,13 +2002,15 @@
     const accName = logged ? currentUser.name : accountName();
     const accTitle = accName || '未命名账户';
     const accSub = logged
-      ? '账号 · ' + (currentUser.groupName || '我的圈子') + (isAdminUser() ? ' · 管理员' : '') + ' · 每个人私有'
-      : '账户 ID · ' + accountShortId() + ' · 资料与记录只保存在这台设备';
+      ? (currentUser.groupName || '我的圈子') + (isAdminUser() ? ' · 管理员' : '')
+      : '本机账号';
     let html = '<div class="top"><h1>我的</h1></div>' +
-      '<div class="me-card"><span class="me-avatar">' + esc((accName || '账').slice(0, 1)) + '</span>' +
-      '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div></div>' +
+      '<div class="me-card" data-act="open-account-settings" role="button" tabindex="0">' +
+      '<span class="me-avatar">' + esc((accName || '账').slice(0, 1)) + '</span>' +
+      '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div>' +
+      '<i class="lan-arrow">' + icon('right') + '</i></div>' +
       adminEntryHtml() +
-      meSection('账号与同步') +
+      meSection('同步与连接') +
       syncCardHtml() +
       meSection('外观与帮助') +
       '<div class="settings-group">' +
@@ -4659,6 +4713,8 @@
     const vw = $('viewer');
     if (vw && !vw.classList.contains('hidden')) { closeViewer(); return true; }
     if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
+    if (accountSwitchOpen) { closeAccountSwitch(); return true; }
+    if (accountSettingsOpen) { closeAccountSettings(); return true; }
     return false;
   };
 
@@ -4745,6 +4801,8 @@
     if (act === 'auth-skip') { skipAuth(); return; }
     if (act === 'auth-back-switch') { backToSwitchFromAuth(); return; }
     if (act === 'open-auth') { startAuth(); return; }
+    if (act === 'open-account-settings') { openAccountSettings(); return; }
+    if (act === 'account-settings-back') { closeAccountSettings(); return; }
     if (act === 'open-account-switch') { openAccountSwitch(); return; }
     if (act === 'account-switch-back') { closeAccountSwitch(); return; }
     if (act === 'account-switch-manage') { accountManage = !accountManage; renderAccountSwitch(); return; }
@@ -4822,9 +4880,9 @@
       const v = String(($('accountNameInput') || {}).value || '').trim();
       accountSaveName(v);
       closePicker();
-      if (tab === 'me') renderMe();
+      if (tab === 'me') render();
       if (lanPage) renderLanPage();
-      toast(v ? '账户名已改成 ' + v : '已清空账户名，局域网里显示设备名');
+      toast(v ? '用户名已改成 ' + v : '已清空用户名，局域网里显示本机名称');
       return;
     }
     if (act === 'set-theme') {
@@ -5493,16 +5551,33 @@
   }
   function accountName() { return String((accountDb && accountDb.name) || '').trim(); }
   function accountShortId() { return String((accountDb && accountDb.id) || '').replace(/^ac-/, '').slice(-6); }
-  // 没命名时退回设备名，保证哪里都有个能看懂的称呼
-  function accountLabel() { return accountName() || (lanDb && lanDb.name) || '未命名账户'; }
-  function accountForLan() { return { id: accountDb ? accountDb.id : '', name: accountLabel() }; }
+  // 局域网显示名直接跟账号名走：登录时用服务器账号名，本机模式用本机账号名；没命名时退回设备名
+  function accountLabel() {
+    if (isLoggedIn()) return String(currentUser.name || '').trim() || (lanDb && lanDb.name) || '未命名账户';
+    return accountName() || (lanDb && lanDb.name) || '未命名账户';
+  }
+  function accountForLan() {
+    if (isLoggedIn()) return { id: currentUser.id || '', name: accountLabel() };
+    return { id: accountDb ? accountDb.id : '', name: accountLabel() };
+  }
+  function lanPushAccountMeta() {
+    const acc = accountForLan();
+    try {
+      if (QB.hasNative() && window.Native.lanSetMeta) {
+        Native.lanSetMeta(JSON.stringify({ id: lanDb.id, name: lanDb.name, account: acc.name }));
+      }
+    } catch (e) {}
+    if (lanHost) {
+      try { lanHttp('/host/code', 'POST', { account: acc.name, accountId: acc.id }).catch(() => {}); } catch (e) {}
+    }
+  }
 
   function openAccountRename() {
     const cur = accountName();
-    showPicker('<div class="picker-head"><b>账户名</b></div>' +
-      '<div class="picker-body"><div class="field"><label>名字</label>' +
+    showPicker('<div class="picker-head"><b>用户名</b></div>' +
+      '<div class="picker-body"><div class="field"><label>用户名</label>' +
       '<input id="accountNameInput" class="text" maxlength="20" autocomplete="off" placeholder="例如 小王的题库" value="' + esc(cur) + '">' +
-      '<div class="hint">这个名字会显示在局域网同步里，对方靠它认出是哪台设备。留空则显示设备名。</div></div></div>' +
+      '<div class="hint">会作为局域网名称显示；留空时显示本机名称。</div></div></div>' +
       '<div class="picker-new"><button class="btn" data-act="close-picker">取消</button>' +
       '<button class="btn primary" data-act="account-rename-save">保存</button></div>');
   }
@@ -5510,10 +5585,7 @@
     accountDb.name = String(name || '').trim().slice(0, 20);
     accountDb.updatedAt = Date.now();
     accountSave();
-    // 电脑端页面：同步给正在跑的服务，平板读 /qb/info 才能看到这个名字
-    if (lanHost) {
-      try { lanHttp('/host/code', 'POST', { account: accountDb.name, accountId: accountDb.id }); } catch (e) {}
-    }
+    lanPushAccountMeta();
   }
 
   // ── 局域网同步：配对 → 选方向/文件 → 双方确认 → 传数据 ────────────
@@ -5567,8 +5639,8 @@
       if (r.code) lanDb.code = String(r.code);
       if (r.id) lanDb.id = r.id;
       if (r.name) lanDb.name = r.name;
-      if (r.account && !accountName()) { accountDb.name = String(r.account).slice(0, 20); accountSave(); }
-      if (r.accountId && !accountDb.syncedId) { accountDb.syncedId = String(r.accountId); accountSave(); }
+      if (r.account && !accountName() && !isLoggedIn()) { accountDb.name = String(r.account).slice(0, 20); accountSave(); }
+      if (r.accountId && !accountDb.syncedId && !isLoggedIn()) { accountDb.syncedId = String(r.accountId); accountSave(); }
       lanDb.port = LAN_PORT;
       const pr = await lanHttp('/host/peers', 'GET');
       if (pr && Array.isArray(pr.peers)) {
@@ -5578,6 +5650,7 @@
         }
       }
       lanSaveState();
+      lanPushAccountMeta();
     } catch (e) {
       lanHost = null;
     }
@@ -5804,7 +5877,7 @@
         // 不返回配对码：配对码只显示在本机屏幕上，不能让局域网里任何人一问就有
         lanReplyTo(id, 200, {
           ok: true, id: lanDb.id, name: lanDb.name, port: lanDb.port,
-          account: accountLabel(), accountId: accountDb ? accountDb.id : '',
+          account: accountLabel(), accountId: accountForLan().id,
           version: appVersion(),
           records: (db.records || []).length,
           files: (db.filesCache || []).length,
@@ -5945,9 +6018,7 @@
         if (!r.ok) throw new Error(r.error || '端口被占用');
         lanDb.port = r.port || LAN_PORT;
         lanSaveState();
-        if (window.Native.lanSetMeta) {
-          Native.lanSetMeta(JSON.stringify({ id: lanDb.id, name: lanDb.name, account: accountName() || '' }));
-        }
+        lanPushAccountMeta();
         if (!quiet) toast('已开启，同一 Wi-Fi 下能被搜到');
       } else {
         Native.lanStop();
@@ -6104,9 +6175,9 @@
       '<span class="lan-row-t">允许被发现</span>' +
       '<span class="lan-row-v">' + (srv.running ? '同一 Wi-Fi 下能被搜到' : '打开后别人才能搜到本机') +
       '<i class="lan-sw' + (srv.running ? ' on' : '') + '"></i></span></div>' +
-      '<div class="lan-row" data-act="account-rename">' +
-      '<span class="lan-row-t">对外名称</span>' +
-      '<span class="lan-row-v">' + esc(accountLabel()) + '<i class="lan-arrow">' + icon('right') + '</i></span></div>' +
+      '<div class="lan-row">' +
+      '<span class="lan-row-t">账号</span>' +
+      '<span class="lan-row-v">' + esc(accountLabel()) + '</span></div>' +
       '<div class="lan-row" data-act="lan-new-code">' +
       '<span class="lan-row-t">配对码</span>' +
       '<span class="lan-row-v"><b class="lan-code">' + esc(lanDb.code) + '</b><i class="lan-arrow">' + icon('right') + '</i></span></div>' +

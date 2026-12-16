@@ -119,6 +119,8 @@ try {
   // 注册第一个账号 acc1
   await click('#tabs [data-tab="me"]');
   await sleep(300);
+  await click('[data-act="open-account-settings"]');
+  await sleep(300);
   await click('[data-act="open-auth"]');
   await waitFor('!!document.getElementById("authName")');
   await uiRegister('acc1');
@@ -126,7 +128,9 @@ try {
 
   await click('#tabs [data-tab="me"]');
   await sleep(400);
-  check('「我的」有切换账号入口', (await body()).includes('切换账号'));
+  await click('[data-act="open-account-settings"]');
+  await sleep(300);
+  check('账号设置页有切换账号入口', (await body()).includes('切换账号'));
   await click('[data-act="open-account-switch"]');
   await waitFor('!!document.querySelector(".switch-top")');
   let text = await body();
@@ -145,6 +149,8 @@ try {
 
   await click('#tabs [data-tab="me"]');
   await sleep(400);
+  await click('[data-act="open-account-settings"]');
+  await sleep(300);
   await click('[data-act="open-account-switch"]');
   await waitFor('!!document.querySelector(".account-row")');
   check('切换页同时列出 acc1 和 acc2', (await body()).includes('acc1') && (await body()).includes('acc2'));
@@ -165,6 +171,8 @@ try {
   // 管理里移除 acc2
   await click('#tabs [data-tab="me"]');
   await sleep(400);
+  await click('[data-act="open-account-settings"]');
+  await sleep(300);
   await click('[data-act="open-account-switch"]');
   await waitFor('!!document.querySelector(".account-row")');
   await click('[data-act="account-switch-manage"]');
@@ -175,9 +183,10 @@ try {
   const left = await evalJs(`JSON.parse(localStorage.getItem('qb.accounts.v1') || '[]').map(x => x.name)`);
   check('移除 acc2 后只保留 acc1', Array.isArray(left) && left.length === 1 && left[0] === 'acc1', JSON.stringify(left));
 
-  // 返回「我的」，退出登录会移除当前账号凭据
+  // 从切换页返回账号设置，退出登录会移除当前账号凭据
   await click('[data-act="account-switch-back"]');
   await waitFor('!!document.querySelector("[data-act=\\"logout\\"]")');
+  check('切换页返回账号设置页', (await body()).includes('账号设置') && await evalJs(`!!document.querySelector('.switch-top')`));
   await click('[data-act="logout"]');
   await waitFor('!!document.querySelector("[data-act=\\"logout-confirm\\"]")');
   await click('[data-act="logout-confirm"]');

@@ -139,8 +139,12 @@ try {
   await A.click('[data-tab="me"]');
   await sleep(600);
   let text = await A.body();
-  check('「我的」有账号与云同步入口', text.includes('账号与云同步') && text.includes('未登录'), text.slice(0, 300));
-  check('账号与局域网同步在同一组', await A.evalJs(`(() => { const g = document.querySelectorAll('#view .settings-group')[0]; return !!g && g.innerText.includes('账号与云同步') && g.innerText.includes('局域网同步'); })()`), '');
+  check('「我的」头像进入账号设置', text.includes('本机账号') && await A.evalJs(`!!document.querySelector('.me-card[data-act="open-account-settings"]')`), text.slice(0, 300));
+  check('「我的」主页面保留局域网同步', await A.evalJs(`(() => { const g = document.querySelectorAll('#view .settings-group')[0]; return !!g && g.innerText.includes('局域网同步') && !document.getElementById('view').innerText.includes('局域网名称'); })()`), '');
+  await A.click('[data-act="open-account-settings"]');
+  await sleep(300);
+  text = await A.body();
+  check('账号设置页有登录入口', text.includes('账号设置') && text.includes('登录或注册') && text.includes('用户名'), text.slice(0, 300));
   await A.click('[data-act="open-auth"]');
   await sleep(700);
   text = await A.body();
@@ -211,10 +215,12 @@ try {
   text = await A.body();
   check('刷新后仍保持登录', !text.includes('创建第一个账号') && text.includes('同步状态') && text.includes('jia'), text.slice(0, 300));
 
-  // 设备 B：默认本机模式，从「我的」入口登录同一账号；先验证能退回本机
+  // 设备 B：默认本机模式，从「我的」头像进账号设置登录同一账号；先验证能退回本机
   B = await openPage('b', 9242, 1280, 900);
   await B.click('[data-tab="me"]');
   await sleep(500);
+  await B.click('[data-act="open-account-settings"]');
+  await sleep(300);
   await B.click('[data-act="open-auth"]');
   await sleep(700);
   text = await B.body();
@@ -222,7 +228,9 @@ try {
   await B.click('[data-act="auth-skip"]');
   await sleep(700);
   text = await B.body();
-  check('登录页可以退回本机模式', text.includes('账号与云同步') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
+  check('登录页可以退回本机模式', text.includes('本机账号') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
+  await B.click('[data-act="open-account-settings"]');
+  await sleep(300);
   await B.click('[data-act="open-auth"]');
   await sleep(700);
   await B.evalJs(`(() => {
