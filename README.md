@@ -197,7 +197,7 @@ node tools/admin.mjs invite-code ABC123      # 换一个邀请码
 
 两台设备连同一个 Wi-Fi（同一局域网），不经过互联网，直接点对点传记录和资料。
 
-1. 两边都打开「我的 → 局域网同步」。这一页只有两块：**本机**（允许被发现开关、配对码、本机地址、对外名称）和 **附近设备**。进页面会自动打开「允许被发现」，本机地址会显示成 `192.168.31.129:8787` 这样。
+1. 两边都打开「我的 → 局域网同步」。这一页只有两块：**本机**（允许被发现开关、配对码、本机地址、对外名称）和 **附近设备**。进页面会自动打开「允许被发现」，本机地址会显示成 `192.168.1.10:8787` 这样。
 2. 在「附近设备」点右上「搜索」，同一 Wi-Fi 下开着这台设备的手机/电脑会列出来（UDP 8738 广播，应答里只有名字、账户名和端口，不带配对码）。搜不到就点最下面「手动输入地址」，抄对方的本机地址进去。
 3. 点某台设备，进入「连接到「设备名」」面板：
    - 选发送方式：「从它接收」（把对方的数据拿到本机）或「发送给它」（把这台的数据送过去）；
@@ -236,7 +236,8 @@ web/               无框架前端：index.html / css / js
 android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1、version.txt、dist/quizbook.apk
 tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码
 tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、admin-test.mjs / admin-ui-test.mjs（管理员权限、角色、邀请码与面板）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
-docs/              设计文档
+docs/design.md     当前已实现的设计：架构、数据存储、页面结构、账号同步、权限边界、已知限制
+docs/roadmap.md    当前待办与已确认约定（合并确认、版本号、提交检查、界面约定）
 server/            账号、同步指针与文件接口；node server/server.js
 data/              服务端运行数据（SQLite 数据库、密钥、邀请码、旧版 JSON），已被 .gitignore 排除
 ```
@@ -265,9 +266,26 @@ App 读 `https://api.github.com/repos/xf94666/test/releases/latest`，取 tag �
 
 Android 8 及以上，第一次更新前需要在「我的 → 安装更新权限」里允许安装未知应用，否则系统会拦下安装器。小米/红米在安装时还可能依次提示「未查询到 ICP 备案」和「未经安全检测」，按提示点继续并勾选“已了解”即可，这是系统侧载确认，App 不能跳过。
 
-## 分支
+## 开发流程与分支
 
-按 `docs/开发与分支规范.md` 走：功能改动从主线切 `feature/*` 分支，在分支上开发并跑测试，再通过 PR 合并回 `main`；`main` 受保护，不直接 push。**每次修改完成后只提交、推送并保留功能分支，不要自动合并；必须等用户明确说“合并”之后才合并 PR。** 发版时打 `v*` tag 并创建 GitHub Release。版本号在发版时统一升一次，功能分支不要改版本号。
+按 `docs/roadmap.md` 的约定走：功能改动从 `main` 切 `feature/*`（文档用 `docs/*`）分支，在分支上开发并跑测试，提交后推送并保留功能分支；需要合并时开 PR，但**不要自动合并，必须等用户明确说“合并”之后再合并 PR**。`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号只在发版时统一升一次，功能分支不要改版本号；发布前修 bug 不重复升号，避免版本号跳号。
+
+### 提交前敏感/安全信息检查
+
+每次 `git add` 后、`git commit` 前运行：
+
+```powershell
+node tools/check-sensitive.mjs
+```
+
+脚本只扫描已暂存文件；发现以下内容会阻止提交并列出文件和行号：
+
+- 私钥、证书、`.pem` / `.key` / keystore、`.env`、`auth-secret`、CLI 凭据文件；
+- GitHub / AWS / Slack / Google token、JWT、密码或密钥字符串；
+- 真实公网或内网 IP（示例请用占位地址 `192.168.1.10` 或 RFC 文档网段 `192.0.2.x` / `198.51.100.x` / `203.0.113.x`）；
+- `data/`、`feedback-inbox/`、`design/`、本地 `.docx` 方案稿、测试截图和浏览器配置等运行/临时文件。
+
+不要用 `--no-verify` 绕过检查；确实需要提交示例时，改成占位值或在脚本 `ALLOWED_IPS` 里只加入明确的文档占位 IP。仓库、分支历史和发布包中不得写入真实公网服务器 IP。
 
 ## 已知限制
 

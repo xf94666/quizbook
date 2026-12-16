@@ -6198,7 +6198,7 @@
   function lanManualHtml() {
     const head = lanHead('手动输入地址', '', '');
     const html = '<div class="lan-card">' +
-      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.31.239:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
+      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.10:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
       '<div class="hint">在对方设备「局域网同步」的本机地址那一行抄过来。手机之间一般是 192.168.x.x:8787。</div>' +
       '</div>' +
       '<div class="lan-actions"><button class="btn" data-act="lan-back-home">返回</button>' +

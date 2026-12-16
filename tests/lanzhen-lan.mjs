@@ -141,7 +141,7 @@ check('电脑页面配对码与实际服务一致', pcCode === hostInfo.code, pc
 
 // 5. 平板发起配对电脑 → 电脑页面确认
 await T.eval(`(() => {
-  document.getElementById('lanAddr').value = '192.168.31.239:8787';
+  document.getElementById('lanAddr').value = '192.168.1.10:8787';
   document.getElementById('lanCodeInput').value = '${hostInfo.code}';
   return document.getElementById('lanAddr').value;
 })()`);
