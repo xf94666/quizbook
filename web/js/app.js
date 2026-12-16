@@ -5671,6 +5671,8 @@
   let lanPage = null;        // 同步页状态（null = 没打开）
   let lanPollTimer = 0;
   let lanBusy = false;
+  let lanFlowSeq = 0;        // 离开当前页面/重选设备后，让还在等待的请求尽快停下
+  let lanProbing = false;
 
   function lanDelay(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -5833,20 +5835,67 @@
     return a;
   }
 
-  async function lanHttp(url, method, body, key) {
+  const lanNativeWaiters = new Map();
+  let lanNativeSeq = 0;
+  function lanNativeDone(id, text) {
+    const key = String(id || '');
+    const done = lanNativeWaiters.get(key);
+    if (!done) return;
+    lanNativeWaiters.delete(key);
+    done(text == null ? '' : String(text));
+  }
+  window.__qbLanFetchDone = function (id, text) { lanNativeDone(id, text); };
+  window.__qbLanScanDone = function (id, text) { lanNativeDone(id, text); };
+  function lanNativeCall(start, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 45000;
+    return new Promise((resolve, reject) => {
+      const id = 'lan-' + (++lanNativeSeq) + '-' + Date.now();
+      const timer = setTimeout(() => {
+        if (!lanNativeWaiters.delete(id)) return;
+        reject(new Error('对方响应超时'));
+      }, ms);
+      lanNativeWaiters.set(id, (text) => { clearTimeout(timer); resolve(text); });
+      try { start(id); } catch (e) { clearTimeout(timer); lanNativeWaiters.delete(id); reject(e); }
+    });
+  }
+  function lanNativeFetchAsync(url, method, body, key, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 45000;
+    return lanNativeCall((id) => {
+      Native.lanFetchAsync(url, method || 'GET', body == null ? '' : JSON.stringify(body), key || '', ms, id);
+    }, ms + 1500);
+  }
+  function lanNativeScanAsync(timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 8000;
+    return lanNativeCall((id) => { Native.lanScanAsync(id); }, ms);
+  }
+
+  async function lanHttp(url, method, body, key, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 45000;
     let text = '';
-    if (QB.hasNative() && window.Native.lanFetch) {
+    if (QB.hasNative() && window.Native.lanFetchAsync) {
+      text = await lanNativeFetchAsync(url, method, body, key, ms);
+    } else if (QB.hasNative() && window.Native.lanFetch) {
       text = String(Native.lanFetch(url, method || 'GET', body == null ? '' : JSON.stringify(body), key || '') || '');
     } else {
       const headers = {};
       if (key) headers['X-QB-Key'] = key;
       if (body != null) headers['Content-Type'] = 'application/json';
-      const res = await fetch(url, {
-        method: method || 'GET',
-        headers,
-        body: body == null ? undefined : JSON.stringify(body),
-      });
-      text = await res.text();
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : 0;
+      try {
+        const res = await fetch(url, {
+          method: method || 'GET',
+          headers,
+          body: body == null ? undefined : JSON.stringify(body),
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        text = await res.text();
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw new Error('对方响应超时');
+        throw e;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     let obj = null;
     try { obj = JSON.parse(text || '{}'); } catch (e) { throw new Error('对方返回的内容看不懂：' + String(text).slice(0, 60)); }
@@ -6101,21 +6150,28 @@
       }
     } catch (e) {
       toast('开启失败：' + e.message);
+      logLine('W', '局域网服务开启失败：' + e.message);
     }
     renderLanPage();
   }
 
   const lanOnline = {};
   async function lanProbePeers() {
+    if (lanProbing) return;
     const ps = lanDb.peers || [];
-    for (let i = 0; i < ps.length; i++) {
-      const p = ps[i];
-      try {
-        await lanHttp(lanPeerUrl(p, '/qb/info'), 'GET');
-        lanOnline[p.id] = true;
-      } catch (e) {
-        lanOnline[p.id] = false;
-      }
+    if (!ps.length) return;
+    lanProbing = true;
+    try {
+      await Promise.all(ps.map(async (p) => {
+        try {
+          await lanHttp(lanPeerUrl(p, '/qb/info'), 'GET', null, '', 5000);
+          lanOnline[p.id] = true;
+        } catch (e) {
+          lanOnline[p.id] = false;
+        }
+      }));
+    } finally {
+      lanProbing = false;
     }
   }
   function lanPeerUrl(peer, path) {
@@ -6123,6 +6179,8 @@
   }
 
   function openLanSync() {
+    lanFlowSeq++;
+    logLine('I', '打开局域网同步');
     lanPage = {
       step: 'home', peer: null, dir: 'pull', wantRecords: true, wantCategories: false,
       files: [], snapshot: null, planId: '', message: '', busy: false, result: '', pairWait: '',
@@ -6341,13 +6399,15 @@
   }
 
   function lanManualHtml() {
+    const p = lanPage;
     const head = lanHead('手动输入地址', '', '');
     const html = '<div class="lan-card">' +
-      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.10:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
+      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.10:8787" autocomplete="off" value="' + esc(p.draftAddr || '') + '"></label>' +
       '<div class="hint">在对方设备「局域网同步」的本机地址那一行抄过来。手机之间一般是 192.168.x.x:8787。</div>' +
       '</div>' +
+      (p.message ? '<div class="lan-note">' + esc(p.message) + '</div>' : '') +
       '<div class="lan-actions"><button class="btn" data-act="lan-back-home">返回</button>' +
-      '<button class="btn primary" data-act="lan-manual-go">下一步</button></div>';
+      '<button class="btn primary" data-act="lan-manual-go"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? '连接中…' : '下一步') + '</button></div>';
     return lanWrap(head, html);
   }
 
@@ -6477,16 +6537,27 @@
     modalBody.innerHTML = lanPageHtml();
   }
 
-  async function lanWaitPair(base, requestId) {
+  async function lanWaitPair(base, requestId, cancelled) {
+    const cancelError = () => { const e = new Error('已取消'); e.cancelled = true; return e; };
     const end = Date.now() + 120000;
     while (Date.now() < end) {
+      if (cancelled && cancelled()) throw cancelError();
       await lanDelay(1200);
-      const st = await lanHttp(base + '/qb/pair/status?requestId=' + encodeURIComponent(requestId), 'GET');
+      if (cancelled && cancelled()) throw cancelError();
+      let st;
+      try {
+        st = await lanHttp(base + '/qb/pair/status?requestId=' + encodeURIComponent(requestId), 'GET', null, '', 8000);
+      } catch (e) {
+        if (cancelled && cancelled()) throw cancelError();
+        throw e;
+      }
+      if (cancelled && cancelled()) throw cancelError();
       if (st.status === 'accepted') {
         if (!st.key) throw new Error('对方没有给出配对密钥');
         return st.key;
       }
       if (st.status === 'rejected') throw new Error('对方拒绝了配对');
+      if (st.status !== 'pending') throw new Error('对方的状态异常，请重试');
     }
     throw new Error('等太久没确认，请重试');
   }
@@ -6500,7 +6571,9 @@
     await lanDelay(80);
     try {
       if (QB.hasNative() && window.Native.lanScan) {
-        const raw = String(Native.lanScan() || '[]');
+        const raw = window.Native.lanScanAsync
+          ? await lanNativeScanAsync(8000)
+          : String(Native.lanScan() || '[]');
         lanScanList = JSON.parse(raw) || [];
         if (!lanScanList.length) {
           lanPage.message = '没搜到设备：确认两台在同一个 Wi-Fi、对方开着「允许被发现」，也可以手动输入地址。';
@@ -6514,6 +6587,7 @@
       }
     } catch (e) {
       lanPage.message = '搜索失败：' + e.message;
+      logLine('W', '局域网搜索失败：' + e.message);
     }
     lanPage.scanBusy = false;
     renderLanPage();
@@ -6524,6 +6598,8 @@
   function lanOpenDevice(id) {
     const d = lanDevices().find((x) => x.id === id);
     if (!d) return;
+    lanFlowSeq++;
+    lanPage.busy = false;
     lanPage.step = 'pick';
     lanPage.peer = { id: d.id, name: d.name, account: d.account || '', addr: d.addr, port: d.port, key: d.key || '' };
     lanPage.dir = lanPage.dir === 'push' ? 'push' : 'pull';
@@ -6536,6 +6612,8 @@
   async function lanPickGo() {
     const p = lanPage;
     if (!p || !p.peer || p.busy) return;
+    const mySeq = ++lanFlowSeq;
+    const cancelled = () => mySeq !== lanFlowSeq || lanPage !== p || p.step !== 'pick';
     let peer = p.peer;
     if (!peer.key) {
       const mode = p.pairMode === 'confirm' ? 'confirm' : 'code';
@@ -6550,13 +6628,16 @@
       renderLanPage();
       try {
         const base = 'http://' + peer.addr + ':' + (peer.port || LAN_PORT);
-        const info = await lanHttp(base + '/qb/info', 'GET');
+        const info = await lanHttp(base + '/qb/info', 'GET', null, '', 8000);
+        if (cancelled()) { p.busy = false; return; }
         const r = await lanHttp(base + '/qb/pair/request', 'POST', {
           mode,
           code: mode === 'code' ? code : '',
           from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
-        });
-        const key = await lanWaitPair(base, r.requestId);
+        }, '', 10000);
+        if (cancelled()) { p.busy = false; return; }
+        const key = await lanWaitPair(base, r.requestId, cancelled);
+        if (cancelled()) { p.busy = false; return; }
         peer = Object.assign({}, peer, {
           id: info.id || peer.id,
           name: info.name || peer.name,
@@ -6573,43 +6654,54 @@
         p.peer = peer;
         p.busy = false;
         p.message = '';
+        logLine('I', '局域网已配对：' + (peer.name || '对方'));
         toast('已和 ' + (peer.name || '对方') + ' 配对');
       } catch (e) {
         p.busy = false;
+        if (cancelled() || (e && e.cancelled)) return;
         p.message = '没连上：' + e.message;
+        logLine('W', '局域网配对失败：' + e.message);
         renderLanPage();
         return;
       }
     }
+    if (cancelled()) return;
     await lanOpenSyncPanel(peer);
   }
 
   /** 手填地址后先探一下对方信息，再进面板选发送方式 */
   async function lanManualGo() {
+    const p = lanPage;
+    if (!p || p.busy) return;
     const raw = String(($('lanAddr') || {}).value || '').trim();
     if (!raw) { toast('先填对方地址'); return; }
     const base = lanNormalizeAddr(raw);
-    lanPage.draftAddr = raw;
-    lanPage.busy = true;
-    lanPage.message = '正在连接 ' + base + '…';
+    const mySeq = ++lanFlowSeq;
+    const stale = () => lanPage !== p || mySeq !== lanFlowSeq;
+    p.draftAddr = raw;
+    p.busy = true;
+    p.message = '正在连接 ' + base + '…';
     renderLanPage();
     try {
-      const info = await lanHttp(base + '/qb/info', 'GET');
+      const info = await lanHttp(base + '/qb/info', 'GET', null, '', 8000);
+      if (stale()) return;
       const port = Number((/:\d+$/.exec(base) || [''])[0].slice(1)) || LAN_PORT;
       const addr = base.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
-      lanPage.peer = {
+      p.peer = {
         id: info.id || ('peer-' + uid()),
         name: info.name || '设备',
         account: (info.account && String(info.account)) || '',
         addr, port, key: '',
       };
-      lanPage.step = 'pick';
-      lanPage.busy = false;
-      lanPage.message = '';
+      p.step = 'pick';
+      p.busy = false;
+      p.message = '';
       renderLanPage();
     } catch (e) {
-      lanPage.busy = false;
-      lanPage.message = '连不上 ' + base + '：' + e.message + '（确认同一 Wi-Fi、对方开着「允许被发现」）';
+      if (stale()) return;
+      p.busy = false;
+      p.message = '连不上 ' + base + '：' + e.message + '（确认同一 Wi-Fi、对方开着「允许被发现」）';
+      logLine('W', '局域网连接失败：' + e.message);
       renderLanPage();
     }
   }
@@ -6664,34 +6756,40 @@
   }
 
   async function lanOpenSyncPanel(peer) {
-    const keepDir = lanPage.dir === 'push' ? 'push' : 'pull';
-    lanPage.step = 'sync';
-    lanPage.peer = peer;
-    lanPage.dir = keepDir;
-    lanPage.wantRecords = true;
-    lanPage.wantCategories = false;
-    lanPage.files = [];
-    lanPage.snapshot = null;
-    lanPage.message = '正在读取 ' + (peer.name || '对方') + ' 的数据清单…';
-    lanPage.busy = true;
+    const p = lanPage;
+    const mySeq = lanFlowSeq;
+    const stale = () => lanPage !== p || mySeq !== lanFlowSeq;
+    const keepDir = p.dir === 'push' ? 'push' : 'pull';
+    p.step = 'sync';
+    p.peer = peer;
+    p.dir = keepDir;
+    p.wantRecords = true;
+    p.wantCategories = false;
+    p.files = [];
+    p.snapshot = null;
+    p.message = '正在读取 ' + (peer.name || '对方') + ' 的数据清单…';
+    p.busy = true;
     renderLanPage();
     try {
-      const snap = await lanHttp(lanPeerUrl(peer, '/qb/snapshot'), 'GET', null, peer.key);
-      lanPage.snapshot = snap;
-      lanPage.busy = false;
-      lanPage.message = '';
+      const snap = await lanHttp(lanPeerUrl(peer, '/qb/snapshot'), 'GET', null, peer.key, 12000);
+      if (stale()) return;
+      p.snapshot = snap;
+      p.busy = false;
+      p.message = '';
       lanOnline[peer.id] = true;
     } catch (e) {
-      lanPage.busy = false;
-      lanPage.message = '读不到对方数据：' + e.message + '（确认两台在同一网络、对方服务开着）';
+      if (stale()) return;
+      p.busy = false;
+      p.message = '读不到对方数据：' + e.message + '（确认两台在同一网络、对方服务开着）';
+      logLine('W', '局域网读取清单失败：' + e.message);
       // 对方重启过，旧密钥失效：把这条配对清掉，回到「怎么连」，让人重新配一次
       if (peer.key && /配对|403|401|密钥|key/i.test(e.message)) {
         const ex = (lanDb.peers || []).find((x) => x.id === peer.id);
         if (ex) ex.key = '';
         lanSaveState();
-        lanPage.peer = Object.assign({}, peer, { key: '' });
-        lanPage.step = 'pick';
-        lanPage.message = '这台设备上的配对已经失效（对方可能重装或重启过），重新连一次：';
+        p.peer = Object.assign({}, peer, { key: '' });
+        p.step = 'pick';
+        p.message = '这台设备上的配对已经失效（对方可能重装或重启过），重新连一次：';
       }
     }
     renderLanPage();
@@ -6700,6 +6798,9 @@
   async function lanStartSync() {
     const p = lanPage;
     if (!p || p.busy) return;
+    const mySeq = ++lanFlowSeq;
+    const cancelled = () => lanPage !== p || mySeq !== lanFlowSeq;
+    const cancelError = () => { const e = new Error('已取消'); e.cancelled = true; return e; };
     const peer = p.peer;
     const items = {
       records: !!p.wantRecords,
@@ -6727,7 +6828,8 @@
         from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
         items,
         preview,
-      }, peer.key);
+      }, peer.key, 12000);
+      if (cancelled()) return;
       p.planId = r.planId;
       p.step = 'waiting';
       p.message = '';
@@ -6737,8 +6839,11 @@
       const end = Date.now() + 180000;
       let accepted = false;
       while (Date.now() < end) {
+        if (cancelled()) throw cancelError();
         await lanDelay(1300);
-        const st = await lanHttp(lanPeerUrl(peer, '/qb/sync/status?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key);
+        if (cancelled()) throw cancelError();
+        const st = await lanHttp(lanPeerUrl(peer, '/qb/sync/status?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key, 8000);
+        if (cancelled()) throw cancelError();
         if (st.status === 'accepted' || st.status === 'done') { accepted = true; break; }
         if (st.status === 'rejected') throw new Error('对方拒绝了这次同步');
       }
@@ -6750,26 +6855,33 @@
       renderLanPage();
 
       if (p.dir === 'pull') {
-        const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/export?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key);
+        const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/export?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key, 60000);
+        if (cancelled()) return;
         const imported = await lanImportData(res.data, peer.name);
+        if (cancelled()) return;
         p.result = '已从 ' + (peer.name || '对方') + ' 拉取 ' + imported.records + ' 条记录、' + imported.files + ' 份资料';
       } else {
         const data = await lanExportData(items);
+        if (cancelled()) return;
         const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/import?planId=' + encodeURIComponent(r.planId)), 'POST', {
           planId: r.planId,
           data,
-        }, peer.key);
+        }, peer.key, 60000);
+        if (cancelled()) return;
         const im = res.imported || {};
         p.result = '已向 ' + (peer.name || '对方') + ' 推送 ' + (im.records || 0) + ' 条记录、' + (im.files || 0) + ' 份资料';
       }
       p.step = 'done';
       p.busy = false;
       p.message = '';
+      logLine('I', p.result);
       toast(p.result);
     } catch (e) {
+      if (cancelled() || (e && e.cancelled)) return;
       p.step = 'sync';
       p.busy = false;
       p.message = '同步没完成：' + e.message;
+      logLine('W', '局域网同步失败：' + e.message);
       toast('同步没完成：' + e.message);
     }
     renderLanPage();
@@ -7003,11 +7115,16 @@
         await lanStartSync();
         return;
       case 'lan-cancel':
+        lanFlowSeq++;
+        lanPage.busy = false;
         lanPage.step = 'sync';
         lanPage.message = '已取消，对方那边也会看到这个请求过期';
+        logLine('I', '局域网同步已取消');
         renderLanPage();
         return;
       case 'lan-back-home':
+        lanFlowSeq++;
+        if (lanPage) lanPage.busy = false;
         if (lanPage.step === 'home') { closeModal(); return; }
         lanPage.step = 'home';
         lanPage.peer = null;
