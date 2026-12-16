@@ -237,7 +237,8 @@ android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1
 tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码
 tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、admin-test.mjs / admin-ui-test.mjs（管理员权限、角色、邀请码与面板）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
 docs/design.md     当前已实现的设计：架构、数据存储、页面结构、账号同步、权限边界、已知限制
-docs/roadmap.md    当前待办与已确认约定（合并确认、版本号、提交检查、界面约定）
+docs/workflow.md   通用修改规范（分支、合并确认、版本号、提交前检查，可复用到其他项目）
+docs/roadmap.md    本项目当前待办、界面与发版专属约定
 server/            账号、同步指针与文件接口；node server/server.js
 data/              服务端运行数据（SQLite 数据库、密钥、邀请码、旧版 JSON），已被 .gitignore 排除
 ```
@@ -268,7 +269,9 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 
 ## 开发流程与分支
 
-按 `docs/roadmap.md` 的约定走：功能改动从 `main` 切 `feature/*`（文档用 `docs/*`）分支，在分支上开发并跑测试，提交后推送并保留功能分支；需要合并时开 PR，但**不要自动合并，必须等用户明确说“合并”之后再合并 PR**。`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号只在发版时统一升一次，功能分支不要改版本号；发布前修 bug 不重复升号，避免版本号跳号。
+通用修改规范见 `docs/workflow.md`（可直接拷贝到其他项目）；QuizBook 当前待办和专属约定见 `docs/roadmap.md`。
+
+功能改动从 `main` 切 `feature/*`（文档用 `docs/*`）分支，在分支上开发并跑测试，提交后推送并保留功能分支；需要合并时开 PR，但**不要自动合并，必须等用户明确说“合并”之后再合并 PR**。`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号只在发版时统一升一次，功能分支不要改版本号；发布前修 bug 不重复升号，避免版本号跳号。
 
 ### 提交前敏感/安全信息检查
 
@@ -278,14 +281,7 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 node tools/check-sensitive.mjs
 ```
 
-脚本只扫描已暂存文件；发现以下内容会阻止提交并列出文件和行号：
-
-- 私钥、证书、`.pem` / `.key` / keystore、`.env`、`auth-secret`、CLI 凭据文件；
-- GitHub / AWS / Slack / Google token、JWT、密码或密钥字符串；
-- 真实公网或内网 IP（示例请用占位地址 `192.168.1.10` 或 RFC 文档网段 `192.0.2.x` / `198.51.100.x` / `203.0.113.x`）；
-- `data/`、`feedback-inbox/`、`design/`、本地 `.docx` 方案稿、测试截图和浏览器配置等运行/临时文件。
-
-不要用 `--no-verify` 绕过检查；确实需要提交示例时，改成占位值或在脚本 `ALLOWED_IPS` 里只加入明确的文档占位 IP。仓库、分支历史和发布包中不得写入真实公网服务器 IP。
+通用检查要求（私钥、证书、token、真实 IP、运行数据等）见 `docs/workflow.md`；本项目的脚本会额外拦截 `data/`、`feedback-inbox/`、`design/`、本地 `.docx`、测试截图和浏览器配置等文件。不要用 `--no-verify` 绕过检查；仓库、分支历史和发布包中不得写入真实公网服务器 IP。
 
 ## 已知限制
 
