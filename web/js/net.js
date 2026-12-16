@@ -2,6 +2,29 @@
 // 这样页面永远不会触发混合内容 / CORS，服务器可以只有 http
 (function () {
   const hasNative = () => !!(window.Native && typeof window.Native.api === 'function');
+  const isDesktop = () => !!(window.__QB_DESKTOP && window.__QB_DESKTOP.desktop);
+  const desktopServer = () => {
+    if (!isDesktop()) return '';
+    return String(window.__QB_DESKTOP.server || '');
+  };
+
+  async function desktopSetServer(server) {
+    const res = await fetch('api/v1/desktop/server', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ server: String(server || '') }),
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) {}
+    if (!res.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || '服务器地址保存失败');
+    }
+    if (!window.__QB_DESKTOP) window.__QB_DESKTOP = { desktop: true };
+    window.__QB_DESKTOP.server = data.server || '';
+    window.__QB_DESKTOP.hasCert = !!(data && data.hasCert);
+    return data;
+  }
 
   let token = '';
   function setToken(t) { token = String(t || ''); }
@@ -99,6 +122,7 @@
 
   function serverBase() {
     if (hasNative() && window.Native.server) return Native.server();
+    if (isDesktop() && desktopServer()) return desktopServer();
     // 挂在反向代理子路径下（例如 /quizbook/）时，地址也要带上这段前缀
     try {
       const dir = new URL('.', location.href);
@@ -111,6 +135,9 @@
   QB.api = api;
   QB.raw = raw;
   QB.hasNative = hasNative;
+  QB.isDesktop = isDesktop;
+  QB.desktopServer = desktopServer;
+  QB.desktopSetServer = desktopSetServer;
   QB.serverBase = serverBase;
   QB.setToken = setToken;
   QB.getToken = getToken;

@@ -772,11 +772,14 @@ await sleep(300);
 text = await body();
 check('我的页存在外观与更新', text.includes('我的') && text.includes('外观') && text.includes('检查更新') && text.includes('自动检查更新'), text.slice(0, 600));
 check('我的页有分类管理入口', text.includes('分类管理') && text.includes('管理'), text.slice(0, 600));
-check('我的页有账户名入口', text.includes('局域网名称') && /账户 ID · /.test(text), text.slice(0, 300));
-
-// 账号与云同步：和局域网同步放在同一组；页面先要服务器地址，点了登录才连服务器
+check('我的页有头像账号入口', text.includes('本机账号') && /未命名账户/.test(text), text.slice(0, 300));
 const group0 = await evalJs(`(() => { const g = document.querySelectorAll('#view .settings-group')[0]; return g ? g.innerText : ''; })()`);
-check('账号与局域网同步在同一组', group0.includes('账号与云同步') && group0.includes('局域网同步'), group0.slice(0, 200));
+check('我的页保留局域网同步且没有单独的局域网名称设置', group0.includes('局域网同步') && !text.includes('局域网名称'), group0.slice(0, 200));
+await click('[data-act="open-account-settings"]');
+await sleep(300);
+text = await body();
+check('账号设置页有用户名和登录入口', text.includes('账号设置') && text.includes('用户名') && text.includes('登录或注册'), text.slice(0, 300));
+// 账号设置页的登录入口：页面先要服务器地址，点了登录才连服务器
 // 模拟安卓壳（浏览器版没有服务器地址输入）
 await evalJs(`(() => {
   window.__apiCalls = [];
@@ -797,11 +800,17 @@ const authPage = await evalJs(`(() => ({
   server: !!document.getElementById('authServer'),
   placeholder: (document.getElementById('authServer') || {}).placeholder || '',
   calls: window.__apiCalls.length,
+  topBack: !!document.querySelector('[data-act="auth-back"]'),
+  noBrand: !document.querySelector('.auth-brand'),
   text: document.body.innerText
 }))()`);
 check('账号页先要服务器地址，不自动连接',
   authPage.server && authPage.placeholder.includes('192.168') && authPage.calls === 0 && authPage.text.includes('密码'),
   JSON.stringify({ server: authPage.server, calls: authPage.calls }));
+check('登录页只留返回和表单，不带品牌介绍和只读地址',
+  authPage.topBack && authPage.noBrand && !authPage.text.includes('服务器只记最新指纹') &&
+  !authPage.text.includes('先不登录') && !authPage.text.includes('127.0.0.1'),
+  authPage.text.slice(0, 160));
 await evalJs(`(() => {
   document.getElementById('authServer').value = '192.168.1.10:8730';
   document.getElementById('authName').value = '小林';
@@ -835,24 +844,41 @@ await sleep(500);
 const backState = await evalJs(`(() => ({
   auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
   tabsHidden: document.getElementById('tabs').classList.contains('hidden'),
-  filesTab: !!document.querySelector('#tabs [data-tab="files"]'),
+  inSettings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+}))()`);
+check('账号页按系统返回键回到来源页并恢复底部标签', backHandled === true && !backState.auth && !backState.tabsHidden && backState.inSettings, JSON.stringify(backState) + ' handled=' + backHandled);
+const backAgain = await evalJs(`window.__qbBack()`);
+await sleep(400);
+const backState2 = await evalJs(`(() => ({
+  auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
   title: document.querySelector('#view .top h1') ? document.querySelector('#view .top h1').textContent : ''
 }))()`);
-check('账号页按系统返回键回到原页面并恢复底部标签', backHandled === true && !backState.auth && !backState.tabsHidden && backState.filesTab && backState.title === '我的', JSON.stringify(backState) + ' handled=' + backHandled);
+check('账号设置页再按系统返回键回到原页面', backAgain === true && !backState2.auth && backState2.title === '我的', JSON.stringify(backState2));
+await click('[data-act="open-account-settings"]');
+await sleep(250);
 await click('[data-act="open-auth"]');
 await sleep(250);
-await click('[data-act="auth-skip"]');
-await sleep(400);
+await click('[data-act="auth-back"]');
+await sleep(300);
+const afterAuthBack = await evalJs(`(() => ({
+  auth: !!document.querySelector('.auth-wrap'),
+  settings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+}))()`);
+check('登录页左上角返回账号设置', !afterAuthBack.auth && afterAuthBack.settings, JSON.stringify(afterAuthBack));
+await click('[data-act="account-settings-back"]');
+await sleep(250);
 await evalJs(`(() => { try { delete window.Native; } catch (e) {} return !window.Native; })()`);
 
-// 账户改名：走独立小窗，保存后写进 qb.account.v1，页面上换成新名字
+// 账户改名：从账号设置进独立小窗，保存后写进 qb.account.v1，页面上换成新名字
+await click('[data-act="open-account-settings"]');
+await sleep(250);
 await click('[data-act="account-rename"]');
 await sleep(300);
 const accPicker = await evalJs(`(() => {
   const w = document.getElementById('picker');
   return JSON.stringify({ open: !!w && !w.classList.contains('hidden'), text: (document.getElementById('pickerBox') || {}).innerText || '' });
 })()`);
-check('账户改名是独立小窗', JSON.parse(accPicker).open && /账户名/.test(JSON.parse(accPicker).text), accPicker.slice(0, 120));
+check('用户名改名是独立小窗', JSON.parse(accPicker).open && /用户名/.test(JSON.parse(accPicker).text), accPicker.slice(0, 120));
 await evalJs(`(() => { document.getElementById('accountNameInput').value = '期末复习账户'; return true; })()`);
 await click('[data-act="account-rename-save"]');
 await sleep(400);
@@ -862,15 +888,17 @@ const accStored = await evalJs(`(() => {
 })()`);
 const accShow = await body();
 const accShowParsed = JSON.parse(accStored);
-check('账户名存下来了（带账户 id）', accShowParsed.name === '期末复习账户' && accShowParsed.hasId, accStored);
-check('我的页显示新账户名', accShow.includes('期末复习账户') && accShow.includes('局域网同步中对方会看到这个名字'), accShow.slice(0, 200));
+check('用户名存下来了（带账户 id）', accShowParsed.name === '期末复习账户' && accShowParsed.hasId, accStored);
+check('账号设置页显示新用户名', accShow.includes('期末复习账户') && accShow.includes('账号设置'), accShow.slice(0, 200));
 await click('[data-act="account-rename"]');
 await sleep(250);
 await evalJs(`(() => { document.getElementById('accountNameInput').value = '   '; return true; })()`);
 await click('[data-act="account-rename-save"]');
 await sleep(300);
 const accCleared = await evalJs(`(() => JSON.parse(localStorage.getItem('qb.account.v1') || '{}').name)()`);
-check('账户名留空会退回设备名', accCleared === '' && (await body()).includes('还没命名'), String(accCleared));
+check('用户名留空会退回本机名称', accCleared === '' && (await body()).includes('这台电脑'), String(accCleared));
+await click('[data-act="account-settings-back"]');
+await sleep(250);
 const lightNow = await evalJs(`(() => ({ dark: document.body.classList.contains('theme-dark'), bg: getComputedStyle(document.body).backgroundColor }))()`);
 check('默认是浅色主题', !lightNow.dark && lightNow.bg === 'rgb(243, 246, 250)', JSON.stringify(lightNow));
 await shot('local-my-light.png');

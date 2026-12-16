@@ -162,14 +162,18 @@ await sleep(300);
 await B.click('[data-act="open-lan"]');
 await sleep(1200);
 
-// A 先给账户起个名，局域网里对方应该看到这个名字
+// A 在账号设置里给本机账号起个名，局域网里对方应该看到这个名字
 await A.click('[data-tab="me"]');
 await sleep(300);
+await A.click('[data-act="open-account-settings"]');
+await sleep(250);
 await A.click('[data-act="account-rename"]');
 await sleep(300);
 await A.eval(`(() => { document.getElementById('accountNameInput').value = '小王的题库'; return true; })()`);
 await A.click('[data-act="account-rename-save"]');
 await sleep(500);
+await A.click('[data-act="account-settings-back"]');
+await sleep(250);
 
 // 打开两边的同步页
 await A.click('[data-act="open-lan"]');
