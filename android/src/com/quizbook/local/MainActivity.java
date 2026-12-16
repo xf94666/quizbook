@@ -749,14 +749,16 @@ public class MainActivity extends Activity {
         }
 
         /** 局域网同步里主动去连对方（对方可能是另一台手机，也可能是电脑上的同步服务）。 */
-        @JavascriptInterface
-        public String lanFetch(String url, String method, String body, String key) {
+        private String lanFetchWithTimeout(String url, String method, String body, String key, int readTimeoutMs) {
             HttpURLConnection conn = null;
             try {
                 URL u = new URL(url);
                 conn = (HttpURLConnection) u.openConnection();
                 conn.setConnectTimeout(5000);
-                conn.setReadTimeout(45000);
+                int rt = readTimeoutMs > 0 ? readTimeoutMs : 45000;
+                if (rt < 2000) rt = 2000;
+                if (rt > 120000) rt = 120000;
+                conn.setReadTimeout(rt);
                 String m = method == null || method.isEmpty() ? "GET" : method.trim().toUpperCase();
                 boolean sendBody = "POST".equals(m) || "PUT".equals(m) || "PATCH".equals(m);
                 conn.setRequestMethod("POST".equals(m) || "PATCH".equals(m) ? "POST" : m);
@@ -782,6 +784,67 @@ public class MainActivity extends Activity {
             } finally {
                 if (conn != null) conn.disconnect();
             }
+        }
+
+        @JavascriptInterface
+        public String lanFetch(String url, String method, String body, String key) {
+            return lanFetchWithTimeout(url, method, body, key, 45000);
+        }
+
+        /** 异步版局域网请求：放到后台线程，避免点设备后把 WebView 界面卡住 */
+        @JavascriptInterface
+        public void lanFetchAsync(final String url, final String method, final String body, final String key, final int timeoutMs, final String cbId) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        out = lanFetchWithTimeout(url, method, body, key, timeoutMs);
+                    } catch (Throwable t) {
+                        try {
+                            JSONObject o = new JSONObject();
+                            o.put("__error", t.getClass().getSimpleName() + ": " + t.getMessage());
+                            out = o.toString();
+                        } catch (Exception ignored) { out = "{\"__error\":\"连接失败\"}"; }
+                    }
+                    final String text = out == null ? "" : out;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (web != null) {
+                                    web.evaluateJavascript("window.__qbLanFetchDone&&window.__qbLanFetchDone(" +
+                                            JSONObject.quote(cbId) + "," + JSONObject.quote(text) + ")", null);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        /** 异步版局域网搜索：UDP 等待放到后台线程，界面不会停住 */
+        @JavascriptInterface
+        public void lanScanAsync(final String cbId) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        out = LanDiscovery.scan();
+                    } catch (Throwable t) {
+                        out = "[]";
+                    }
+                    final String text = out == null ? "[]" : out;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (web != null) {
+                                    web.evaluateJavascript("window.__qbLanScanDone&&window.__qbLanScanDone(" +
+                                            JSONObject.quote(cbId) + "," + JSONObject.quote(text) + ")", null);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
         }
 
         @JavascriptInterface
