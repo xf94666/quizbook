@@ -1,0 +1,31 @@
+# QuizBook 统一入口（Caddy 2）
+# 作用：对外只暴露 443，用 /quizbook/ 路径转发到本机的 Node 服务；
+#       其他路径可以继续加 handle，映射到这台机器上的别的服务。
+#
+# 启动：
+#   node server/server.js          （默认只监听 127.0.0.1:8730）
+#   caddy run --config deploy/Caddyfile --adapter caddyfile
+#
+# App 里的服务器地址填：https://你的公网IP/quizbook
+
+{
+    admin off
+}
+
+:443 {
+    # 复用自签证书；换成你自己的绝对路径。Caddy 也能自动申请证书，但需要有域名。
+    tls C:/Code/Project/vibe/test/server/certs/server-cert.pem C:/Code/Project/vibe/test/server/certs/server-key.pem
+
+    # handle_path 会去掉 /quizbook 前缀，Node 侧不需要改任何路由
+    redir /quizbook /quizbook/ 308
+    handle_path /quizbook/* {
+        reverse_proxy 127.0.0.1:8730
+    }
+
+    # 示例：同一台机器上的其他服务
+    # handle_path /other/* {
+    #     reverse_proxy 127.0.0.1:8080
+    # }
+
+    respond "Not Found" 404
+}

@@ -54,6 +54,9 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -63,6 +66,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManagerFactory;
 
 public class MainActivity extends Activity {
 
@@ -1252,6 +1260,31 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** assets 里带了 server-cert.cer 时，只信任这一张证书（证书固定）；没有则返回 null，按系统 CA 校验。 */
+        private SSLSocketFactory pinnedTls() {
+            try {
+                X509Certificate cert;
+                InputStream in = getAssets().open("server-cert.cer");
+                try {
+                    cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
+                } finally {
+                    in.close();
+                }
+                KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+                ks.load(null, null);
+                ks.setCertificateEntry("quizbook", cert);
+                TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+                tmf.init(ks);
+                SSLContext ctx = SSLContext.getInstance("TLS");
+                ctx.init(null, tmf.getTrustManagers(), null);
+                Log.i(TAG, "启用内置证书固定：" + cert.getSubjectX500Principal().getName());
+                return ctx.getSocketFactory();
+            } catch (Exception e) {
+                // 没有内置证书：公共 CA 的 https 走系统信任；自签服务器会握手失败并提示
+                return null;
+            }
+        }
+
         @JavascriptInterface
         public String api(String path, String method, String body, String token) {
             String base = server();
@@ -1262,6 +1295,16 @@ public class MainActivity extends Activity {
             try {
                 URL url = new URL(base + path);
                 conn = (HttpURLConnection) url.openConnection();
+                if (conn instanceof HttpsURLConnection) {
+                    SSLSocketFactory pinned = pinnedTls();
+                    if (pinned != null) {
+                        ((HttpsURLConnection) conn).setSSLSocketFactory(pinned);
+                        // 证书已固定：只认这一张，主机名/IP 变了无需重新签证书，因此跳过主机名校验
+                        ((HttpsURLConnection) conn).setHostnameVerifier(new javax.net.ssl.HostnameVerifier() {
+                            @Override public boolean verify(String host, javax.net.ssl.SSLSession session) { return true; }
+                        });
+                    }
+                }
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
                 if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);

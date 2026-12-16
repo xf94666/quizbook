@@ -1,24 +1,26 @@
 // QuizBook 服务端：单进程、零运行时依赖（docx 解析自己实现）
 // 用法：node server/server.js  （默认 8730，监听 0.0.0.0）
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docxToLines } from './lib/docx.js';
-import { parseExam } from './lib/exam.js';
-import { ensureDir, writeBank, listBanks, readBank, appendAttempts, stats } from './lib/store.js';
-import { listFiles, getFile, saveUpload, updateFile, deleteFile, restoreFile, purgeFile, categories, readRaw, saveMarked, readMarked, canRead, canWrite } from './lib/files.js';
-import { accountStatus, authenticate, getInviteCode, login, register } from './lib/auth.js';
+import { ensureDir, listBanks, readBank, appendAttempts } from './lib/store.js';
+import { accountStatus, authenticate, changeName, changePassword, getInviteConfig, login, register } from './lib/auth.js';
 import { checkSync, commitSync, getSyncState } from './lib/sync.js';
+import { adminOverview, setUserRole, updateInvite } from './lib/admin.js';
+import { createFeedback, listFeedback, getFeedback, setFeedbackStatus } from './lib/feedback.js';
+import { openDb, dbPathOf } from './lib/db.js';
+import { migrateIfNeeded } from './lib/migrate.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const WEB = path.join(ROOT, 'web');
 const DATA = process.env.QUIZBOOK_DATA ? path.resolve(process.env.QUIZBOOK_DATA) : path.join(ROOT, 'data');
 const PORT = Number(process.env.QUIZBOOK_PORT || 8730);
-const HOST = String(process.env.QUIZBOOK_HOST || '0.0.0.0');
-const MAX_BODY = 40 * 1024 * 1024;
+const HOST = String(process.env.QUIZBOOK_HOST || '127.0.0.1');
+const MAX_BODY = 2 * 1024 * 1024;
 const AUTH_WINDOW = 10 * 60 * 1000;
 const AUTH_MAX_FAILS = 15;
 const ACCOUNT_MAX_FAILS = 10;
@@ -88,6 +90,8 @@ function noteAuthOk(req) {
 }
 
 ensureDir(DATA);
+openDb(DATA);
+const migration = migrateIfNeeded(DATA);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -128,7 +132,7 @@ function readBody(req) {
   });
 }
 
-async function api(req, res, pathname, query) {
+async function api(req, res, pathname) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   const override = String(req.headers['x-http-method-override'] || '').toUpperCase();
   if (['PATCH', 'DELETE', 'PUT'].includes(override)) req.method = override;
@@ -168,27 +172,114 @@ async function api(req, res, pathname, query) {
     }
   }
 
-  // query token 只留给浏览器直接加载的原始/批注文件流；JSON API 必须走 Authorization，
-  // 避免 token 出现在访问日志、Referer 和历史记录里还能调用其他接口。
-  const streamPath = /^\/api\/v1\/files\/[A-Za-z0-9_-]+\/(raw|marked)$/.test(pathname);
-  const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') ||
-    (streamPath ? String(query.get('token') || '') : '');
+  const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const user = authenticate(DATA, authToken);
   if (!user) return json(res, 401, { ok: false, error: '请先登录' });
+
+  // 初始密码账号：改密前只能看自己是谁、改密码、改账号名，其他接口一律挡住
+  if (user.mustChangePassword &&
+      pathname !== '/api/v1/auth/me' &&
+      pathname !== '/api/v1/auth/change-password' &&
+      pathname !== '/api/v1/auth/change-name') {
+    return json(res, 403, { ok: false, error: '请先修改初始密码', code: 'must_change_password' });
+  }
 
   if (pathname === '/api/v1/auth/me') {
     return json(res, 200, { ok: true, user });
   }
 
-  if (pathname === '/api/v1/meta') {
-    return json(res, 200, {
-      ok: true,
-      name: 'QuizBook',
-      apiVersion: 1,
-      version: readVersion(),
-      minShell: 1,
-      user,
-    });
+  if (pathname === '/api/v1/auth/change-password' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = changePassword(DATA, user, body || {});
+      return json(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/auth/change-name' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = changeName(DATA, user, body || {});
+      return json(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/feedback' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = createFeedback(DATA, user, body || {});
+      return json(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/admin/feedback' && req.method === 'GET') {
+    try {
+      return json(res, 200, { ok: true, ...listFeedback(DATA, user) });
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  const fbStatusMatch = pathname.match(/^\/api\/v1\/admin\/feedback\/([A-Za-z0-9_-]+)\/status$/);
+  if (fbStatusMatch && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = setFeedbackStatus(DATA, user, fbStatusMatch[1], body && body.status);
+      return json(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  const fbMatch = pathname.match(/^\/api\/v1\/admin\/feedback\/([A-Za-z0-9_-]+)$/);
+  if (fbMatch && req.method === 'GET') {
+    try {
+      const fb = getFeedback(DATA, user, fbMatch[1]);
+      return json(res, 200, { ok: true, feedback: fb });
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  // 管理面板：只有 role=admin 的账号能用；判断在 lib/admin.js 里，改完角色下一次请求就生效。
+  if (pathname === '/api/v1/admin/state' && req.method === 'GET') {
+    try {
+      return json(res, 200, { ok: true, ...adminOverview(DATA, user) });
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/admin/role' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = setUserRole(DATA, user, body && body.userId, body && body.role);
+      return json(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  if (pathname === '/api/v1/admin/invite' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const invite = updateInvite(DATA, user, body || {});
+      return json(res, 200, { ok: true, invite });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    }
   }
 
   if (pathname === '/api/v1/sync/state' && req.method === 'GET') {
@@ -232,38 +323,6 @@ async function api(req, res, pathname, query) {
     return json(res, 200, { ok: true, bank });
   }
 
-  if (pathname === '/api/v1/import/docx' && req.method === 'POST') {
-    let body;
-    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    if (!body || !body.data) return json(res, 400, { ok: false, error: 'missing data' });
-    try {
-      const buf = Buffer.from(String(body.data).replace(/^data:.*?;base64,/, ''), 'base64');
-      if (buf.length < 1000) return json(res, 400, { ok: false, error: 'file too small' });
-      const lines = docxToLines(buf);
-      const bank = parseExam(lines, { title: body.name || '导入题库', sourceName: body.name || '' });
-      bank.id = 'bank_' + user.id + '_' + (body.bankId || shortHash(bank.title));
-      return json(res, 200, { ok: true, bank, lines: lines.length });
-    } catch (e) {
-      return json(res, 500, { ok: false, error: String(e.message || e) });
-    }
-  }
-
-  if (pathname === '/api/v1/banks' && req.method === 'POST') {
-    let body;
-    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    if (!body || !body.bank || !Array.isArray(body.bank.questions)) {
-      return json(res, 400, { ok: false, error: 'bank.questions missing' });
-    }
-    if (!body.bank.id) body.bank.id = 'bank_' + user.id + '_' + shortHash(body.bank.title || 'bank');
-    if (body.bank.questions.length > 8000) return json(res, 400, { ok: false, error: '题目超过 8000' });
-    const existing = readBank(DATA, body.bank.id);
-    if (existing && existing.ownerId !== user.id) return json(res, 403, { ok: false, error: '无权修改这个题库' });
-    body.bank.ownerId = user.id;
-    body.bank.ownerGroup = user.groupId;
-    const meta = writeBank(DATA, body.bank);
-    return json(res, 200, { ok: true, meta });
-  }
-
   if (pathname === '/api/v1/attempts' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
@@ -272,155 +331,10 @@ async function api(req, res, pathname, query) {
     return json(res, 200, { ok: true, accepted: list.length });
   }
 
-  if (pathname === '/api/v1/stats' && req.method === 'GET') {
-    return json(res, 200, { ok: true, stats: stats(DATA, user.id) });
-  }
 
-  // ── 资料库 ──────────────────────────────────────────────
-  if (pathname === '/api/v1/categories' && req.method === 'GET') {
-    return json(res, 200, { ok: true, categories: categories(DATA, user) });
-  }
 
-  if (pathname === '/api/v1/files' && req.method === 'GET') {
-    const trash = query.get('trash') === '1';
-    return json(res, 200, {
-      ok: true,
-      files: listFiles(DATA, {
-        q: query.get('q') || '',
-        category: query.get('category') || '',
-        user,
-        trash,
-      }),
-      trashCount: listFiles(DATA, { user, trash: true }).length,
-    });
-  }
-
-  if (pathname === '/api/v1/files' && req.method === 'POST') {
-    let body;
-    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    if (body && body.id) {
-      const old = getFile(DATA, body.id);
-      if (old && !canWrite(old, user)) return json(res, 403, { ok: false, error: '无权修改这个文件' });
-    }
-    try {
-      body.userId = user.id;
-      body.groupId = user.groupId;
-      const file = saveUpload(DATA, body || {});
-      return json(res, 200, { ok: true, file });
-    } catch (e) {
-      return json(res, 400, { ok: false, error: String(e.message || e) });
-    }
-  }
-
-  const rawMatch = pathname.match(/^\/api\/v1\/files\/([A-Za-z0-9_-]+)\/raw$/);
-  if (rawMatch && req.method === 'GET') {
-    const meta = getFile(DATA, rawMatch[1]);
-    if (!meta || !canRead(meta, user)) return send(res, 404, 'not found', 'text/plain; charset=utf-8');
-    const raw = readRaw(DATA, rawMatch[1]);
-    if (!raw) return send(res, 404, 'not found', 'text/plain; charset=utf-8');
-    const name = String(raw.meta.name || 'file').replace(/["\r\n]/g, '');
-    const ext = raw.meta.ext || '';
-    res.writeHead(200, {
-      'Content-Type': raw.meta.mime || 'application/octet-stream',
-      'Content-Length': raw.meta.size,
-      'Content-Disposition': 'inline; filename="file' + ext + '"; filename*=UTF-8\'\'' + encodeURIComponent(name),
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-      'Strict-Transport-Security': 'max-age=15552000',
-    });
-    return fs.createReadStream(raw.path).pipe(res);
-  }
-
-  const markMatch = pathname.match(/^\/api\/v1\/files\/([A-Za-z0-9_-]+)\/marks$/);
-  if (markMatch && req.method === 'POST') {
-    let body;
-    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    const meta = getFile(DATA, markMatch[1]);
-    if (!meta || !canWrite(meta, user)) return json(res, 403, { ok: false, error: '只有文件所有者能保存批注版' });
-    try {
-      const file = saveMarked(DATA, markMatch[1], body || {});
-      return json(res, 200, { ok: true, file });
-    } catch (e) {
-      return json(res, 400, { ok: false, error: String(e.message || e) });
-    }
-  }
-
-  const markedMatch = pathname.match(/^\/api\/v1\/files\/([A-Za-z0-9_-]+)\/marked$/);
-  if (markedMatch && req.method === 'GET') {
-    const meta = getFile(DATA, markedMatch[1]);
-    if (!meta || !canRead(meta, user)) return send(res, 404, 'not found', 'text/plain; charset=utf-8');
-    const raw = readMarked(DATA, markedMatch[1]);
-    if (!raw) return send(res, 404, 'not found', 'text/plain; charset=utf-8');
-    const name = String(raw.mark.name || 'marked.pdf').replace(/["\r\n]/g, '');
-    res.writeHead(200, {
-      'Content-Type': raw.mark.mime || 'application/octet-stream',
-      'Content-Length': raw.mark.size,
-      'Content-Disposition': 'inline; filename="marked' + (raw.mark.ext || '') + '"; filename*=UTF-8\'\'' + encodeURIComponent(name),
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-      'Strict-Transport-Security': 'max-age=15552000',
-    });
-    return fs.createReadStream(raw.path).pipe(res);
-  }
-
-  const restoreMatch = pathname.match(/^\/api\/v1\/files\/([A-Za-z0-9_-]+)\/restore$/);
-  if (restoreMatch && req.method === 'POST') {
-    const meta = getFile(DATA, restoreMatch[1]);
-    if (!meta || !canWrite(meta, user)) return json(res, 403, { ok: false, error: '无权还原这个文件' });
-    const file = restoreFile(DATA, restoreMatch[1]);
-    if (!file) return json(res, 404, { ok: false, error: 'not found or not trashed' });
-    return json(res, 200, { ok: true, file });
-  }
-
-  const purgeMatch = pathname.match(/^\/api\/v1\/files\/([A-Za-z0-9_-]+)\/purge$/);
-  if (purgeMatch && req.method === 'DELETE') {
-    const meta = getFile(DATA, purgeMatch[1]);
-    if (!meta || !canWrite(meta, user)) return json(res, 403, { ok: false, error: '无权彻底删除这个文件' });
-    const purged = purgeFile(DATA, purgeMatch[1]);
-    if (!purged) return json(res, 404, { ok: false, error: 'not found or not trashed' });
-    return json(res, 200, { ok: true, purged: true });
-  }
-
-  const fileMatch = pathname.match(/^\/api\/v1\/files\/([A-Za-z0-9_-]+)$/);
-  if (fileMatch && req.method === 'GET') {
-    const file = getFile(DATA, fileMatch[1]);
-    if (!file) return json(res, 404, { ok: false, error: 'not found' });
-    if (!canRead(file, user)) return json(res, 403, { ok: false, error: '无权访问这个文件' });
-    return json(res, 200, { ok: true, file });
-  }
-
-  if (fileMatch && req.method === 'PATCH') {
-    let body;
-    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    const meta = getFile(DATA, fileMatch[1]);
-    if (!meta || !canWrite(meta, user)) return json(res, 403, { ok: false, error: '无权修改这个文件' });
-    delete body.ownerId;
-    const file = updateFile(DATA, fileMatch[1], body || {});
-    if (!file) return json(res, 404, { ok: false, error: 'not found' });
-    return json(res, 200, { ok: true, file });
-  }
-
-  if (fileMatch && req.method === 'DELETE') {
-    const meta = getFile(DATA, fileMatch[1]);
-    if (!meta || !canWrite(meta, user)) return json(res, 403, { ok: false, error: '无权删除这个文件' });
-    const trashed = deleteFile(DATA, fileMatch[1]);
-    if (!trashed) return json(res, 404, { ok: false, error: 'not found or already trashed' });
-    return json(res, 200, { ok: true, trashed: true });
-  }
 
   return json(res, 404, { ok: false, error: 'no route', path: pathname });
-}
-
-function shortHash(s) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return h.toString(36);
-}
-
-function readVersion() {
-  try { return fs.readFileSync(path.join(ROOT, 'android', 'version.txt'), 'utf8').trim(); } catch (e) { return '0.0.0'; }
 }
 
 function serveStatic(req, res, pathname) {
@@ -442,29 +356,64 @@ function serveStatic(req, res, pathname) {
   fs.createReadStream(file).pipe(res);
 }
 
-const server = http.createServer(async (req, res) => {
+const handler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
-    if (pathname.startsWith('/api/')) return await api(req, res, pathname, url.searchParams);
+    if (pathname.startsWith('/api/')) return await api(req, res, pathname);
     return serveStatic(req, res, pathname);
   } catch (e) {
     console.error('[api]', e);
     json(res, 500, { ok: false, error: String(e.message || e) });
   }
-});
+};
+
+// 有证书就走 HTTPS（自签也可以）：浏览器会警告，手机 App 里走内置证书固定，不需要 CA。
+// 默认读 server/certs/，也可以用 QUIZBOOK_TLS_CERT / QUIZBOOK_TLS_KEY 指向别处。
+const TLS_CERT = process.env.QUIZBOOK_TLS_CERT
+  ? path.resolve(process.env.QUIZBOOK_TLS_CERT) : path.join(__dirname, 'certs', 'server-cert.pem');
+const TLS_KEY = process.env.QUIZBOOK_TLS_KEY
+  ? path.resolve(process.env.QUIZBOOK_TLS_KEY) : path.join(__dirname, 'certs', 'server-key.pem');
+// 测试或由反向代理终结 TLS 时用 QUIZBOOK_NO_TLS=1 强制走 http
+const useTls = !process.env.QUIZBOOK_NO_TLS && fs.existsSync(TLS_CERT) && fs.existsSync(TLS_KEY);
+const server = useTls
+  ? https.createServer({ cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }, handler)
+  : http.createServer(handler);
 
 server.listen(PORT, HOST, () => {
+  const scheme = useTls ? 'https' : 'http';
   const ips = Object.values(os.networkInterfaces()).flat()
     .filter((n) => n && n.family === 'IPv4' && !n.internal)
     .map((n) => n.address);
-  console.log(`QuizBook server: http://localhost:${PORT}`);
+  console.log(`QuizBook server: ${scheme}://localhost:${PORT}`);
   if (HOST === '0.0.0.0') {
-    ips.forEach((ip) => console.log(`  局域网: http://${ip}:${PORT}`));
+    ips.forEach((ip) => console.log(`  局域网: ${scheme}://${ip}:${PORT}`));
   } else {
     console.log(`  只监听 ${HOST}:${PORT}；本机或反向代理才能访问`);
-    console.log(`  HTTPS 提示: tailscale serve --bg ${PORT}（先开 MagicDNS + HTTPS 证书）`);
+    console.log(`  要直接局域网/公网访问：$env:QUIZBOOK_HOST='0.0.0.0'`);
+    console.log(`  反向代理示例：deploy/Caddyfile`);
+  }
+  if (useTls) {
+    console.log(`  TLS: ${TLS_CERT}（自签证书需在 App 里内置 server-cert.cer）`);
   }
   console.log(`  data: ${DATA}`);
-  console.log(`  群组邀请码: ${getInviteCode(DATA)}（也可用 QUIZBOOK_INVITE 指定）`);
+  console.log(`  数据库: ${dbPathOf(DATA)}（SQLite；备份时复制这个文件）`);
+  if (migration && !migration.skipped) {
+    console.log(`  已把旧数据迁进 SQLite：账号 ${migration.users} · 题库 ${migration.banks} · 题目 ${migration.questions} · 记录 ${migration.attempts} · 同步 ${migration.sync}`);
+  }
+  const invite = getInviteConfig(DATA);
+  console.log(invite.required
+    ? `  群组邀请码: ${invite.code}（注册要填；「我的 → 管理」或 tools/admin.mjs invite-required off 可关掉）`
+    : '  群组邀请码: 已关闭（注册不用填邀请码）');
+  console.log('  管理员: 注册一律是普通成员；还没有管理员时用 tools/admin.mjs role <账号> admin 提升，之后可在网页「我的 → 管理」里调整');
+  // 老库升级上来的人全是 member：没有管理员时网页管理面板打不开，启动时直接提示一句
+  try {
+    const db = openDb(DATA);
+    const total = Number(db.prepare('SELECT COUNT(*) AS n FROM users').get().n) || 0;
+    const admins = Number(db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n) || 0;
+    if (total && !admins) {
+      console.log('  注意: 现在还没有管理员，网页管理面板进不去；先设一个：');
+      console.log('        node tools/admin.mjs role <账号> admin');
+    }
+  } catch (e) {}
 });
