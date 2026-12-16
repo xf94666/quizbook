@@ -24,6 +24,9 @@
   let adminInfo = null;     // 管理面板最后一次读到的账号/邀请码（只对管理员有值）
   let adminFeedback = null; // 管理员页读到的反馈列表
   let adminOpen = false;    // 管理是「我的」里的一个整页，不是弹窗
+  let ticketsOpen = false;  // 问题反馈整页：查看自己的提交记录
+  let myTickets = null;     // 当前账号自己的反馈工单列表
+  let ticketsError = '';
   let syncTimer = 0;
   let syncBusy = false;
   let commonStarted = false;
@@ -1100,6 +1103,9 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
     authToken = token;
     currentUser = user;
     adminInfo = null;
@@ -1181,6 +1187,9 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
     currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
     authToken = '';
     syncInfo = null;
@@ -1222,6 +1231,9 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
     markTab(name);
     logLine('I', '页面：' + name);
     render();
@@ -1231,6 +1243,7 @@
     if (authScreen) return;
     if (accountSettingsOpen) renderAccountSettings();
     else if (accountSwitchOpen) renderAccountSwitch();
+    else if (ticketsOpen) renderTickets();
     else if (adminOpen && isAdminUser()) renderAdminPanel();
     else if (tab === 'records') renderRecords();
     else if (tab === 'me') renderMe();
@@ -1829,7 +1842,8 @@
       '<div class="admin-block"><div class="admin-block-title">账号<span>' + list.length + ' 个 · 管理员 ' + admins + ' 个</span></div>' +
       adminUsersHtml() + '</div>' +
       '<div class="admin-block"><div class="admin-block-title">用户反馈<span>' +
-      ((adminFeedback && adminFeedback.total) || 0) + ' 条 · 未读 ' + ((adminFeedback && adminFeedback.unread) || 0) + '</span></div>' +
+      ((adminFeedback && adminFeedback.total) || 0) + ' 条 · 待受理 ' + ((adminFeedback && adminFeedback.unread) || 0) +
+      ' · 处理中 ' + ((adminFeedback && adminFeedback.processing) || 0) + '</span></div>' +
       adminFeedbackHtml() + '</div>' +
       '<div class="hint admin-lead">设成管理员后，对方刷新页面就能看到「我的 → 管理」。自己不能改自己的角色，免得把最后一个管理员关在门外；真进不去时用 tools/admin.mjs。</div>' +
       '<div class="actions"><button class="btn" data-act="admin-back">返回我的</button>' +
@@ -1849,7 +1863,7 @@
   async function refreshAdminPanel() {
     try {
       const st = await QB.api('/admin/state');
-      let fb = { items: [], total: 0, unread: 0 };
+      let fb = { items: [], total: 0, unread: 0, processing: 0 };
       try { fb = await QB.api('/admin/feedback'); } catch (err) { if (err && err.status === 403) throw err; }
       adminInfo = st;
       adminFeedback = fb;
@@ -1924,7 +1938,22 @@
   }
 
   function feedbackStatusLabel(s) {
-    return s === 'done' ? '已处理' : (s === 'read' ? '已读' : '未读');
+    return s === 'done' ? '已完成' : (s === 'processing' ? '处理中' : '待受理');
+  }
+
+  function feedbackStatusClass(s) {
+    return s === 'done' ? 'done' : (s === 'processing' ? 'processing' : 'new');
+  }
+
+  function fbUpdatesHtml(updates, emptyText) {
+    const list = Array.isArray(updates) ? updates : [];
+    if (!list.length) return '<div class="hint">' + esc(emptyText || '还没有修改项') + '</div>';
+    return '<div class="fb-updates">' + list.map((u) => {
+      const who = u.authorName || '管理员';
+      const at = u.createdAt ? new Date(u.createdAt).toLocaleString() : '';
+      return '<div class="fb-update"><div class="fb-update-meta">' + esc([who, at].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="fb-update-text">' + esc(u.text || '') + '</div></div>';
+    }).join('') + '</div>';
   }
 
   function adminFeedbackHtml() {
@@ -1937,12 +1966,13 @@
       if (f.page) bits.push('页面 ' + f.page);
       if (f.appVersion) bits.push('v' + f.appVersion);
       if (f.createdAt) bits.push(fmtRecordTime(f.createdAt));
+      if (f.updateCount) bits.push('修改项 ' + f.updateCount);
       return '<div class="admin-row' + (f.status === 'new' ? ' me' : '') + '">' +
         '<div class="admin-top"><div class="admin-main"><b>' + esc(f.userName || f.userId || '未知用户') +
         '<span class="fb-cat">' + esc(feedbackCategoryLabel(f.category)) + '</span></b>' +
         '<div class="admin-sub">' + esc(bits.join(' · ')) + '</div>' +
         '<div class="fb-preview">' + esc(preview) + '</div></div>' +
-        '<span class="role-badge' + (f.status === 'new' ? ' admin' : '') + '">' + esc(feedbackStatusLabel(f.status)) + '</span>' +
+        '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span>' +
         '<button class="btn small" data-act="admin-feedback-open" data-id="' + esc(f.id) + '">查看</button></div></div>';
     }).join('') + '</div>';
   }
@@ -1952,26 +1982,30 @@
     try {
       const r = await QB.api('/admin/feedback/' + encodeURIComponent(id));
       const f = r.feedback || {};
-      if (f.status === 'new') {
-        try {
-          await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/status', { method: 'POST', body: { status: 'read' } });
-          refreshAdminPanel();
-        } catch (e) {}
-      }
       const bits = [f.createdAt ? new Date(f.createdAt).toLocaleString() : '', f.userName || f.userId || '', feedbackCategoryLabel(f.category)];
       if (f.page) bits.push('页面：' + f.page);
       if (f.appVersion) bits.push('v' + f.appVersion);
       if (f.platform) bits.push(f.platform);
       let diag = '';
       try { diag = JSON.stringify(f.diagnostics || {}, null, 2); } catch (e) {}
-      openModal('<h3>用户反馈</h3>' +
+      const canEdit = f.status !== 'done';
+      const statusActions = f.status === 'new'
+        ? '<button class="btn small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="processing">开始处理</button>'
+        : (f.status === 'processing' ? '<button class="btn primary small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="done">标记完成</button>' : '');
+      openModal(
+        '<div class="fb-detail-head"><h3>反馈详情</h3>' +
+        '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
         '<div class="sub">' + esc(bits.filter(Boolean).join(' · ')) + '</div>' +
         '<div class="fb-message">' + esc(f.message || '') + '</div>' +
+        (statusActions ? '<div class="fb-status-actions">' + statusActions + '</div>' : '') +
+        '<div class="fb-label">修改项</div>' + fbUpdatesHtml(f.updates, '还没有修改项') +
+        (canEdit ? '<div class="fb-label">记录修改项</div>' +
+          '<textarea id="fbUpdateText" class="text" rows="3" maxlength="1000" placeholder="具体改了什么"></textarea>' : '') +
         (diag && diag !== '{}' ? '<div class="fb-label">环境信息</div><pre class="log-view fb-log">' + esc(diag) + '</pre>' : '') +
         '<div class="fb-label">最近运行日志</div><pre class="log-view fb-log">' + esc(f.logs || '没有附带日志') + '</pre>' +
         '<div class="actions">' +
         '<button class="btn" data-act="close-modal">关闭</button>' +
-        (f.status !== 'done' ? '<button class="btn primary" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="done">标为已处理</button>' : '') +
+        (canEdit ? '<button class="btn primary" data-act="admin-feedback-update" data-id="' + esc(f.id) + '">保存修改项</button>' : '') +
         '</div>');
     } catch (e) {
       toast((e && e.message) || '打不开这条反馈');
@@ -1981,10 +2015,27 @@
   async function setAdminFeedbackStatus(id, status) {
     try {
       await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/status', { method: 'POST', body: { status: status } });
-      closeModal();
-      toast(status === 'done' ? '已标为已处理' : '已标为已读');
+      toast(status === 'done' ? '已完成' : (status === 'processing' ? '已开始处理' : '已恢复待受理'));
       await refreshAdminPanel();
+      await openAdminFeedback(id);
     } catch (e) { toast((e && e.message) || '改不了状态'); }
+  }
+
+  async function addAdminFeedbackUpdate(id) {
+    const el = $('fbUpdateText');
+    const text = (el && el.value || '').trim();
+    if (!text) { toast('先写一下修改项'); return; }
+    const btn = document.querySelector('[data-act="admin-feedback-update"]');
+    if (btn) { btn.disabled = true; btn.textContent = '正在保存…'; }
+    try {
+      await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/updates', { method: 'POST', body: { text: text } });
+      toast('已记录修改项');
+      await refreshAdminPanel();
+      await openAdminFeedback(id);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '保存修改项'; }
+      toast((e && e.message) || '保存失败');
+    }
   }
 
   // ── 普通用户反馈：自动带上最近日志发送给管理员 ─────────────
@@ -1992,7 +2043,7 @@
     let vp = null;
     try { vp = { w: window.innerWidth, h: window.innerHeight }; } catch (e) {}
     return {
-      page: adminOpen ? 'admin' : tab,
+      page: adminOpen ? 'admin' : (ticketsOpen ? 'feedback' : tab),
       viewport: vp,
       dpr: window.devicePixelRatio || 1,
       theme: currentTheme(),
@@ -2022,15 +2073,88 @@
   }
 
   function openFeedback() {
-    if (!isLoggedIn()) { toast('登录后才能发送问题反馈'); return; }
+    if (!isLoggedIn()) { toast('登录后才能查看反馈'); return; }
+    ticketsOpen = true;
+    tab = 'me';
+    myTickets = null;
+    ticketsError = '';
+    markTab('me');
     logLine('I', '打开问题反馈');
-    openModal('<h3>问题反馈</h3>' +
-      '<div class="sub">发给管理员排查用；会自动附带当前页面、设备和最近运行日志，不含资料正文和密码。</div>' +
+    renderTickets();
+    loadMyTickets();
+  }
+
+  async function loadMyTickets() {
+    try {
+      myTickets = await QB.api('/feedback') || { items: [], total: 0 };
+      ticketsError = '';
+    } catch (e) {
+      myTickets = { items: [], total: 0 };
+      ticketsError = (e && e.message) || '读取失败';
+    }
+    if (ticketsOpen) renderTickets();
+  }
+
+  function closeTicketsPage() {
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
+    markTab('me');
+    renderMe();
+  }
+
+  function renderTickets() {
+    let html = '<div class="switch-top">' +
+      '<button class="btn ghost small switch-back" data-act="tickets-back" aria-label="返回">' + icon('back') + '</button>' +
+      '<h1>问题反馈</h1>' +
+      '<button class="btn ghost small" data-act="tickets-new">新建</button></div>';
+    if (ticketsError) {
+      html += '<div class="ticket-empty"><div class="hint">' + esc(ticketsError) + '</div>' +
+        '<button class="btn small" data-act="tickets-refresh">重试</button></div>';
+    } else if (!myTickets) {
+      html += '<div class="hint ticket-loading">正在读取…</div>';
+    } else if (!(myTickets.items || []).length) {
+      html += '<div class="ticket-empty"><div class="hint">还没有提交过反馈</div>' +
+        '<button class="btn primary" data-act="tickets-new">新建反馈</button></div>';
+    } else {
+      html += '<div class="ticket-list">' + myTickets.items.map((f) => {
+        const msg = String(f.message || '').replace(/\s+/g, ' ');
+        const preview = msg.length > 60 ? msg.slice(0, 60) + '…' : msg;
+        const bits = [feedbackCategoryLabel(f.category)];
+        if (f.createdAt) bits.push(fmtRecordTime(f.createdAt));
+        if (f.updateCount) bits.push('修改项 ' + f.updateCount);
+        return '<div class="ticket-row" data-act="tickets-open" data-id="' + esc(f.id) + '">' +
+          '<div class="ticket-row-top"><b>' + esc(preview) + '</b>' +
+          '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
+          '<div class="admin-sub">' + esc(bits.join(' · ')) + '</div></div>';
+      }).join('') + '</div>';
+    }
+    view.innerHTML = html;
+  }
+
+  async function openMyFeedback(id) {
+    try {
+      const r = await QB.api('/feedback/' + encodeURIComponent(id));
+      const f = r.feedback || {};
+      const bits = [feedbackCategoryLabel(f.category), f.createdAt ? new Date(f.createdAt).toLocaleString() : ''];
+      openModal('<div class="fb-detail-head"><h3>反馈详情</h3>' +
+        '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
+        '<div class="sub">' + esc(bits.filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="fb-message">' + esc(f.message || '') + '</div>' +
+        '<div class="fb-label">修改项</div>' + fbUpdatesHtml(f.updates, '还没有修改项') +
+        '<div class="actions"><button class="btn" data-act="close-modal">关闭</button></div>');
+    } catch (e) { toast((e && e.message) || '打不开这条反馈'); }
+  }
+
+  function openFeedbackForm() {
+    if (!isLoggedIn()) { toast('登录后才能发送反馈'); return; }
+    openModal('<h3>新建反馈</h3>' +
+      '<div class="sub">会自动附带当前页面和最近运行日志。</div>' +
       '<div class="field"><label>问题类型</label><select id="fbCategory" class="text">' +
       '<option value="ui">界面显示</option><option value="feature">功能异常</option><option value="other">其他</option></select></div>' +
       '<div class="field"><label>情况描述</label><textarea id="fbMessage" class="text" rows="5" maxlength="2000" placeholder="看到什么不对的地方？在哪个页面？怎么操作出现的？"></textarea></div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">取消</button>' +
-      '<button class="btn primary" data-act="feedback-submit">发送给管理员</button></div>');
+      '<button class="btn primary" data-act="feedback-submit">提交</button></div>');
     setTimeout(() => { const el = $('fbMessage'); if (el) el.focus(); }, 60);
   }
 
@@ -2040,26 +2164,27 @@
     if (message.length < 2) { toast('先写一下遇到了什么问题'); return; }
     if (message.length > 2000) { toast('描述最多 2000 字'); return; }
     const btn = document.querySelector('[data-act="feedback-submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = '正在发送…'; }
+    if (btn) { btn.disabled = true; btn.textContent = '正在提交…'; }
     try {
       const r = await QB.api('/feedback', {
         method: 'POST',
         body: {
           message: message,
           category: category,
-          page: adminOpen ? 'admin' : tab,
+          page: adminOpen ? 'admin' : (ticketsOpen ? 'feedback' : tab),
           appVersion: appVersion(),
           platform: (navigator.platform || '') + ' / ' + (navigator.userAgent || '').slice(0, 100),
           diagnostics: feedbackDiagnostics(),
           logs: feedbackLogsText(),
         },
       });
-      logLine('I', '反馈已发送 ' + ((r && r.id) || ''));
+      logLine('I', '反馈已提交 ' + ((r && r.id) || ''));
       closeModal();
-      toast('反馈已发送，管理员会看到');
+      toast('已提交');
+      if (ticketsOpen) await loadMyTickets();
     } catch (e) {
-      if (btn) { btn.disabled = false; btn.textContent = '发送给管理员'; }
-      toast((e && e.message) || '发送失败');
+      if (btn) { btn.disabled = false; btn.textContent = '提交'; }
+      toast((e && e.message) || '提交失败');
     }
   }
 
@@ -2094,7 +2219,7 @@
       '<button data-act="set-theme" data-theme="light" class="' + (theme === 'light' ? 'on' : '') + '">浅色</button>' +
       '<button data-act="set-theme" data-theme="dark" class="' + (theme === 'dark' ? 'on' : '') + '">深色</button>' +
       '</div></div>' +
-      (logged ? meRow('info', '问题反馈', '界面或功能有问题，发给管理员；自动附带最近运行日志', 'open-feedback', '') : '') +
+      (logged ? meRow('info', '问题反馈', '提交问题、查看处理进度', 'open-feedback', '') : '') +
       meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 512 KB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
       meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
       '</div>' +
@@ -4789,6 +4914,7 @@
     if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
     if (accountSwitchOpen) { closeAccountSwitch(); return true; }
     if (accountSettingsOpen) { closeAccountSettings(); return true; }
+    if (ticketsOpen) { closeTicketsPage(); return true; }
     return false;
   };
 
@@ -4934,9 +5060,14 @@
     if (act === 'open-change-name') { openChangeName(); return; }
     if (act === 'open-change-password') { openChangePassword(); return; }
     if (act === 'open-feedback') { openFeedback(); return; }
+    if (act === 'tickets-back') { closeTicketsPage(); return; }
+    if (act === 'tickets-new') { openFeedbackForm(); return; }
+    if (act === 'tickets-refresh') { loadMyTickets(); return; }
+    if (act === 'tickets-open') { openMyFeedback(b.getAttribute('data-id') || ''); return; }
     if (act === 'feedback-submit') { submitFeedback(); return; }
     if (act === 'admin-feedback-open') { openAdminFeedback(b.getAttribute('data-id') || ''); return; }
     if (act === 'admin-feedback-status') { setAdminFeedbackStatus(b.getAttribute('data-id') || '', b.getAttribute('data-status') || 'done'); return; }
+    if (act === 'admin-feedback-update') { addAdminFeedbackUpdate(b.getAttribute('data-id') || ''); return; }
     if (act === 'change-name-submit') { submitChangeName(); return; }
     if (act === 'change-pw-submit') { submitChangePassword(); return; }
     if (act === 'force-pw-submit') { submitForcePassword(); return; }
