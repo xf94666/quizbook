@@ -111,6 +111,21 @@ try {
   const done = await api('/api/v1/admin/feedback/' + id + '/status', { method: 'POST', token: boss, body: { status: 'done' } });
   check('标记已处理成功', done.status === 200 && done.json.feedback.status === 'done', JSON.stringify(done.json));
 
+  const longLogs = 'A'.repeat(200000) + '\nLAST_MARKER_TOKEN\n{"password":"PW_SECRET123","token":"TOK_SECRET123"}';
+  const longSent = await api('/api/v1/feedback', {
+    method: 'POST', token: member,
+    body: { message: '日志很长', category: 'other', logs: longLogs },
+  });
+  const longDetail = longSent.json && longSent.json.id
+    ? await api('/api/v1/admin/feedback/' + longSent.json.id, { token: boss }) : { json: {} };
+  const longText = (longDetail.json.feedback && longDetail.json.feedback.logs) || '';
+  check('反馈日志上限提升到 512 KB 且保留尾部',
+    longText.length > 200000 && longText.includes('LAST_MARKER_TOKEN'),
+    'len=' + longText.length);
+  check('日志脱敏覆盖 JSON 密码与 token',
+    !longText.includes('PW_SECRET123') && !longText.includes('TOK_SECRET123') && longText.includes('[已隐藏]'),
+    longText.slice(-160));
+
   const missing = await api('/api/v1/admin/feedback/fb_nope', { token: boss });
   check('不存在的反馈返回 404', missing.status === 404, String(missing.status));
   const anonAdmin = await api('/api/v1/admin/feedback');

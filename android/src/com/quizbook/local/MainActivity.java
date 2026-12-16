@@ -89,10 +89,10 @@ public class MainActivity extends Activity {
     private LanDiscovery lanDiscovery;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<SharedItem> sharedItems = new ArrayList<>();
-    // 运行日志：保留 30 天，单日文件 512 KB，超了只留最新一半
+    // 运行日志：保留 30 天，单日文件 1 MB，超了只留最新 512 KB
     private static final int LOG_KEEP_DAYS = 30;
-    private static final long LOG_DAY_MAX = 512L * 1024;
-    private static final long LOG_DAY_KEEP = 256L * 1024;
+    private static final long LOG_DAY_MAX = 1024L * 1024;
+    private static final long LOG_DAY_KEEP = 512L * 1024;
     private long lastLogPrune = 0;
 
     private static final class SharedItem {
@@ -1160,7 +1160,7 @@ public class MainActivity extends Activity {
         }
 
         // ── 运行日志 ────────────────────────────────────────────────
-        /** 追加一行日志：按天分文件，单日超 512 KB 只留最新一半，30 天自动清 */
+        /** 追加一行日志：按天分文件，单日超 1 MB 只留最新 512 KB，30 天自动清 */
         @JavascriptInterface
         public String logLine(String level, String msg) {
             try {
@@ -1230,9 +1230,44 @@ public class MainActivity extends Activity {
                 o.put("files", files);
                 o.put("size", size);
                 o.put("days", LOG_KEEP_DAYS);
+                o.put("dayMax", LOG_DAY_MAX);
+                o.put("dayKeep", LOG_DAY_KEEP);
                 return o.toString();
             } catch (Exception e) {
                 return err("统计日志失败：" + e.getMessage());
+            }
+        }
+
+        /** 读最近 N 天日志（问题反馈用），按行数和总量截取，优先保留最新内容 */
+        @JavascriptInterface
+        public String logRecent(int days, int maxLines) {
+            try {
+                int d = days <= 0 ? 7 : Math.min(days, LOG_KEEP_DAYS);
+                int limit = maxLines <= 0 ? 5000 : Math.min(maxLines, 8000);
+                long cutoff = System.currentTimeMillis() - d * 24L * 60 * 60 * 1000;
+                File[] fs = logFiles();
+                StringBuilder all = new StringBuilder();
+                int usedFiles = 0;
+                for (int i = fs.length - 1; i >= 0; i--) {
+                    if (!fs[i].isFile()) continue;
+                    if (fs[i].lastModified() < cutoff) continue;
+                    if (all.length() >= 700000) break;
+                    all.insert(0, readTextFile(fs[i]));
+                    usedFiles++;
+                }
+                String[] lines = all.toString().split("\n");
+                int from = Math.max(0, lines.length - limit);
+                StringBuilder out = new StringBuilder();
+                for (int i = from; i < lines.length; i++) out.append(lines[i]).append('\n');
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("text", out.toString());
+                o.put("lines", lines.length - from);
+                o.put("days", d);
+                o.put("files", usedFiles);
+                return o.toString();
+            } catch (Exception e) {
+                return err("读日志失败：" + e.getMessage());
             }
         }
 
