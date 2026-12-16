@@ -56,7 +56,7 @@
     const headers = {};
     if (opt.body != null) headers['Content-Type'] = 'application/json';
     if (token) headers.Authorization = 'Bearer ' + token;
-    const res = await fetch('/api/v1' + path, {
+    const res = await fetch('api/v1' + path, {
       method: opt.method || 'GET',
       headers,
       body: opt.body == null ? undefined : JSON.stringify(opt.body),
@@ -81,6 +81,7 @@
           const data = JSON.parse(e.body);
           e.data = data;
           if (data && data.error) e.message = data.error;
+          if (data && data.code) e.code = data.code;
         } catch (err) {}
       }
       throw e;
@@ -98,6 +99,11 @@
 
   function serverBase() {
     if (hasNative() && window.Native.server) return Native.server();
+    // 挂在反向代理子路径下（例如 /quizbook/）时，地址也要带上这段前缀
+    try {
+      const dir = new URL('.', location.href);
+      return (dir.origin + dir.pathname).replace(/\/+$/, '');
+    } catch (e) {}
     return location.origin;
   }
 

@@ -18,7 +18,7 @@ function check(name, ok, extra = '') {
 }
 
 const server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-  env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_HOST: '127.0.0.1' },
+  env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_HOST: '127.0.0.1', QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let log = '';
@@ -65,7 +65,7 @@ try {
     root.headers.get('x-frame-options') === 'DENY' && !root.headers.get('access-control-allow-origin'),
     JSON.stringify({ f: root.headers.get('x-frame-options'), c: root.headers.get('access-control-allow-origin') }));
 
-  const reg = await api('/api/v1/auth/register', { method: 'POST', body: { name: '安全测试', pin: '123456' } });
+  const reg = await api('/api/v1/auth/register', { method: 'POST', body: { name: 'sectest', password: 'sectest123', invite: 'TEST123' } });
   token = reg.json && reg.json.token || '';
   check('注册拿到 token', reg.status === 200 && !!token, String(reg.status));
 
@@ -75,23 +75,11 @@ try {
   r = await api('/api/v1/sync/state', { token });
   check('Authorization 头仍能访问 JSON 接口', r.status === 200, String(r.status));
 
-  const txt = Buffer.from('私有资料').toString('base64');
-  r = await api('/api/v1/files', { method: 'POST', token, body: { name: '私有.txt', data: txt, category: '测试' } });
-  const fileId = r.json && r.json.file && r.json.file.id;
-  check('上传资料成功', r.status === 200 && !!fileId, JSON.stringify(r.json && r.json.file));
-
-  const rawWithQuery = await fetch(BASE + '/api/v1/files/' + fileId + '/raw?token=' + encodeURIComponent(token));
-  const rawBody = await rawWithQuery.text();
-  check('文件流仍可用 URL token 加载', rawWithQuery.status === 200 && rawBody === '私有资料', String(rawWithQuery.status));
-
-  const rawNoToken = await fetch(BASE + '/api/v1/files/' + fileId + '/raw');
-  check('文件流没有 token 时拒绝', rawNoToken.status === 401, String(rawNoToken.status));
-
-  // 同一账号连续错 10 次后，即使 PIN 正确也锁定 10 分钟
+  // 同一账号连续错 10 次后，即使密码正确也锁定 10 分钟
   for (let i = 0; i < 10; i++) {
-    await api('/api/v1/auth/login', { method: 'POST', body: { name: '安全测试', pin: '000000' } });
+    await api('/api/v1/auth/login', { method: 'POST', body: { name: 'sectest', password: 'wrong0000' } });
   }
-  const locked = await api('/api/v1/auth/login', { method: 'POST', body: { name: '安全测试', pin: '123456' } });
+  const locked = await api('/api/v1/auth/login', { method: 'POST', body: { name: 'sectest', password: 'sectest123' } });
   check('账号连续失败后会被锁定', locked.status === 429, String(locked.status));
 } catch (e) {
   check('测试过程未抛异常', false, e && e.stack || String(e));

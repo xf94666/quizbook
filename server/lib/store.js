@@ -1,81 +1,47 @@
-// 文件存储：data/banks/<id>/{meta.json, questions.jsonl}
+// 题库与练习记录：存 SQLite（banks / bank_questions / attempts），不再按目录散落 JSON。
 import fs from 'node:fs';
-import path from 'node:path';
+import { openDb, tx } from './db.js';
 
 export function ensureDir(p) {
   fs.mkdirSync(p, { recursive: true });
 }
 
-export function writeBank(dataDir, bank) {
-  const dir = path.join(dataDir, 'banks', bank.id);
-  ensureDir(dir);
-  const metaPath = path.join(dir, 'meta.json');
-  let version = 1;
-  if (fs.existsSync(metaPath)) {
-    try { version = (JSON.parse(fs.readFileSync(metaPath, 'utf8')).version || 0) + 1; } catch (e) {}
-  }
-  const meta = {
+function parseJson(s, fallback) {
+  try { return JSON.parse(s); } catch (e) { return fallback; }
+}
+
+function metaOf(row) {
+  return {
     schema: 'qbank/1',
-    id: bank.id,
-    title: bank.title,
-    subject: bank.subject || '',
-    ownerId: bank.ownerId || 'u1',
-    ownerGroup: bank.ownerGroup || 'g1',
-    version,
-    updatedAt: new Date().toISOString(),
-    topics: bank.topics || [],
-    report: bank.report || null,
+    id: row.id,
+    title: row.title,
+    subject: row.subject || '',
+    ownerId: row.owner_id,
+    ownerGroup: row.owner_group,
+    version: Number(row.version) || 1,
+    updatedAt: row.updated_at,
+    topics: parseJson(row.topics, []),
+    report: parseJson(row.report, null),
   };
-  fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
-  const jsonl = (bank.questions || []).map((q) => JSON.stringify(q)).join('\n') + '\n';
-  fs.writeFileSync(path.join(dir, 'questions.jsonl'), jsonl);
-  return meta;
 }
 
 export function listBanks(dataDir, opt = {}) {
-  const dir = path.join(dataDir, 'banks');
-  if (!fs.existsSync(dir)) return [];
+  const db = openDb(dataDir);
   const userId = String(opt.userId || '');
-  return fs.readdirSync(dir)
-    .filter((n) => fs.existsSync(path.join(dir, n, 'meta.json')))
-    .map((n) => JSON.parse(fs.readFileSync(path.join(dir, n, 'meta.json'), 'utf8')))
-    .filter((m) => !userId || m.ownerId === userId)
-    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const rows = userId
+    ? db.prepare('SELECT * FROM banks WHERE owner_id = ? ORDER BY updated_at DESC').all(userId)
+    : db.prepare('SELECT * FROM banks ORDER BY updated_at DESC').all();
+  return rows.map(metaOf);
 }
 
 export function readBank(dataDir, id) {
-  const dir = path.join(dataDir, 'banks', id);
-  const metaPath = path.join(dir, 'meta.json');
-  if (!fs.existsSync(metaPath)) return null;
-  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-  const qPath = path.join(dir, 'questions.jsonl');
-  const questions = fs.existsSync(qPath)
-    ? fs.readFileSync(qPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-    : [];
-  return { ...meta, questions };
-}
-
-export function appendAttempts(dataDir, userId, attempts) {
-  const dir = path.join(dataDir, 'users', userId, 'attempts');
-  ensureDir(dir);
-  const seen = new Set();
-  for (const f of fs.readdirSync(dir)) {
-    if (!f.endsWith('.jsonl')) continue;
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      try { const a = JSON.parse(line); if (a && a.id) seen.add(a.id); } catch (e) { /* 跳过坏行 */ }
-    }
-  }
-  const fresh = (attempts || []).filter((a) => {
-    if (!a || !a.id || seen.has(a.id)) return false;
-    seen.add(a.id);
-    return true;
+  const db = openDb(dataDir);
+  const row = db.prepare('SELECT * FROM banks WHERE id = ?').get(String(id));
+  if (!row) return null;
+  const qs = db.prepare('SELECT json FROM bank_questions WHERE bank_id = ? ORDER BY idx').all(String(id));
+  return Object.assign(metaOf(row), {
+    questions: qs.map((q) => parseJson(q.json, null)).filter(Boolean),
   });
-  if (!fresh.length) return;
-  const now = new Date();
-  const name = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}.jsonl`;
-  const lines = fresh.map((a) => JSON.stringify({ ...a, userId })).join('\n');
-  fs.appendFileSync(path.join(dir, name), lines + '\n');
 }
 
 function attemptDay(a) {
@@ -85,23 +51,35 @@ function attemptDay(a) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function stats(dataDir, userId) {
-  const dir = path.join(dataDir, 'users', userId, 'attempts');
-  const out = { total: 0, correct: 0, today: 0, todayCorrect: 0, days: {} };
-  if (!fs.existsSync(dir)) return out;
-  const today = new Date();
-  const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  for (const f of fs.readdirSync(dir)) {
-    if (!f.endsWith('.jsonl')) continue;
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      let a; try { a = JSON.parse(line); } catch (e) { continue; }
-      out.total++;
-      if (a.correct) out.correct++;
-      const d = attemptDay(a);
-      if (d) out.days[d] = (out.days[d] || 0) + 1;
-      if (d === ymd) { out.today++; if (a.correct) out.todayCorrect++; }
+export function appendAttempts(dataDir, userId, attempts) {
+  const list = (attempts || []).filter((a) => a && a.id);
+  if (!list.length) return 0;
+  const db = openDb(dataDir);
+  let added = 0;
+  tx(db, () => {
+    const st = db.prepare('INSERT OR IGNORE INTO attempts(id, user_id, day, at, json) VALUES(?,?,?,?,?)');
+    for (const a of list) {
+      const r = st.run(String(a.id), String(userId), attemptDay(a), String(a.at || ''), JSON.stringify({ ...a, userId }));
+      added += Number(r.changes) || 0;
     }
+  });
+  return added;
+}
+
+// 统计仍按原始 JSON 聚合，字段增减不需要改表结构。
+export function stats(dataDir, userId) {
+  const db = openDb(dataDir);
+  const rows = db.prepare('SELECT day, json FROM attempts WHERE user_id = ?').all(String(userId));
+  const out = { total: 0, correct: 0, today: 0, todayCorrect: 0, days: {} };
+  const now = new Date();
+  const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  for (const r of rows) {
+    const a = parseJson(r.json, {});
+    out.total++;
+    if (a.correct) out.correct++;
+    const d = r.day || attemptDay(a);
+    if (d) out.days[d] = (out.days[d] || 0) + 1;
+    if (d === ymd) { out.today++; if (a.correct) out.todayCorrect++; }
   }
   return out;
 }

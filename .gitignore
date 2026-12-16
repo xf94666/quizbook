@@ -1,5 +1,7 @@
 data/
 node_modules/
+server/certs/
+android/server-cert.cer
 android/.build/
 android/dist/
 *.log
@@ -18,3 +20,10 @@ tests/shot-chrome-*
 tests/shot-data-*
 tests/chrome-sync-*
 tests/chrome-sync-*
+# 本机 MCP 配置（含绝对路径，不进仓库）
+.trae/
+.trae-html-share-packages/
+
+# 本机构建与导出产物
+dist/
+feedback-inbox/

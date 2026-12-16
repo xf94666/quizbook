@@ -20,7 +20,7 @@ function check(name, ok, extra = '') {
 }
 
 const server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-  env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT) },
+  env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverLog = '';
@@ -144,7 +144,7 @@ try {
   await A.click('[data-act="open-auth"]');
   await sleep(700);
   text = await A.body();
-  check('点入口后是登录页', text.includes('登录') && text.includes('6 位 PIN') && text.includes('先不登录，回本机'), text.slice(0, 160));
+  check('点入口后是登录页', text.includes('登录') && text.includes('密码') && text.includes('先不登录，回本机'), text.slice(0, 160));
   check('登录页说明服务器只存指纹', text.includes('服务器只记最新指纹'), text.slice(0, 260));
   await A.shot('sync-login.png');
 
@@ -155,9 +155,12 @@ try {
   }))`);
 
   await A.evalJs(`(() => {
-    const n = document.getElementById('authName'); n.value = '甲'; n.dispatchEvent(new Event('input', { bubbles: true }));
-    const p = document.getElementById('authPin'); p.value = '123456'; p.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('[data-act="auth-submit"][data-mode="register"]').click();
+    document.querySelector('[data-act="auth-mode"][data-mode="register"]').click();
+    const n = document.getElementById('authName'); n.value = 'jia'; n.dispatchEvent(new Event('input', { bubbles: true }));
+    const p = document.getElementById('authPassword'); p.value = 'jia12345'; p.dispatchEvent(new Event('input', { bubbles: true }));
+    const p2 = document.getElementById('authPassword2'); p2.value = 'jia12345'; p2.dispatchEvent(new Event('input', { bubbles: true }));
+    const inv = document.getElementById('authInvite'); inv.value = 'TEST123'; inv.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-act="auth-submit"]').click();
     return true;
   })()`);
   check('创建账号后进入资料页', await waitFor(A, `!document.body.classList.contains('auth-mode') && !!document.querySelector('[data-tab="files"]')`));
@@ -166,7 +169,7 @@ try {
   await A.click('[data-tab="me"]');
   await sleep(700);
   text = await A.body();
-  check('“我的”显示账号与同步状态', text.includes('甲') && text.includes('同步状态') && text.includes('本机名称'), text.slice(0, 400));
+  check('“我的”显示账号与同步状态', text.includes('jia') && text.includes('同步状态') && text.includes('本机名称'), text.slice(0, 400));
   check('第一台设备显示已同步', text.includes('已同步'), text.slice(0, 400));
   await A.shot('sync-me-a.png');
 
@@ -206,7 +209,7 @@ try {
   await A.click('[data-tab="me"]');
   await sleep(500);
   text = await A.body();
-  check('刷新后仍保持登录', !text.includes('创建第一个账号') && text.includes('同步状态') && text.includes('甲'), text.slice(0, 300));
+  check('刷新后仍保持登录', !text.includes('创建第一个账号') && text.includes('同步状态') && text.includes('jia'), text.slice(0, 300));
 
   // 设备 B：默认本机模式，从「我的」入口登录同一账号；先验证能退回本机
   B = await openPage('b', 9242, 1280, 900);
@@ -215,7 +218,7 @@ try {
   await B.click('[data-act="open-auth"]');
   await sleep(700);
   text = await B.body();
-  check('第二台设备从入口打开登录页', text.includes('登录') && text.includes('6 位 PIN'), text.slice(0, 160));
+  check('第二台设备从入口打开登录页', text.includes('登录') && text.includes('密码'), text.slice(0, 160));
   await B.click('[data-act="auth-skip"]');
   await sleep(700);
   text = await B.body();
@@ -223,8 +226,8 @@ try {
   await B.click('[data-act="open-auth"]');
   await sleep(700);
   await B.evalJs(`(() => {
-    const n = document.getElementById('authName'); n.value = '甲'; n.dispatchEvent(new Event('input', { bubbles: true }));
-    const p = document.getElementById('authPin'); p.value = '123456'; p.dispatchEvent(new Event('input', { bubbles: true }));
+    const n = document.getElementById('authName'); n.value = 'jia'; n.dispatchEvent(new Event('input', { bubbles: true }));
+    const p = document.getElementById('authPassword'); p.value = 'jia12345'; p.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-act="auth-submit"]').click();
     return true;
   })()`);
