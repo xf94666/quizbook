@@ -42,6 +42,16 @@ Copy-Item (Join-Path $Root 'tools\admin.mjs') (Join-Path $AppDir 'tools\admin.mj
 Copy-Item (Join-Path $Root 'tools\feedback.mjs') (Join-Path $AppDir 'tools\feedback.mjs') -Force
 Copy-Item $nodeExe (Join-Path $AppDir 'node.exe') -Force
 Copy-Item $nodeExe (Join-Path $NodeDir 'node.exe') -Force
+# 桌面版连接自签证书的远端服务器时用来固定证书（只含公钥证书，不含私钥）
+$certTarget = Join-Path $AppDir 'server-cert.cer'
+if (Test-Path $certTarget) { Remove-Item -Force $certTarget }
+$certSource = Join-Path $Root 'android\server-cert.cer'
+if (Test-Path $certSource) {
+  Copy-Item $certSource $certTarget -Force
+  Write-Host '已内置服务器证书: server-cert.cer'
+} else {
+  Write-Warning '未找到 android\server-cert.cer，桌面版将无法连接使用该自签证书的服务器'
+}
 
 & $csc /nologo /target:winexe /r:System.Windows.Forms.dll "/out:$(Join-Path $AppDir 'QuizBook.exe')" (Join-Path $PSScriptRoot 'launcher.cs')
 if ($LASTEXITCODE -ne 0) { throw '编译 QuizBook.exe 失败' }

@@ -148,8 +148,8 @@ try {
   await A.click('[data-act="open-auth"]');
   await sleep(700);
   text = await A.body();
-  check('点入口后是登录页', text.includes('登录') && text.includes('密码') && text.includes('先不登录，回本机'), text.slice(0, 160));
-  check('登录页说明服务器只存指纹', text.includes('服务器只记最新指纹'), text.slice(0, 260));
+  check('点入口后是登录页', text.includes('登录') && text.includes('密码') && await A.evalJs(`!!document.querySelector('[data-act="auth-back"]')`), text.slice(0, 160));
+  check('登录页只留返回和表单', !text.includes('服务器只记最新指纹') && !text.includes('先不登录') && (await A.evalJs(`!document.querySelector('.auth-brand')`)), text.slice(0, 260));
   await A.shot('sync-login.png');
 
   // 模拟升级前留在本机模式的一条旧记录
@@ -225,12 +225,10 @@ try {
   await sleep(700);
   text = await B.body();
   check('第二台设备从入口打开登录页', text.includes('登录') && text.includes('密码'), text.slice(0, 160));
-  await B.click('[data-act="auth-skip"]');
+  await B.click('[data-act="auth-back"]');
   await sleep(700);
   text = await B.body();
-  check('登录页可以退回本机模式', text.includes('本机账号') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
-  await B.click('[data-act="open-account-settings"]');
-  await sleep(300);
+  check('登录页可以退回来源页', text.includes('账号设置') && text.includes('登录或注册') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
   await B.click('[data-act="open-auth"]');
   await sleep(700);
   await B.evalJs(`(() => {

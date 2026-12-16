@@ -845,6 +845,13 @@ main#view { flex: 1; width: 100%; max-width: none; margin: 0; padding: 0 18px ca
 .auth-alert { border-radius: 8px; }
 .auth-server { font-size: 11.5px; margin-top: 16px; }
 
+/* 登录整页：只保留返回、登录/注册表单 */
+.auth-wrap.auth-single { max-width: 400px; display: block; padding: 20px 0 40px; }
+@media (min-width: 900px) { .auth-wrap.auth-single { max-width: 420px; padding: 48px 0 40px; min-height: auto; } }
+.auth-top { padding-top: 4px; margin-bottom: 10px; }
+.auth-top > .btn, .auth-top .switch-side { min-width: 36px; }
+.auth-single .auth-card { max-width: none; }
+
 /* 我的 */
 .me-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: none; padding: 16px; margin-bottom: 14px; }
 .me-section-title { margin: 18px 4px 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
