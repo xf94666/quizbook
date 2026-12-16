@@ -843,6 +843,8 @@ main#view { flex: 1; width: 100%; max-width: none; margin: 0; padding: 0 18px ca
 
 /* 我的 */
 .me-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: none; padding: 16px; margin-bottom: 14px; }
+.me-section-title { margin: 18px 4px 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.me-section-title:first-of-type { margin-top: 4px; }
 .me-avatar { background: var(--green-soft); color: var(--green); }
 .me-id b { font-size: 17px; }
 .settings-group { background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: none; margin-bottom: 14px; }
