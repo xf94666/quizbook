@@ -19,7 +19,7 @@ tests/doctester/dist/
 tests/shot-chrome-*
 tests/shot-data-*
 tests/chrome-sync-*
-tests/chrome-sync-*
+tests/chrome-switch-*
 # 本机 MCP 配置（含绝对路径，不进仓库）
 .trae/
 .trae-html-share-packages/

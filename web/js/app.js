@@ -3,6 +3,7 @@
 
   const LS_BASE = 'qb.v1';
   const AUTH_KEY = 'qb.auth';
+  const ACCOUNTS_KEY = 'qb.accounts.v1';
   const $ = (id) => document.getElementById(id);
   const view = $('view');
   const modal = $('modal');
@@ -14,6 +15,9 @@
   let authToken = '';
   let authMode = 'login';   // 账号页当前是登录还是注册
   let authScreen = false;   // 正停在账号页/强制改密整页：别让“我的”页的定时刷新把它盖回去
+  let authBackToSwitch = false; // 从「切换账号 → 添加新账号」进的登录页，取消时回切换页
+  let accountSwitchOpen = false; // 切换账号是整页，不是弹窗
+  let accountManage = false;     // 切换账号页右上角「管理」是否展开移除按钮
   let syncInfo = null;      // 当前账号的同步指针快照
   let adminInfo = null;     // 管理面板最后一次读到的账号/邀请码（只对管理员有值）
   let adminFeedback = null; // 管理员页读到的反馈列表
@@ -157,6 +161,39 @@
 
   function savedAuth() {
     try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; }
+  }
+
+  function savedAccounts() {
+    try {
+      const list = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]');
+      return Array.isArray(list) ? list.filter((x) => x && x.id && x.token) : [];
+    } catch (e) { return []; }
+  }
+
+  function persistSavedAccounts(list) {
+    try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+
+  function forgetSavedAccount(id) {
+    persistSavedAccounts(savedAccounts().filter((x) => x.id !== id));
+  }
+
+  function rememberCurrentAccount() {
+    if (!isLoggedIn()) return;
+    let server = '';
+    try { if (QB.hasNative() && window.Native.server) server = String(Native.server() || ''); } catch (e) {}
+    const entry = {
+      id: currentUser.id,
+      name: currentUser.name || '',
+      user: currentUser,
+      token: authToken,
+      server: server,
+      savedAt: new Date().toISOString(),
+    };
+    const list = savedAccounts();
+    const idx = list.findIndex((x) => x.id === entry.id);
+    if (idx >= 0) list[idx] = entry; else list.push(entry);
+    persistSavedAccounts(list);
   }
 
   function deviceDefaultName() {
@@ -815,6 +852,7 @@
 
   function saveAuth() {
     try { localStorage.setItem(AUTH_KEY, JSON.stringify({ token: authToken, user: currentUser })); } catch (e) {}
+    rememberCurrentAccount();
   }
   function clearAuth() {
     authToken = '';
@@ -892,7 +930,9 @@
           '<label class="auth-label">邀请码（服务器要求时才填）<input id="authInvite" class="text auth-input" autocapitalize="characters" placeholder="服务器没开邀请码就留空"></label>'
         : '') +
       '<button class="btn primary auth-submit" data-act="auth-submit">' + (register ? '注册并登录' : '登录') + '</button>' +
-      '<button class="btn ghost auth-skip" data-act="auth-skip">先不登录，回本机</button>' +
+      (authBackToSwitch
+        ? '<button class="btn ghost auth-skip" data-act="auth-back-switch">返回切换账号</button>'
+        : '<button class="btn ghost auth-skip" data-act="auth-skip">先不登录，回本机</button>') +
       '</div></div>';
     authScreen = true;
     document.body.classList.add('auth-mode');
@@ -964,7 +1004,29 @@
 
   // 账号是可选功能：入口只打开配置页，填好地址点登录才连服务器
   function startAuth() {
+    authBackToSwitch = false;
     renderAuth();
+  }
+
+  function openAddAccountFromSwitch() {
+    authBackToSwitch = true;
+    authMode = 'login';
+    authDraft = { name: '', server: '' };
+    accountSwitchOpen = false;
+    accountManage = false;
+    renderAuth();
+  }
+
+  function backToSwitchFromAuth() {
+    authBackToSwitch = false;
+    authScreen = false;
+    document.body.classList.remove('auth-mode');
+    const tabs = $('tabs');
+    if (tabs) tabs.classList.remove('hidden');
+    renderSideUser(currentUser);
+    accountSwitchOpen = true;
+    accountManage = false;
+    renderAccountSwitch();
   }
 
   // 账号是可选功能：从登录页退回本机模式，原页面还在哪就回哪
@@ -976,6 +1038,9 @@
 
   async function enterUser(token, user, silent) {
     authScreen = false;
+    authBackToSwitch = false;
+    accountSwitchOpen = false;
+    accountManage = false;
     authToken = token;
     currentUser = user;
     adminInfo = null;
@@ -1051,6 +1116,9 @@
 
   async function enterLocal() {
     authScreen = false;
+    authBackToSwitch = false;
+    accountSwitchOpen = false;
+    accountManage = false;
     currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
     authToken = '';
     syncInfo = null;
@@ -1069,6 +1137,7 @@
 
   async function logout() {
     const old = currentUser && currentUser.name;
+    if (currentUser && currentUser.id && currentUser.id !== 'local') forgetSavedAccount(currentUser.id);
     clearAuth();
     await enterLocal();
     toast(old ? '已退出 ' + old + '，回到本机模式' : '已退出登录');
@@ -1086,6 +1155,8 @@
     tab = name;
     recordsOpen = false;
     adminOpen = false;
+    accountSwitchOpen = false;
+    accountManage = false;
     markTab(name);
     logLine('I', '页面：' + name);
     render();
@@ -1093,7 +1164,8 @@
 
   function render() {
     if (authScreen) return;
-    if (adminOpen && isAdminUser()) renderAdminPanel();
+    if (accountSwitchOpen) renderAccountSwitch();
+    else if (adminOpen && isAdminUser()) renderAdminPanel();
     else if (tab === 'records') renderRecords();
     else if (tab === 'me') renderMe();
     else renderFiles();
@@ -1279,6 +1351,7 @@
     if (!isLoggedIn()) {
       return '<div class="settings-group">' +
         meRow('user', '账号与云同步', '登录后可在多台设备间同步；不登录只用本机', 'open-auth', '未登录') +
+        (savedAccounts().length ? meRow('swap', '切换账号', '本机已保存 ' + savedAccounts().length + ' 个账号，可直接切换', 'open-account-switch', savedAccounts().length + ' 个') : '') +
         meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
         meRow('user', '局域网名称', '局域网同步中对方会看到这个名字', 'account-rename', accountName() || '还没命名') +
         '</div>';
@@ -1286,6 +1359,7 @@
     const b = syncBadge();
     const d = getDevice();
     const legacy = legacyCounts();
+    const accountsCount = savedAccounts().length;
     return '<div class="settings-group">' +
       '<div class="setting-row" data-act="open-sync">' +
         '<div class="setting-main"><div class="setting-title">' + icon('refresh') + '同步状态</div>' +
@@ -1293,6 +1367,7 @@
         '<div class="setting-value sync-value">' + esc(syncDetailText()) + '</div></div>' +
         '<div class="setting-side"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
         '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
+      meRow('swap', '切换账号', accountsCount > 1 ? '本机已保存 ' + accountsCount + ' 个账号，可直接切换' : '添加另一个账号，之后可免密切换', 'open-account-switch', accountsCount > 1 ? (accountsCount + ' 个') : '添加') +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       meRow('device', '本机名称', esc(d.name) + ' · 用来区分多台设备', 'sync-rename-device', '修改') +
       meRow('user', '修改账号', '当前账号：' + esc(currentUser.name || '') + '，改后用它登录', 'open-change-name', '修改') +
@@ -1302,6 +1377,114 @@
         'sync-import-local', legacy.total + ' 项') : '') +
       meRow('info', '退出登录', '只退出这台设备，服务器上的指针不动', 'logout', '') +
       '</div>';
+  }
+
+  function openAccountSwitch() {
+    if (!isLoggedIn() && !savedAccounts().length) { startAuth(); return; }
+    accountManage = false;
+    accountSwitchOpen = true;
+    renderAccountSwitch();
+  }
+
+  function closeAccountSwitch() {
+    accountSwitchOpen = false;
+    accountManage = false;
+    renderMe();
+    markTab('me');
+  }
+
+  function renderAccountSwitch() {
+    const list = savedAccounts();
+    const curId = isLoggedIn() ? currentUser.id : '';
+    const rows = list.map((a) => {
+      const u = a.user || {};
+      const isCur = a.id === curId;
+      const sub = [u.groupName || '我的圈子', u.role === 'admin' ? '管理员' : ''].filter(Boolean).join(' · ');
+      return '<div class="account-row' + (isCur ? ' current' : '') + '"' +
+        ((isCur || accountManage) ? '' : ' data-act="account-switch-pick" data-id="' + esc(a.id) + '"') + '>' +
+        '<span class="account-avatar">' + esc(initials(a.name || u.name)) + '</span>' +
+        '<div class="account-main"><b>' + esc(a.name || u.name || '账号') + '</b>' +
+        '<span>' + esc(sub) + '</span></div>' +
+        (isCur ? '<span class="account-check">' + icon('check') + '</span>' : '') +
+        (accountManage
+          ? '<button class="btn small danger account-remove" data-act="account-switch-remove" data-id="' + esc(a.id) + '">移除</button>'
+          : (isCur ? '' : '<i class="lan-arrow">' + icon('right') + '</i>')) +
+        '</div>';
+    }).join('');
+    view.innerHTML = '<div class="switch-top">' +
+      '<button class="btn ghost small switch-back" data-act="account-switch-back" aria-label="返回">' + icon('back') + '</button>' +
+      '<h1>切换账号</h1>' +
+      '<button class="btn ghost small" data-act="account-switch-manage">' + (accountManage ? '完成' : '管理') + '</button>' +
+      '</div>' +
+      '<div class="account-list">' + rows +
+      '<div class="account-row add" data-act="account-switch-add">' +
+      '<span class="account-avatar add">' + icon('plus') + '</span>' +
+      '<div class="account-main"><b>添加或注册新账号</b>' +
+      '<span>' + (QB.hasNative() ? '填好服务器地址后登录另一个账号' : '登录或注册另一个账号') + '</span></div>' +
+      '</div></div>' +
+      '<div class="hint account-switch-hint">切换后直接进入该账号，不用再输密码；每个账号在这台设备上的资料分开保存。</div>';
+  }
+
+  async function switchSavedAccount(id) {
+    if (isLoggedIn() && currentUser && currentUser.id === id) { closeAccountSwitch(); return; }
+    const target = savedAccounts().find((x) => x.id === id);
+    if (!target) { toast('这个账号已不在本机'); renderAccountSwitch(); return; }
+    const prevToken = authToken || '';
+    const prevServer = nativeServerNow();
+    if (target.server && QB.hasNative() && window.Native.setServer) {
+      try { if (String(Native.server() || '') !== target.server) Native.setServer(target.server); } catch (e) {}
+    }
+    QB.setToken(target.token);
+    try {
+      const r = await QB.api('/auth/me');
+      if (!r.user) throw new Error('服务器没有返回账号信息');
+      if (r.user.mustChangePassword) {
+        authToken = target.token;
+        currentUser = r.user;
+        accountSwitchOpen = false;
+        accountManage = false;
+        saveAuth();
+        renderForcePassword();
+        toast('这个账号还在用初始密码，请先改掉');
+        return;
+      }
+      accountSwitchOpen = false;
+      accountManage = false;
+      await enterUser(target.token, r.user, true);
+      toast('已切换到 ' + r.user.name);
+    } catch (e) {
+      QB.setToken(prevToken);
+      if (prevServer && QB.hasNative() && window.Native.setServer) {
+        try { if (String(Native.server() || '') !== prevServer) Native.setServer(prevServer); } catch (err) {}
+      }
+      if (e && e.status === 401) {
+        forgetSavedAccount(id);
+        toast('「' + (target.name || '这个账号') + '」登录已过期，请重新登录');
+        renderAccountSwitch();
+      } else {
+        toast('切换失败：' + ((e && e.message) || '请检查网络'));
+        renderAccountSwitch();
+      }
+    }
+  }
+
+  function removeSavedAccount(id) {
+    const target = savedAccounts().find((x) => x.id === id);
+    if (!target) return;
+    const cur = isLoggedIn() && currentUser && currentUser.id === id;
+    const tip = cur
+      ? '移除当前账号「' + target.name + '」？移除后会回到本机模式，下次需要重新登录。'
+      : '移除「' + target.name + '」？移除后要重新输入密码登录。';
+    if (!confirm(tip)) return;
+    forgetSavedAccount(id);
+    if (cur) {
+      clearAuth();
+      enterLocal();
+      toast('已移除 ' + target.name + '，回到本机模式');
+      return;
+    }
+    renderAccountSwitch();
+    toast('已移除 ' + target.name);
   }
 
   function importLegacyData() {
@@ -4560,7 +4743,14 @@
     if (act === 'auth-submit') { submitAuth(); return; }
     if (act === 'auth-mode') { switchAuthMode(b.getAttribute('data-mode')); return; }
     if (act === 'auth-skip') { skipAuth(); return; }
+    if (act === 'auth-back-switch') { backToSwitchFromAuth(); return; }
     if (act === 'open-auth') { startAuth(); return; }
+    if (act === 'open-account-switch') { openAccountSwitch(); return; }
+    if (act === 'account-switch-back') { closeAccountSwitch(); return; }
+    if (act === 'account-switch-manage') { accountManage = !accountManage; renderAccountSwitch(); return; }
+    if (act === 'account-switch-pick') { switchSavedAccount(b.getAttribute('data-id') || ''); return; }
+    if (act === 'account-switch-add') { openAddAccountFromSwitch(); return; }
+    if (act === 'account-switch-remove') { removeSavedAccount(b.getAttribute('data-id') || ''); return; }
     if (act === 'open-sync') { openSyncPanel(); return; }
     if (act === 'sync-check') {
       checkSync(false).then(function () {
