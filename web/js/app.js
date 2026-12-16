@@ -1212,6 +1212,10 @@
       (act ? '<i class="lan-arrow">' + icon('right') + '</i>' : '') + '</div></div>';
   }
 
+  function meSection(title) {
+    return '<div class="me-section-title">' + esc(title) + '</div>';
+  }
+
   // 「我的」页那行右侧显示日志占用（没有日志就写「暂无」）
   function logSizeText() {
     if (!logsNative()) return '仅安卓';
@@ -1276,20 +1280,23 @@
       return '<div class="settings-group">' +
         meRow('user', '账号与云同步', '登录后可在多台设备间同步；不登录只用本机', 'open-auth', '未登录') +
         meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
+        meRow('user', '局域网名称', '局域网同步中对方会看到这个名字', 'account-rename', accountName() || '还没命名') +
         '</div>';
     }
     const b = syncBadge();
     const d = getDevice();
     const legacy = legacyCounts();
     return '<div class="settings-group">' +
-      meRow('user', '账号', esc(currentUser.name) + ' · 每个人私有', 'open-sync', '已登录') +
       '<div class="setting-row" data-act="open-sync">' +
         '<div class="setting-main"><div class="setting-title">' + icon('refresh') + '同步状态</div>' +
+        '<div class="setting-value">' + esc((currentUser.name || '') + ' · ' + (currentUser.groupName || '我的圈子') + (isAdminUser() ? ' · 管理员' : '')) + '</div>' +
         '<div class="setting-value sync-value">' + esc(syncDetailText()) + '</div></div>' +
         '<div class="setting-side"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
         '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       meRow('device', '本机名称', esc(d.name) + ' · 用来区分多台设备', 'sync-rename-device', '修改') +
+      meRow('user', '修改账号', '当前账号：' + esc(currentUser.name || '') + '，改后用它登录', 'open-change-name', '修改') +
+      meRow('settings', '修改密码', '改完以后用新密码登录', 'open-change-password', '修改') +
       (legacy.total ? meRow('archive', '并入本机数据',
         '把未登录时的 ' + legacy.records + ' 条记录、' + legacy.files + ' 份资料、' + legacy.cats + ' 个分类复制到这个账号',
         'sync-import-local', legacy.total + ' 项') : '') +
@@ -1463,7 +1470,7 @@
   function adminEntryHtml() {
     if (!isAdminUser()) return '';
     const n = adminInfo && adminInfo.users ? adminInfo.users.length : 0;
-    return '<div class="settings-group">' +
+    return meSection('管理') + '<div class="settings-group">' +
       meRow('settings', '管理', '账号角色、群组邀请码；只有管理员看得到', 'open-admin', n ? n + ' 个账号' : '进入') +
       '</div>';
   }
@@ -1765,34 +1772,22 @@
     let html = '<div class="top"><h1>我的</h1></div>' +
       '<div class="me-card"><span class="me-avatar">' + esc((accName || '账').slice(0, 1)) + '</span>' +
       '<div class="me-id"><b>' + esc(accTitle) + '</b><span>' + esc(accSub) + '</span></div></div>' +
-      syncCardHtml() +
       adminEntryHtml() +
-      (logged ? '<div class="settings-group">' +
-        meRow('user', '修改账号', '改登录用的账号名，输入当前密码确认', 'open-change-name', currentUser.name || '') +
-        meRow('settings', '修改密码', '改完以后用新密码登录', 'open-change-password', '修改') +
-        meRow('info', '问题反馈', '界面或功能有问题，发给管理员；自动附带最近运行日志', 'open-feedback', '') +
-        '</div>' : '') +
+      meSection('账号与同步') +
+      syncCardHtml() +
+      meSection('外观与帮助') +
       '<div class="settings-group">' +
-      meRow('user', '局域网名称', '局域网同步中对方会看到这个名字', 'account-rename', accountName() || '还没命名') +
       '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('palette') + '外观</div>' +
       '<div class="setting-value">默认浅色，可切换深色</div></div>' +
       '<div class="seg theme-seg">' +
       '<button data-act="set-theme" data-theme="light" class="' + (theme === 'light' ? 'on' : '') + '">浅色</button>' +
       '<button data-act="set-theme" data-theme="dark" class="' + (theme === 'dark' ? 'on' : '') + '">深色</button>' +
-      '</div></div></div>' +
-      '<div class="settings-group">' +
-      meRow('info', '版本', '当前安装的版本', 'check-update', 'v' + version) +
-      '<div class="setting-row" data-act="' + (showUpdate ? 'download-update' : 'check-update') + '">' +
-      '<div class="setting-main"><div class="setting-title">' + icon('download') + '更新状态</div>' +
-      '<div class="setting-value" id="updateStatus">' + esc(updateStatusText()) + '</div></div>' +
-      '<div class="setting-side"><span id="updateNow" class="up-cta' + (showUpdate ? '' : ' hidden') + '">立即更新</span>' +
-      '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
-      '<div class="setting-row" data-act="toggle-auto-update"><div class="setting-main">' +
-      '<div class="setting-title">' + icon('refresh') + '自动检查更新</div>' +
-      '<div class="setting-value">启动时检查 GitHub Releases</div></div>' +
-      '<div class="setting-side"><i class="lan-sw' + (auto ? ' on' : '') + '"></i></div></div>' +
-      (nativeApp ? meRow('settings', '安装更新权限', installOk ? '已允许，可直接下载安装' : '未允许，更新包无法安装', 'open-install-permission', installOk ? '已允许' : '去开启') : '') +
+      '</div></div>' +
+      (logged ? meRow('info', '问题反馈', '界面或功能有问题，发给管理员；自动附带最近运行日志', 'open-feedback', '') : '') +
+      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 512 KB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
+      meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
       '</div>' +
+      meSection('数据与存储') +
       '<div class="settings-group">' +
       meRow('tag', '分类管理', catCount ? catCount + ' 个分类，可改名、合并或删除' : '还没有分类，可先创建', 'manage-categories', catCount ? catCount + ' 个' : '新建') +
       meRow('folder', '资料', db.filesCache.length + ' 份资料，全部在本机', 'go-files', db.filesCache.length + ' 份') +
@@ -1807,10 +1802,19 @@
         ? meRow('folder', '扫描本地文件', '登录账号时不扫描共享文件夹，避免把别的账号的文件登记进来', '', '已关闭')
         : meRow('folder', '扫描本地文件', '文件还在、库里没了的那种，能扫出来重新登记', 'scan-docs', '扫描')) : '') +
       '</div>' +
+      meSection('版本与更新') +
       '<div class="settings-group">' +
-      meRow('archive', '备份与恢复', '预留功能，后续版本加入', '', '预留') +
-      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 512 KB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
-      meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
+      '<div class="setting-row" data-act="' + (showUpdate ? 'download-update' : 'check-update') + '">' +
+      '<div class="setting-main"><div class="setting-title">' + icon('download') + '版本与更新</div>' +
+      '<div class="setting-value" id="updateStatus">' + esc(updateStatusText()) + '</div></div>' +
+      '<div class="setting-side"><span>v' + esc(version) + '</span>' +
+      '<span id="updateNow" class="up-cta' + (showUpdate ? '' : ' hidden') + '">立即更新</span>' +
+      '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
+      '<div class="setting-row" data-act="toggle-auto-update"><div class="setting-main">' +
+      '<div class="setting-title">' + icon('refresh') + '自动检查更新</div>' +
+      '<div class="setting-value">启动时检查 GitHub Releases</div></div>' +
+      '<div class="setting-side"><i class="lan-sw' + (auto ? ' on' : '') + '"></i></div></div>' +
+      (nativeApp ? meRow('settings', '安装更新权限', installOk ? '已允许，可直接下载安装' : '未允许，更新包无法安装', 'open-install-permission', installOk ? '已允许' : '去开启') : '') +
       '</div>';
     view.innerHTML = html;
   }
