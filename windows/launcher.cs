@@ -44,6 +44,7 @@ namespace QuizBook
                     psi.EnvironmentVariables["QUIZBOOK_HOST"] = "127.0.0.1";
                     psi.EnvironmentVariables["QUIZBOOK_NO_TLS"] = "1";
                     psi.EnvironmentVariables["QUIZBOOK_INVITE"] = "AUTO";
+                    psi.EnvironmentVariables["QUIZBOOK_DESKTOP"] = "1";
                     Process.Start(psi);
 
                     bool ok = false;

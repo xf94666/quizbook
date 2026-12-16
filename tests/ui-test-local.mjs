@@ -800,11 +800,17 @@ const authPage = await evalJs(`(() => ({
   server: !!document.getElementById('authServer'),
   placeholder: (document.getElementById('authServer') || {}).placeholder || '',
   calls: window.__apiCalls.length,
+  topBack: !!document.querySelector('[data-act="auth-back"]'),
+  noBrand: !document.querySelector('.auth-brand'),
   text: document.body.innerText
 }))()`);
 check('账号页先要服务器地址，不自动连接',
   authPage.server && authPage.placeholder.includes('192.168') && authPage.calls === 0 && authPage.text.includes('密码'),
   JSON.stringify({ server: authPage.server, calls: authPage.calls }));
+check('登录页只留返回和表单，不带品牌介绍和只读地址',
+  authPage.topBack && authPage.noBrand && !authPage.text.includes('服务器只记最新指纹') &&
+  !authPage.text.includes('先不登录') && !authPage.text.includes('127.0.0.1'),
+  authPage.text.slice(0, 160));
 await evalJs(`(() => {
   document.getElementById('authServer').value = '192.168.1.10:8730';
   document.getElementById('authName').value = '小林';
@@ -838,16 +844,29 @@ await sleep(500);
 const backState = await evalJs(`(() => ({
   auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
   tabsHidden: document.getElementById('tabs').classList.contains('hidden'),
-  filesTab: !!document.querySelector('#tabs [data-tab="files"]'),
+  inSettings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+}))()`);
+check('账号页按系统返回键回到来源页并恢复底部标签', backHandled === true && !backState.auth && !backState.tabsHidden && backState.inSettings, JSON.stringify(backState) + ' handled=' + backHandled);
+const backAgain = await evalJs(`window.__qbBack()`);
+await sleep(400);
+const backState2 = await evalJs(`(() => ({
+  auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
   title: document.querySelector('#view .top h1') ? document.querySelector('#view .top h1').textContent : ''
 }))()`);
-check('账号页按系统返回键回到原页面并恢复底部标签', backHandled === true && !backState.auth && !backState.tabsHidden && backState.filesTab && backState.title === '我的', JSON.stringify(backState) + ' handled=' + backHandled);
+check('账号设置页再按系统返回键回到原页面', backAgain === true && !backState2.auth && backState2.title === '我的', JSON.stringify(backState2));
 await click('[data-act="open-account-settings"]');
 await sleep(250);
 await click('[data-act="open-auth"]');
 await sleep(250);
-await click('[data-act="auth-skip"]');
-await sleep(400);
+await click('[data-act="auth-back"]');
+await sleep(300);
+const afterAuthBack = await evalJs(`(() => ({
+  auth: !!document.querySelector('.auth-wrap'),
+  settings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+}))()`);
+check('登录页左上角返回账号设置', !afterAuthBack.auth && afterAuthBack.settings, JSON.stringify(afterAuthBack));
+await click('[data-act="account-settings-back"]');
+await sleep(250);
 await evalJs(`(() => { try { delete window.Native; } catch (e) {} return !window.Native; })()`);
 
 // 账户改名：从账号设置进独立小窗，保存后写进 qb.account.v1，页面上换成新名字

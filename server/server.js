@@ -13,6 +13,7 @@ import { adminOverview, setUserRole, updateInvite } from './lib/admin.js';
 import { createFeedback, listFeedback, getFeedback, setFeedbackStatus } from './lib/feedback.js';
 import { openDb, dbPathOf } from './lib/db.js';
 import { migrateIfNeeded } from './lib/migrate.js';
+import { createDesktopBridge } from './lib/desktop-bridge.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -92,6 +93,16 @@ function noteAuthOk(req) {
 ensureDir(DATA);
 openDb(DATA);
 const migration = migrateIfNeeded(DATA);
+const DESKTOP = process.env.QUIZBOOK_DESKTOP === '1';
+const desktopBridge = DESKTOP ? createDesktopBridge({
+  dataDir: DATA,
+  localPort: PORT,
+  certPaths: [
+    process.env.QUIZBOOK_DESKTOP_CERT,
+    path.join(ROOT, 'server-cert.cer'),
+    path.join(ROOT, 'android', 'server-cert.cer'),
+  ],
+}) : null;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -356,10 +367,51 @@ function serveStatic(req, res, pathname) {
   fs.createReadStream(file).pipe(res);
 }
 
+async function desktopApi(req, res, pathname) {
+  if (!desktopBridge || !isLoopback(req.socket.remoteAddress)) return false;
+  if (pathname === '/api/v1/desktop/config' && req.method === 'GET') {
+    json(res, 200, { ok: true, desktop: true, server: desktopBridge.getServer(), hasCert: desktopBridge.hasPinnedCert() });
+    return true;
+  }
+  if (pathname === '/api/v1/desktop/server' && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse((await readBody(req)) || '{}'); }
+    catch (e) { json(res, 400, { ok: false, error: 'bad json' }); return true; }
+    try {
+      const server = desktopBridge.setServer(body && body.server);
+      json(res, 200, { ok: true, server, hasCert: desktopBridge.hasPinnedCert() });
+    } catch (e) {
+      json(res, 400, { ok: false, error: String(e.message || e) });
+    }
+    return true;
+  }
+  if (pathname.startsWith('/api/v1/desktop/')) {
+    json(res, 404, { ok: false, error: 'no route' });
+    return true;
+  }
+  return false;
+}
+
 const handler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
+    if (desktopBridge) {
+      if (pathname === '/desktop-config.js') {
+        const cfg = JSON.stringify({ desktop: true, server: desktopBridge.getServer(), hasCert: desktopBridge.hasPinnedCert() });
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end('window.__QB_DESKTOP = ' + cfg + ';');
+        return;
+      }
+      if (await desktopApi(req, res, pathname)) return;
+      if (isLoopback(req.socket.remoteAddress) && pathname.startsWith('/api/') && desktopBridge.getServer()) {
+        if (desktopBridge.forward(req, res, url)) return;
+      }
+    }
     if (pathname.startsWith('/api/')) return await api(req, res, pathname);
     return serveStatic(req, res, pathname);
   } catch (e) {
