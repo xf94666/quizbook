@@ -23,6 +23,13 @@ namespace QuizBook
                 string profileDir = Path.Combine(local, "QuizBook\\browser-profile");
                 Directory.CreateDirectory(dataDir);
                 Directory.CreateDirectory(profileDir);
+                string version = "";
+                try
+                {
+                    string versionFile = Path.Combine(baseDir, "version.txt");
+                    if (File.Exists(versionFile)) version = File.ReadAllText(versionFile).Trim();
+                }
+                catch (Exception) { }
 
                 if (!ServerReady())
                 {
@@ -44,6 +51,9 @@ namespace QuizBook
                     psi.EnvironmentVariables["QUIZBOOK_HOST"] = "127.0.0.1";
                     psi.EnvironmentVariables["QUIZBOOK_NO_TLS"] = "1";
                     psi.EnvironmentVariables["QUIZBOOK_INVITE"] = "AUTO";
+                    psi.EnvironmentVariables["QUIZBOOK_DESKTOP"] = "1";
+                    psi.EnvironmentVariables["QUIZBOOK_PROFILE_DIR"] = profileDir;
+                    if (version.Length > 0) psi.EnvironmentVariables["QUIZBOOK_VERSION"] = version;
                     Process.Start(psi);
 
                     bool ok = false;

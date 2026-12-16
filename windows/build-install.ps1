@@ -40,6 +40,8 @@ Get-ChildItem (Join-Path $Root 'server') -Force | Where-Object { $_.Name -ne 'ce
 New-Item -ItemType Directory -Force -Path (Join-Path $AppDir 'tools') | Out-Null
 Copy-Item (Join-Path $Root 'tools\admin.mjs') (Join-Path $AppDir 'tools\admin.mjs') -Force
 Copy-Item (Join-Path $Root 'tools\feedback.mjs') (Join-Path $AppDir 'tools\feedback.mjs') -Force
+Copy-Item (Join-Path $PSScriptRoot 'apply-update.ps1') (Join-Path $AppDir 'tools\apply-update.ps1') -Force
+Copy-Item (Join-Path $Root 'android\version.txt') (Join-Path $AppDir 'version.txt') -Force
 Copy-Item $nodeExe (Join-Path $AppDir 'node.exe') -Force
 Copy-Item $nodeExe (Join-Path $NodeDir 'node.exe') -Force
 

@@ -1,0 +1,1 @@
+window.__QB_DESKTOP = null;

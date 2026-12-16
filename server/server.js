@@ -13,6 +13,7 @@ import { adminOverview, setUserRole, updateInvite } from './lib/admin.js';
 import { createFeedback, listFeedback, getFeedback, setFeedbackStatus } from './lib/feedback.js';
 import { openDb, dbPathOf } from './lib/db.js';
 import { migrateIfNeeded } from './lib/migrate.js';
+import { createDesktopUpdater } from './lib/desktop-update.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -26,6 +27,9 @@ const AUTH_MAX_FAILS = 15;
 const ACCOUNT_MAX_FAILS = 10;
 const authFails = new Map();
 const accountFails = new Map();
+const desktopUpdater = process.env.QUIZBOOK_DESKTOP === '1'
+  ? createDesktopUpdater({ root: ROOT })
+  : null;
 
 function isLoopback(addr) {
   const a = String(addr || '');
@@ -139,6 +143,24 @@ async function api(req, res, pathname) {
 
   if (pathname === '/api/v1/auth/status' && req.method === 'GET') {
     return json(res, 200, { ok: true, ...accountStatus(DATA) });
+  }
+
+  // Windows 桌面版本地更新接口：只在本机回环、桌面模式下可用，不需要登录
+  if (desktopUpdater && pathname.startsWith('/api/v1/desktop/')) {
+    if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: '仅本机可用' });
+    if (pathname === '/api/v1/desktop/update/check' && req.method === 'GET') {
+      return json(res, 200, await desktopUpdater.check());
+    }
+    if (pathname === '/api/v1/desktop/update/start' && req.method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(await readBody(req)) || {}; } catch (e) { body = {}; }
+      const r = await desktopUpdater.start(body && body.tag);
+      return json(res, r.ok ? 200 : 400, r);
+    }
+    if (pathname === '/api/v1/desktop/update/status' && req.method === 'GET') {
+      return json(res, 200, desktopUpdater.status());
+    }
+    return json(res, 404, { ok: false, error: 'no route', path: pathname });
   }
 
   if (pathname === '/api/v1/auth/register' && req.method === 'POST') {
@@ -360,6 +382,9 @@ const handler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
+    if (pathname === '/desktop-config.js' && desktopUpdater) {
+      return send(res, 200, 'window.__QB_DESKTOP = ' + JSON.stringify(desktopUpdater.config()) + ';', 'application/javascript; charset=utf-8');
+    }
     if (pathname.startsWith('/api/')) return await api(req, res, pathname);
     return serveStatic(req, res, pathname);
   } catch (e) {

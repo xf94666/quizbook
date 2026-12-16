@@ -42,8 +42,16 @@
   let viewer = null;        // 内置查看器状态
   let pendingUpdateAfterPermission = false;
   let pendingSharedCheck = false;
+  let desktopUpdatePoll = 0;
   const THEME_KEY = 'qb.theme.v1';
   const AUTO_UPDATE_KEY = 'qb.autoUpdate.v1';
+  const DESKTOP = window.__QB_DESKTOP || null;
+
+  function isDesktopApp() { return !!(DESKTOP && DESKTOP.desktop); }
+  function desktopCanUpdate() { return !!(isDesktopApp() && DESKTOP.canUpdate); }
+  function canCheckUpdate() {
+    return !!(QB.hasNative() && window.Native && window.Native.checkUpdate) || desktopCanUpdate();
+  }
 
   // ── 主题：默认浅色，可切深色 ──────────────────────────────
   function currentTheme() {
@@ -1182,6 +1190,7 @@
   function appVersion() {
     try {
       if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.4';
+      if (DESKTOP && DESKTOP.version) return DESKTOP.version;
     } catch (e) {}
     return '0.5.4';
   }
@@ -4490,7 +4499,10 @@
 
   function updateStatusText() {
     if (!updateInfo) return '启动时自动检查，也可以现在手动检查';
-    if (updateInfo.downloading) return '正在下载 v' + String(updateInfo.tag || '').replace(/^v/i, '') + '…';
+    if (updateInfo.downloading) {
+      const pct = Number(updateInfo.progress) || 0;
+      return desktopCanUpdate() ? '正在下载更新 ' + pct + '%' : '正在下载 v' + String(updateInfo.tag || '').replace(/^v/i, '') + '…';
+    }
     if (updateInfo.error) {
       return (updateInfo.hasUpdate ? '下载失败，可重试：' : '检查失败：') + updateInfo.error;
     }
@@ -4507,11 +4519,48 @@
     if (btn) btn.classList.toggle('hidden', !(updateInfo && updateInfo.hasUpdate) || !!updateInfo.downloading);
   }
 
-  function checkUpdate(quiet) {
-    if (!QB.hasNative() || !window.Native.checkUpdate) {
-      updateInfo = { ok: false, error: '网页预览不支持应用内安装，请用安卓包' };
+  function applyUpdateResult(res, autoDownload) {
+    if (!res || !res.ok) {
+      updateInfo = { ok: false, error: (res && res.error) || '网络错误' };
       refreshUpdateUI();
-      if (!quiet) toast('网页预览不支持应用内更新，请用安卓包');
+      if (!updateQuiet) toast('检查更新失败：' + ((res && res.error) || '网络错误'));
+      return;
+    }
+    updateInfo = res;
+    updateInfo.ok = true;
+    updateInfo.downloading = false;
+    refreshUpdateUI();
+    if (res.hasUpdate) {
+      toast('发现新版本 ' + res.tag + (autoDownload ? '，正在下载…' : '，点击立即更新'));
+      if (autoDownload && !updateAutoStarted) {
+        updateAutoStarted = true;
+        setTimeout(() => { if (updateInfo && updateInfo.hasUpdate && !updateInfo.downloading) startUpdateDownload(); }, 600);
+      }
+    } else if (!updateQuiet) {
+      toast('已是最新版本 ' + (res.current || appVersion()));
+    }
+  }
+
+  async function checkUpdate(quiet) {
+    if (desktopCanUpdate()) {
+      updateQuiet = !!quiet;
+      const el = $('updateStatus');
+      if (el) el.textContent = '正在检查更新…';
+      if (!quiet) toast('正在检查更新…');
+      try {
+        const res = await QB.api('/desktop/update/check');
+        applyUpdateResult(res, false);
+      } catch (e) {
+        updateInfo = { ok: false, error: e.message || '无法检查' };
+        refreshUpdateUI();
+        if (!quiet) toast('检查失败：' + (e.message || '无法检查'));
+      }
+      return;
+    }
+    if (!QB.hasNative() || !window.Native.checkUpdate) {
+      updateInfo = { ok: false, error: '网页预览不支持应用内更新' };
+      refreshUpdateUI();
+      if (!quiet) toast('网页预览不支持应用内更新');
       return;
     }
     updateQuiet = !!quiet;
@@ -4537,6 +4586,7 @@
 
   function startUpdateDownload() {
     if (!updateInfo || !updateInfo.hasUpdate || !updateInfo.url) { toast('没有可下载的更新'); return; }
+    if (desktopCanUpdate()) { startDesktopUpdate(); return; }
     if (!canInstallUpdates()) {
       pendingUpdateAfterPermission = true;
       openInstallPermissionModal();
@@ -4558,25 +4608,95 @@
     }
   }
 
-  window.__qbUpdate = function (res) {
-    if (!res || !res.ok) {
-      updateInfo = { ok: false, error: (res && res.error) || '网络错误' };
-      refreshUpdateUI();
-      if (!updateQuiet) toast('检查更新失败：' + ((res && res.error) || '网络错误'));
-      return;
+  function stopDesktopUpdatePoll() {
+    if (desktopUpdatePoll) {
+      clearInterval(desktopUpdatePoll);
+      desktopUpdatePoll = 0;
     }
-    updateInfo = res;
-    updateInfo.ok = true;
-    refreshUpdateUI();
-    if (res.hasUpdate) {
-      toast('发现新版本 ' + res.tag + '，正在下载…');
-      if (!updateAutoStarted) {
-        updateAutoStarted = true;
-        setTimeout(() => { if (updateInfo && updateInfo.hasUpdate && !updateInfo.downloading) startUpdateDownload(); }, 600);
+  }
+
+  function applyDesktopUpdateStatus(res) {
+    if (!res) return;
+    const pct = Math.max(0, Math.min(100, Number(res.progress) || 0));
+    const installing = res.status === 'installing' || res.status === 'done';
+    if (updateInfo) {
+      updateInfo.progress = pct;
+      if (res.tag) updateInfo.tag = res.tag;
+    }
+    const bar = $('upBar');
+    if (bar) bar.style.width = (installing ? 100 : pct) + '%';
+    const p = $('upPct');
+    const label = installing || pct >= 100 ? '下载完成，正在重启更新…' : '下载中 ' + pct + '%';
+    if (p) p.textContent = label;
+    const el = $('updateStatus');
+    if (el) el.textContent = installing || pct >= 100 ? '下载完成，正在重启更新…' : '正在下载更新 ' + pct + '%';
+  }
+
+  async function pollDesktopUpdate() {
+    try {
+      const res = await QB.api('/desktop/update/status');
+      if (!res || !res.ok) {
+        stopDesktopUpdatePoll();
+        if (updateInfo) { updateInfo.downloading = false; updateInfo.error = (res && res.error) || '更新服务返回异常'; }
+        refreshUpdateUI();
+        toast('更新失败：' + ((res && res.error) || '更新服务返回异常'));
+        return;
       }
-    } else if (!updateQuiet) {
-      toast('已是最新版本 ' + (res.current || appVersion()));
+      applyDesktopUpdateStatus(res);
+      if (res.status === 'error') {
+        stopDesktopUpdatePoll();
+        if (updateInfo) { updateInfo.downloading = false; updateInfo.error = res.error || '更新失败'; }
+        refreshUpdateUI();
+        toast('更新失败：' + (res.error || '更新失败'));
+      } else if (res.status === 'installing' || res.status === 'done') {
+        stopDesktopUpdatePoll();
+        if (updateInfo) updateInfo.downloading = false;
+      }
+    } catch (e) {
+      // 更新脚本会先停掉旧服务，正在重启时请求断开是正常现象
+      stopDesktopUpdatePoll();
+      if (updateInfo) { updateInfo.downloading = false; updateInfo.progress = 100; }
+      const el = $('updateStatus');
+      if (el) el.textContent = '正在重启更新…';
     }
+  }
+
+  async function startDesktopUpdate() {
+    if (!updateInfo || !updateInfo.hasUpdate) { toast('没有可下载的更新'); return; }
+    updateInfo.downloading = true;
+    updateInfo.progress = 0;
+    updateInfo.error = '';
+    refreshUpdateUI();
+    openModal('<h3>正在下载更新</h3><div class="sub">' + esc(updateInfo.tag) + '</div>' +
+      '<div class="bar" style="margin:16px 0"><i id="upBar" style="width:0%"></i></div>' +
+      '<div class="hint" id="upPct">0%</div>' +
+      '<div class="hint">下载完成后会自动重启并应用更新，本机资料与配置会保留。</div>');
+    try {
+      const res = await QB.api('/desktop/update/start', { method: 'POST', body: { tag: updateInfo.tag } });
+      if (!res || !res.ok) {
+        updateInfo.downloading = false;
+        updateInfo.error = (res && res.error) || '更新失败';
+        refreshUpdateUI();
+        toast('更新失败：' + updateInfo.error);
+        return;
+      }
+      applyDesktopUpdateStatus(res);
+      if (res.status === 'downloading') {
+        stopDesktopUpdatePoll();
+        desktopUpdatePoll = setInterval(pollDesktopUpdate, 500);
+      } else if (res.status === 'installing' || res.status === 'done') {
+        if (updateInfo) updateInfo.downloading = false;
+      }
+    } catch (e) {
+      updateInfo.downloading = false;
+      updateInfo.error = e.message || '更新失败';
+      refreshUpdateUI();
+      toast('更新失败：' + updateInfo.error);
+    }
+  }
+
+  window.__qbUpdate = function (res) {
+    applyUpdateResult(res, true);
   };
   window.__qbUpdateProgress = function (pct) {
     const bar = $('upBar');
@@ -6198,7 +6318,7 @@
   function lanManualHtml() {
     const head = lanHead('手动输入地址', '', '');
     const html = '<div class="lan-card">' +
-      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.31.239:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
+      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.10:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
       '<div class="hint">在对方设备「局域网同步」的本机地址那一行抄过来。手机之间一般是 192.168.x.x:8787。</div>' +
       '</div>' +
       '<div class="lan-actions"><button class="btn" data-act="lan-back-home">返回</button>' +
@@ -6879,7 +6999,7 @@
   function initSync() {
     showTab('files');
     syncFiles(true);
-    if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);
+    if (autoUpdateEnabled() && canCheckUpdate()) setTimeout(() => checkUpdate(true), 2500);
   }
 
   // 把还留在网页数据库里的老资料搬到 docs/，只跑一次
@@ -6915,13 +7035,13 @@
     // 垃圾站只留 30 天，启动时先清一遍过期的
     const purgedTrash = pruneTrash();
     if (purgedTrash) save();
-    logLine('I', '启动 v' + appVersion() + ' · ' + (QB.hasNative() ? '安卓' : '网页') +
+    logLine('I', '启动 v' + appVersion() + ' · ' + (QB.hasNative() ? '安卓' : (isDesktopApp() ? 'Windows' : '网页')) +
       ' · ' + (isLoggedIn() ? '账号 ' + currentUser.name : '本机模式') +
       ' · 资料 ' + (db.filesCache || []).length + ' 份 / 记录 ' + (db.records || []).length + ' 条');
     // 老资料还在网页数据库里：闲下来时搬到文件系统，搬完就能删掉那套猜谜逻辑
     setTimeout(() => { migrateToFiles(); }, 1200);
     setTimeout(maybeOpenSharedImport, 500);
-    if (autoUpdateEnabled() && QB.hasNative() && window.Native.checkUpdate) setTimeout(() => checkUpdate(true), 2500);
+    if (autoUpdateEnabled() && canCheckUpdate()) setTimeout(() => checkUpdate(true), 2500);
     // 电脑端（页面由 tools/lan-host.mjs 提供）：启动时接上本机服务，记录一变就镜像过去
     if (lanIsHostPage()) lanHostProbe().then(() => lanHostCheckStore());
   }

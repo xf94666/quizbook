@@ -197,7 +197,7 @@ node tools/admin.mjs invite-code ABC123      # 换一个邀请码
 
 两台设备连同一个 Wi-Fi（同一局域网），不经过互联网，直接点对点传记录和资料。
 
-1. 两边都打开「我的 → 局域网同步」。这一页只有两块：**本机**（允许被发现开关、配对码、本机地址、对外名称）和 **附近设备**。进页面会自动打开「允许被发现」，本机地址会显示成 `192.168.31.129:8787` 这样。
+1. 两边都打开「我的 → 局域网同步」。这一页只有两块：**本机**（允许被发现开关、配对码、本机地址、对外名称）和 **附近设备**。进页面会自动打开「允许被发现」，本机地址会显示成 `192.168.1.10:8787` 这样。
 2. 在「附近设备」点右上「搜索」，同一 Wi-Fi 下开着这台设备的手机/电脑会列出来（UDP 8738 广播，应答里只有名字、账户名和端口，不带配对码）。搜不到就点最下面「手动输入地址」，抄对方的本机地址进去。
 3. 点某台设备，进入「连接到「设备名」」面板：
    - 选发送方式：「从它接收」（把对方的数据拿到本机）或「发送给它」（把这台的数据送过去）；
@@ -265,6 +265,8 @@ App 读 `https://api.github.com/repos/xf94666/test/releases/latest`，取 tag �
 
 Android 8 及以上，第一次更新前需要在「我的 → 安装更新权限」里允许安装未知应用，否则系统会拦下安装器。小米/红米在安装时还可能依次提示「未查询到 ICP 备案」和「未经安全检测」，按提示点继续并勾选“已了解”即可，这是系统侧载确认，App 不能跳过。
 
+Windows 桌面版也走 GitHub Releases 做应用内更新：启动后自动检查（可在「我的 → 版本与更新」手动检查），读取最新 release 的 tag，并选择名称含 Windows 的 `.zip` 资产（优先 `QuizBook-Windows.zip`，现有 `QuizBook-0.5.4-Windows.zip` 也兼容）。点击「立即更新」后由本地服务下载到 `%LOCALAPPDATA%\QuizBook\updates`，校验文件大小和 GitHub 提供的 SHA-256 digest，再调用 `tools/apply-update.ps1` 关闭旧本地服务与专用浏览器窗口、解压覆盖安装目录并重新启动。更新不会动 `%LOCALAPPDATA%\QuizBook\data` 和 `browser-profile`，资料与登录配置都会保留。桌面更新接口只在 `QUIZBOOK_DESKTOP=1` 的本机回环服务中启用，不需要登录。
+
 ## 分支
 
 按 `docs/开发与分支规范.md` 走：功能改动从主线切 `feature/*` 分支，在分支上开发并跑测试，再通过 PR 合并回 `main`；`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号在发版时统一升一次，功能分支不要改版本号。
@@ -292,5 +294,5 @@ quizbook-feedback pull --out feedback-inbox
 quizbook-feedback logout
 ```
 
-- Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。
+- Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。构建时会写入 `version.txt` 并打包 `tools/apply-update.ps1`，支持应用内从 GitHub Releases 检查、下载并覆盖更新；发版时将 Windows zip 上传到对应 Release 即可（CLI 不发布）。
 - 测试：`node tests/feedback-test.mjs`（15/15）、`node tests/feedback-cli-test.mjs`（10/10）、`node tests/feedback-ui-test.mjs`（13/13）。
