@@ -649,11 +649,14 @@
       (saveBtn ? '<button class="btn primary" data-act="draft-save">保存修改</button>' : '') + '</div>');
   }
 
-  // ── 运行日志：写到本机 files/logs/，保留 30 天，单日 512 KB ──────────
+  // ── 运行日志：本机保留 30 天，单日 1 MB（超出留最新 512 KB）──────────
   // 只记"发生了什么"，不记资料内容，避免隐私泄漏；同一句话短时间内重复只留一条。
   let lastLogMsg = '';
   let lastLogAt = 0;
-  const clientLogs = [];   // 反馈用：最近运行日志（只在内存里，最多 240 条）
+  const LOG_MEM_MAX = 1200;
+  const LOG_FEEDBACK_DAYS = 7;
+  const LOG_FEEDBACK_MAX = 500000;
+  const clientLogs = [];   // 反馈用：最近运行日志（只在内存里兜底，最多 1200 条）
   function logsNative() {
     return !!(QB.hasNative() && window.Native && Native.logLine && Native.logRead && Native.logInfo);
   }
@@ -664,10 +667,10 @@
       if (text === lastLogMsg && now - lastLogAt < 600) return;
       lastLogMsg = text;
       lastLogAt = now;
-      const safe = text.slice(0, 500);
+      const safe = text.slice(0, 1000);
       clientLogs.push({ t: now, l: String(level || 'I'), m: safe });
-      if (clientLogs.length > 240) clientLogs.splice(0, clientLogs.length - 240);
-      if (logsNative()) Native.logLine(String(level || 'I'), text.slice(0, 800));
+      if (clientLogs.length > LOG_MEM_MAX) clientLogs.splice(0, clientLogs.length - LOG_MEM_MAX);
+      if (logsNative()) Native.logLine(String(level || 'I'), text.slice(0, 1200));
     } catch (e) {}
   }
   function initLogCapture() {
@@ -678,11 +681,37 @@
       const r = e.reason;
       logLine('E', 'Promise ' + (r && (r.message || r) || ''));
     });
-    const raw = console.error;
+    window.addEventListener('offline', function () { logLine('W', '网络已断开'); });
+    window.addEventListener('online', function () { logLine('I', '网络已恢复'); });
+    const rawError = console.error;
     console.error = function () {
       try { logLine('E', Array.prototype.join.call(arguments, ' ')); } catch (x) {}
-      raw.apply(console, arguments);
+      rawError.apply(console, arguments);
     };
+    const rawWarn = console.warn;
+    console.warn = function () {
+      try { logLine('W', Array.prototype.join.call(arguments, ' ')); } catch (x) {}
+      rawWarn.apply(console, arguments);
+    };
+    // 所有接口失败统一留一条，排查时不用猜是哪个请求断了
+    if (QB && typeof QB.api === 'function' && !QB.api.__qbLogged) {
+      const rawApi = QB.api;
+      const wrapped = async function (path, opt) {
+        try {
+          return await rawApi(path, opt);
+        } catch (e) {
+          try {
+            const cleanPath = String(path || '').split('?')[0];
+            const method = String((opt && opt.method) || 'GET').toUpperCase();
+            const status = e && e.status ? ' HTTP ' + e.status : '';
+            logLine('W', '接口失败 ' + method + ' ' + cleanPath + status + ' · ' + ((e && e.message) || '未知错误'));
+          } catch (x) {}
+          throw e;
+        }
+      };
+      wrapped.__qbLogged = true;
+      QB.api = wrapped;
+    }
   }
 
   // ── 本机文件：安卓上就是 docs/ 里的真文件，网页版退回 IndexedDB ──────
@@ -1024,6 +1053,7 @@
         return;
       }
       await enterUser(r.token, r.user, true);
+      logLine('I', mode === 'register' ? '注册成功并进入账号' : '登录成功');
       toast(mode === 'register' ? '已创建「' + r.user.name + '」，资料只属于这个账号' : '欢迎回来，' + r.user.name);
     } catch (e) {
       toast(e && e.status ? (e.message || '操作失败') : '连不上服务器：' + ((e && e.message) || '请检查地址和端口'));
@@ -1167,6 +1197,7 @@
       const user = r.user || Object.assign({}, currentUser, { mustChangePassword: false });
       document.body.classList.remove('auth-mode');
       await enterUser(authToken, user, true);
+      logLine('I', '密码已修改（初始密码）');
       toast('密码已修改，以后用新密码登录');
     } catch (e) {
       toast((e && e.message) || '修改失败');
@@ -1203,6 +1234,7 @@
     if (currentUser && currentUser.id && currentUser.id !== 'local') forgetSavedAccount(currentUser.id, nativeServerNow());
     clearAuth();
     await enterLocal();
+    logLine('I', '退出登录，回到本机模式');
     toast(old ? '已退出 ' + old + '，回到本机模式' : '已退出登录');
   }
 
@@ -1369,14 +1401,14 @@
     if (!logsNative()) { toast('网页版没有运行日志'); return; }
     try {
       const info = JSON.parse(Native.logInfo() || '{}');
-      const data = JSON.parse(Native.logRead(300) || '{}');
+      const data = JSON.parse(Native.logRead(800) || '{}');
       const txt = String(data.text || '').trim();
       openModal('<h3>运行日志</h3>' +
         '<div class="sub">最近 ' + (Number(data.days) || 30) + ' 天 · ' +
         ((Number(info.files) || 0) + ' 个文件 · ' + esc(fmtSize(Number(info.size) || 0))) + '</div>' +
         '<div class="path-box"><b>位置</b><div class="path-text">' + esc(String(data.path || info.path || '')) + '</div></div>' +
         '<div class="log-view">' + esc(txt || '还没有日志') + '</div>' +
-        '<div class="hint">只记运行步骤和报错，不记资料正文。单日文件超过 512 KB 时只保留最新一半，30 天前的自动删除。</div>' +
+        '<div class="hint">只记运行步骤和报错，不记资料正文。保留最近 30 天，单日文件超过 1 MB 时只留最新 512 KB，30 天前的自动删除。</div>' +
         '<div class="actions">' +
         '<button class="btn" data-act="close-modal">关闭</button>' +
         '<button class="btn" data-act="logs-refresh">刷新</button>' +
@@ -1578,6 +1610,7 @@
       accountSwitchOpen = false;
       accountManage = false;
       await enterUser(target.token, r.user, true);
+      logLine('I', '已切换账号');
       toast('已切换到 ' + r.user.name);
     } catch (e) {
       QB.setToken(prevToken);
@@ -1725,6 +1758,7 @@
       lanPushAccountMeta();
       renderSideUser(currentUser);
       closeModal();
+      logLine('I', '账号名已修改');
       toast('账号已改为 ' + currentUser.name);
       render();
     } catch (e) {
@@ -1760,6 +1794,7 @@
       if (r.user) currentUser = r.user;
       saveAuth();
       closeModal();
+      logLine('I', '登录密码已修改');
       toast('密码已修改，下次登录用新密码');
       if (tab === 'me') render();
     } catch (e) {
@@ -2005,27 +2040,44 @@
     };
   }
 
+  function feedbackLogStamp(ts) {
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
   function feedbackLogsText() {
-    const lines = clientLogs.map((x) => {
-      const d = new Date(x.t);
-      const hh = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-      return hh + ' [' + x.l + '] ' + x.m;
-    });
+    const lines = clientLogs.map((x) => feedbackLogStamp(x.t) + ' [' + x.l + '] ' + x.m);
+    let deviceText = '';
     if (logsNative()) {
       try {
-        const data = JSON.parse(Native.logRead(200) || '{}');
-        const txt = String(data.text || '').trim();
-        if (txt) lines.unshift('--- 设备日志 ---\n' + txt.slice(-60000));
-      } catch (e) {}
+        const raw = window.Native.logRecent
+          ? Native.logRecent(LOG_FEEDBACK_DAYS, 5000)
+          : Native.logRead(2000);
+        const data = JSON.parse(raw || '{}');
+        deviceText = String(data.text || '').trim();
+      } catch (e) {
+        logLine('W', '读取设备日志失败：' + ((e && e.message) || '未知错误'));
+      }
     }
-    return lines.join('\n').slice(-120000);
+    const parts = [];
+    if (logsNative()) {
+      parts.push('生成时间：' + feedbackLogStamp(Date.now()) +
+        '；设备最多保留 30 天，本包附带最近 ' + LOG_FEEDBACK_DAYS + ' 天日志');
+      if (deviceText) parts.push('--- 设备日志（最近 ' + LOG_FEEDBACK_DAYS + ' 天）---\n' + deviceText);
+      else if (lines.length) parts.push('--- 本次会话日志 ---\n' + lines.join('\n'));
+    } else {
+      parts.push('生成时间：' + feedbackLogStamp(Date.now()) + '；网页版仅附本次会话日志');
+      if (lines.length) parts.push('--- 本次会话日志 ---\n' + lines.join('\n'));
+    }
+    return parts.join('\n').slice(-LOG_FEEDBACK_MAX);
   }
 
   function openFeedback() {
     if (!isLoggedIn()) { toast('登录后才能发送问题反馈'); return; }
     logLine('I', '打开问题反馈');
     openModal('<h3>问题反馈</h3>' +
-      '<div class="sub">发给管理员排查用；会自动附带当前页面、设备和最近运行日志，不含资料正文和密码。</div>' +
+      '<div class="sub">发给管理员排查用；自动附带最近 7 天运行日志（最多 512 KB），不含资料正文和密码。</div>' +
       '<div class="field"><label>问题类型</label><select id="fbCategory" class="text">' +
       '<option value="ui">界面显示</option><option value="feature">功能异常</option><option value="other">其他</option></select></div>' +
       '<div class="field"><label>情况描述</label><textarea id="fbMessage" class="text" rows="5" maxlength="2000" placeholder="看到什么不对的地方？在哪个页面？怎么操作出现的？"></textarea></div>' +
@@ -2059,6 +2111,7 @@
       toast('反馈已发送，管理员会看到');
     } catch (e) {
       if (btn) { btn.disabled = false; btn.textContent = '发送给管理员'; }
+      logLine('W', '反馈发送失败：' + ((e && e.message) || '未知错误'));
       toast((e && e.message) || '发送失败');
     }
   }
@@ -2094,8 +2147,8 @@
       '<button data-act="set-theme" data-theme="light" class="' + (theme === 'light' ? 'on' : '') + '">浅色</button>' +
       '<button data-act="set-theme" data-theme="dark" class="' + (theme === 'dark' ? 'on' : '') + '">深色</button>' +
       '</div></div>' +
-      (logged ? meRow('info', '问题反馈', '界面或功能有问题，发给管理员；自动附带最近运行日志', 'open-feedback', '') : '') +
-      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 512 KB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
+      (logged ? meRow('info', '问题反馈', '界面或功能有问题，发给管理员；自动附带最近 7 天运行日志', 'open-feedback', '') : '') +
+      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 1 MB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
       meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
       '</div>' +
       meSection('数据与存储') +
@@ -2553,6 +2606,7 @@
     if (categoryNames().indexOf(name) >= 0) { toast('这个分类已经存在'); if (input) input.focus(); return; }
     ensureCategory(name);
     save();
+    logLine('I', '创建分类：' + name);
     rerenderCategoryManager({ focusCreate: true });
     toast('分类已创建');
   }
@@ -3622,6 +3676,7 @@
       if (tab === 'files') renderFiles();
       return true;
     } catch (e) {
+      logLine('W', '保存资料失败：' + f.name + ' · ' + ((e && e.message) || '未知错误'));
       toast('保存失败：' + e.message);
       return false;
     }
@@ -4690,6 +4745,7 @@
     if (!res || !res.ok) {
       updateInfo = { ok: false, error: (res && res.error) || '网络错误' };
       refreshUpdateUI();
+      logLine('W', '检查更新失败：' + updateInfo.error);
       if (!updateQuiet) toast('检查更新失败：' + ((res && res.error) || '网络错误'));
       return;
     }
@@ -5231,6 +5287,7 @@
       clearDraft();
       closeModal();
       renderRecords();
+      logLine('I', (id ? '记录已更新' : '记录已保存') + ' · ' + (category || '未分类') + ' · ' + content.length + ' 字');
       toast(id ? '记录已更新' : '记录已保存');
       return;
     }
@@ -5242,6 +5299,7 @@
       db.records = (db.records || []).filter((x) => x.id !== id);
       db.trashCache.unshift(Object.assign({}, rec, { kind: 'record', trashed: true, trashedAt: new Date().toISOString() }));
       save();
+      logLine('I', '移入垃圾站记录 · ' + (rec.category || '未分类'));
       closeModal();
       renderRecords();
       toast('已移入垃圾站，可在「我的」里还原');
