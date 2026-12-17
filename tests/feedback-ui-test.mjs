@@ -1,4 +1,4 @@
-// 问题反馈界面端到端：成员在「我的」提交并自动附带日志，管理员整页查看并标记已处理。
+// 问题反馈界面端到端：成员提交、查看自己的记录，管理员受理、记录修改项并完成。
 // 跑法：node tests/feedback-ui-test.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -141,31 +141,55 @@ try {
   await sleep(500);
   check('成员「我的」有问题反馈入口', !!await B.evalJs(`!!document.querySelector('[data-act="open-feedback"]')`));
   await B.click('[data-act="open-feedback"]');
-  check('点开反馈弹窗', await waitFor(B, `!!document.querySelector('#fbMessage') && !document.getElementById('modal').classList.contains('hidden')`));
+  check('点开问题反馈整页并显示新建按钮', await waitFor(B, `!!document.querySelector('[data-act="tickets-new"]') && document.getElementById('view').innerText.includes('问题反馈')`));
+  await B.click('[data-act="tickets-new"]');
+  check('点开新建反馈弹窗', await waitFor(B, `!!document.querySelector('#fbMessage') && !document.getElementById('modal').classList.contains('hidden')`));
   await B.evalJs(`(() => { document.querySelector('#fbMessage').value = '手机上按钮被挡住了'; document.querySelector('#fbCategory').value = 'ui'; return true; })()`);
   await B.click('[data-act="feedback-submit"]');
-  check('提交后提示已发送', await waitFor(B, `/反馈已发送/.test(document.getElementById('toast').innerText)`), await B.body());
-  await sleep(300);
+  check('提交后提示已提交', await waitFor(B, `/已提交/.test(document.getElementById('toast').innerText)`), await B.body());
+  check('自己的提交记录显示待受理', await waitFor(B, `document.getElementById('view').innerText.includes('手机上按钮被挡住了') && document.getElementById('view').innerText.includes('待受理')`), await B.body());
   const list = await api('/api/v1/admin/feedback', { token: boss.token });
   check('服务器收到反馈且带日志', list.status === 200 && list.json.total === 1 && list.json.unread === 1, JSON.stringify(list.json));
   const detail = await api('/api/v1/admin/feedback/' + list.json.items[0].id, { token: boss.token });
   check('自动附带页面切换日志', /页面：/.test(detail.json.feedback.logs || ''), (detail.json.feedback.logs || '').slice(0, 300));
+
+  await B.click('[data-act="tickets-open"]');
+  check('成员能查看自己的提交详情', await waitFor(B, `document.getElementById('modal').innerText.includes('手机上按钮被挡住了') && document.getElementById('modal').innerText.includes('待受理')`));
+  await B.click('#modal [data-act="close-modal"]');
+  await B.click('[data-act="tickets-back"]');
+  check('左上角返回到我的页', await waitFor(B, `!!document.querySelector('[data-act="open-feedback"]')`));
 
   await A.click('[data-tab="me"]');
   await sleep(400);
   await A.click('[data-act="open-admin"]');
   await waitFor(A, `!!document.querySelector('#view .invite-code')`);
   check('管理员整页能看到用户反馈块', await waitFor(A, `document.getElementById('view').innerText.includes('用户反馈') && document.getElementById('view').innerText.includes('手机上按钮被挡住了')`), await A.body());
-  check('管理页显示反馈条数和未读数', (await A.body()).includes('1 条 · 未读 1'), await A.body());
+  check('管理页显示待受理条数', (await A.body()).includes('1 条 · 待受理 1'), await A.body());
   check('打开反馈详情时不是替换掉管理页', await A.evalJs(`document.getElementById('modal').classList.contains('hidden')`));
   await A.click('[data-act="admin-feedback-open"]');
-  check('详情弹窗显示完整描述和日志', await waitFor(A, `document.getElementById('modal').innerText.includes('手机上按钮被挡住了') && document.getElementById('modal').innerText.includes('最近运行日志') && document.getElementById('modal').innerText.includes('页面：')`), '');
-  await A.shot('feedback-admin-detail.png');
-  await A.click('[data-act="admin-feedback-status"]');
-  check('标记已处理后关闭弹窗并刷新管理页', await waitFor(A, `document.getElementById('modal').classList.contains('hidden') && document.getElementById('view').innerText.includes('已处理')`), await A.body());
+  check('详情弹窗显示完整描述和日志', await waitFor(A, `document.getElementById('modal').innerText.includes('手机上按钮被挡住了') && document.getElementById('modal').innerText.includes('最近运行日志') && document.getElementById('modal').innerText.includes('待受理')`), '');
+  await A.click('#modal [data-act="admin-feedback-status"][data-status="processing"]');
+  check('管理员开始处理后显示处理中', await waitFor(A, `!document.getElementById('modal').classList.contains('hidden') && document.getElementById('modal').innerText.includes('处理中')`), await A.body());
+  await A.evalJs(`(() => { document.querySelector('#fbUpdateText').value = '调整了按钮位置并重新打包'; return true; })()`);
+  await A.click('#modal [data-act="admin-feedback-update"]');
+  check('添加修改项后弹窗里能看到', await waitFor(A, `document.getElementById('modal').innerText.includes('调整了按钮位置并重新打包') && document.getElementById('modal').innerText.includes('处理中')`), await A.body());
+  await A.click('#modal [data-act="admin-feedback-status"][data-status="done"]');
+  check('标记完成后弹窗显示已完成', await waitFor(A, `document.getElementById('modal').innerText.includes('已完成')`), await A.body());
+  await A.click('#modal [data-act="close-modal"]');
+  check('管理页已更新为已完成', await waitFor(A, `document.getElementById('view').innerText.includes('已完成')`), await A.body());
   check('管理页仍是整页而不是弹窗', await A.evalJs(`!!document.querySelector('#view .invite-code')`));
   const after = await api('/api/v1/admin/feedback', { token: boss.token });
-  check('服务器状态已变成 done', after.json.items[0].status === 'done' && after.json.unread === 0, JSON.stringify(after.json));
+  check('服务器状态已变成 done 且保存修改项',
+    after.json.items[0].status === 'done' && after.json.unread === 0 && after.json.items[0].updateCount === 1 && after.json.processing === 0,
+    JSON.stringify(after.json));
+
+  await B.click('[data-act="open-feedback"]');
+  await waitFor(B, `document.getElementById('view').innerText.includes('已完成')`);
+  await B.click('[data-act="tickets-open"]');
+  check('成员能看到已完成状态和修改项',
+    await waitFor(B, `document.getElementById('modal').innerText.includes('已完成') && document.getElementById('modal').innerText.includes('调整了按钮位置并重新打包')`),
+    await B.body());
+  await B.shot('feedback-member-detail.png');
 
   check('两个页面都没有 JS 异常', A.errors.length === 0 && B.errors.length === 0, A.errors.concat(B.errors).join(' | '));
 } catch (e) {

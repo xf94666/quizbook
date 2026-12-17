@@ -24,6 +24,9 @@
   let adminInfo = null;     // 管理面板最后一次读到的账号/邀请码（只对管理员有值）
   let adminFeedback = null; // 管理员页读到的反馈列表
   let adminOpen = false;    // 管理是「我的」里的一个整页，不是弹窗
+  let ticketsOpen = false;  // 问题反馈整页：查看自己的提交记录
+  let myTickets = null;     // 当前账号自己的反馈工单列表
+  let ticketsError = '';
   let syncTimer = 0;
   let syncBusy = false;
   let commonStarted = false;
@@ -649,11 +652,14 @@
       (saveBtn ? '<button class="btn primary" data-act="draft-save">保存修改</button>' : '') + '</div>');
   }
 
-  // ── 运行日志：写到本机 files/logs/，保留 30 天，单日 512 KB ──────────
+  // ── 运行日志：本机保留 30 天，单日 1 MB（超出留最新 512 KB）──────────
   // 只记"发生了什么"，不记资料内容，避免隐私泄漏；同一句话短时间内重复只留一条。
   let lastLogMsg = '';
   let lastLogAt = 0;
-  const clientLogs = [];   // 反馈用：最近运行日志（只在内存里，最多 240 条）
+  const LOG_MEM_MAX = 1200;
+  const LOG_FEEDBACK_DAYS = 7;
+  const LOG_FEEDBACK_MAX = 500000;
+  const clientLogs = [];   // 反馈用：最近运行日志（只在内存里兜底，最多 1200 条）
   function logsNative() {
     return !!(QB.hasNative() && window.Native && Native.logLine && Native.logRead && Native.logInfo);
   }
@@ -664,10 +670,10 @@
       if (text === lastLogMsg && now - lastLogAt < 600) return;
       lastLogMsg = text;
       lastLogAt = now;
-      const safe = text.slice(0, 500);
+      const safe = text.slice(0, 1000);
       clientLogs.push({ t: now, l: String(level || 'I'), m: safe });
-      if (clientLogs.length > 240) clientLogs.splice(0, clientLogs.length - 240);
-      if (logsNative()) Native.logLine(String(level || 'I'), text.slice(0, 800));
+      if (clientLogs.length > LOG_MEM_MAX) clientLogs.splice(0, clientLogs.length - LOG_MEM_MAX);
+      if (logsNative()) Native.logLine(String(level || 'I'), text.slice(0, 1200));
     } catch (e) {}
   }
   function initLogCapture() {
@@ -678,11 +684,37 @@
       const r = e.reason;
       logLine('E', 'Promise ' + (r && (r.message || r) || ''));
     });
-    const raw = console.error;
+    window.addEventListener('offline', function () { logLine('W', '网络已断开'); });
+    window.addEventListener('online', function () { logLine('I', '网络已恢复'); });
+    const rawError = console.error;
     console.error = function () {
       try { logLine('E', Array.prototype.join.call(arguments, ' ')); } catch (x) {}
-      raw.apply(console, arguments);
+      rawError.apply(console, arguments);
     };
+    const rawWarn = console.warn;
+    console.warn = function () {
+      try { logLine('W', Array.prototype.join.call(arguments, ' ')); } catch (x) {}
+      rawWarn.apply(console, arguments);
+    };
+    // 所有接口失败统一留一条，排查时不用猜是哪个请求断了
+    if (QB && typeof QB.api === 'function' && !QB.api.__qbLogged) {
+      const rawApi = QB.api;
+      const wrapped = async function (path, opt) {
+        try {
+          return await rawApi(path, opt);
+        } catch (e) {
+          try {
+            const cleanPath = String(path || '').split('?')[0];
+            const method = String((opt && opt.method) || 'GET').toUpperCase();
+            const status = e && e.status ? ' HTTP ' + e.status : '';
+            logLine('W', '接口失败 ' + method + ' ' + cleanPath + status + ' · ' + ((e && e.message) || '未知错误'));
+          } catch (x) {}
+          throw e;
+        }
+      };
+      wrapped.__qbLogged = true;
+      QB.api = wrapped;
+    }
   }
 
   // ── 本机文件：安卓上就是 docs/ 里的真文件，网页版退回 IndexedDB ──────
@@ -694,6 +726,8 @@
   // 本次会话里还活着的 blob 地址：blob URL 只能在创建它的页面里用
   const liveBlobUrls = new Set();
   const DOC_CHUNK = 1024 * 1024;
+  const MAX_FILE_BYTES = 200 * 1024 * 1024;
+  const MAX_FILE_LABEL = '200MB';
   // 读出来的内容留一份在内存，PDF 来回翻不用每次重读几十 MB
   const blobCache = new Map();
 
@@ -1024,6 +1058,7 @@
         return;
       }
       await enterUser(r.token, r.user, true);
+      logLine('I', mode === 'register' ? '注册成功并进入账号' : '登录成功');
       toast(mode === 'register' ? '已创建「' + r.user.name + '」，资料只属于这个账号' : '欢迎回来，' + r.user.name);
     } catch (e) {
       toast(e && e.status ? (e.message || '操作失败') : '连不上服务器：' + ((e && e.message) || '请检查地址和端口'));
@@ -1100,6 +1135,9 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
     authToken = token;
     currentUser = user;
     adminInfo = null;
@@ -1167,6 +1205,7 @@
       const user = r.user || Object.assign({}, currentUser, { mustChangePassword: false });
       document.body.classList.remove('auth-mode');
       await enterUser(authToken, user, true);
+      logLine('I', '密码已修改（初始密码）');
       toast('密码已修改，以后用新密码登录');
     } catch (e) {
       toast((e && e.message) || '修改失败');
@@ -1181,6 +1220,9 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
     currentUser = { id: 'local', name: '本机', groupName: '本机资料' };
     authToken = '';
     syncInfo = null;
@@ -1203,6 +1245,7 @@
     if (currentUser && currentUser.id && currentUser.id !== 'local') forgetSavedAccount(currentUser.id, nativeServerNow());
     clearAuth();
     await enterLocal();
+    logLine('I', '退出登录，回到本机模式');
     toast(old ? '已退出 ' + old + '，回到本机模式' : '已退出登录');
   }
 
@@ -1222,6 +1265,9 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
     markTab(name);
     logLine('I', '页面：' + name);
     render();
@@ -1231,6 +1277,7 @@
     if (authScreen) return;
     if (accountSettingsOpen) renderAccountSettings();
     else if (accountSwitchOpen) renderAccountSwitch();
+    else if (ticketsOpen) renderTickets();
     else if (adminOpen && isAdminUser()) renderAdminPanel();
     else if (tab === 'records') renderRecords();
     else if (tab === 'me') renderMe();
@@ -1247,9 +1294,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.5';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.6';
     } catch (e) {}
-    return '0.5.5';
+    return '0.5.6';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1365,18 +1412,24 @@
     } catch (e) { return '查看'; }
   }
 
+  // 日志文件按时间正序保存；弹窗里最新一条放最上面，反馈日志包仍留正序
+  function logNewestFirst(txt) {
+    const lines = String(txt || '').trim().split(/\r?\n/).filter(Boolean);
+    return lines.reverse().join('\n');
+  }
+
   async function openLogs() {
     if (!logsNative()) { toast('网页版没有运行日志'); return; }
     try {
       const info = JSON.parse(Native.logInfo() || '{}');
-      const data = JSON.parse(Native.logRead(300) || '{}');
-      const txt = String(data.text || '').trim();
+const data = JSON.parse(Native.logRead(800) || '{}');
+      const txt = logNewestFirst(data.text);
       openModal('<h3>运行日志</h3>' +
         '<div class="sub">最近 ' + (Number(data.days) || 30) + ' 天 · ' +
         ((Number(info.files) || 0) + ' 个文件 · ' + esc(fmtSize(Number(info.size) || 0))) + '</div>' +
         '<div class="path-box"><b>位置</b><div class="path-text">' + esc(String(data.path || info.path || '')) + '</div></div>' +
         '<div class="log-view">' + esc(txt || '还没有日志') + '</div>' +
-        '<div class="hint">只记运行步骤和报错，不记资料正文。单日文件超过 512 KB 时只保留最新一半，30 天前的自动删除。</div>' +
+        '<div class="hint">只记运行步骤和报错，不记资料正文。保留最近 30 天，单日文件超过 1 MB 时只留最新 512 KB，30 天前的自动删除。</div>' +
         '<div class="actions">' +
         '<button class="btn" data-act="close-modal">关闭</button>' +
         '<button class="btn" data-act="logs-refresh">刷新</button>' +
@@ -1578,6 +1631,7 @@
       accountSwitchOpen = false;
       accountManage = false;
       await enterUser(target.token, r.user, true);
+      logLine('I', '已切换账号');
       toast('已切换到 ' + r.user.name);
     } catch (e) {
       QB.setToken(prevToken);
@@ -1725,6 +1779,7 @@
       lanPushAccountMeta();
       renderSideUser(currentUser);
       closeModal();
+      logLine('I', '账号名已修改');
       toast('账号已改为 ' + currentUser.name);
       render();
     } catch (e) {
@@ -1760,6 +1815,7 @@
       if (r.user) currentUser = r.user;
       saveAuth();
       closeModal();
+      logLine('I', '登录密码已修改');
       toast('密码已修改，下次登录用新密码');
       if (tab === 'me') render();
     } catch (e) {
@@ -1805,8 +1861,9 @@
   }
 
   function renderAdminPanel() {
-    let html = '<div class="top explorer-top admin-top"><h1>管理<span class="sub">账号角色、群组邀请码</span></h1>' +
-      '<button class="btn ghost small" data-act="admin-back">返回我的</button></div>';
+    let html = '<div class="switch-top admin-bar">' +
+      '<button class="btn ghost small switch-back" data-act="admin-back" aria-label="返回我的">' + icon('back') + '</button>' +
+      '<h1>管理</h1><span class="switch-side"></span></div>';
     if (!adminInfo) {
       html += '<div class="hint">正在读取账号…</div>';
       view.innerHTML = html;
@@ -1815,7 +1872,7 @@
     const inv = adminInfo.invite || { code: '', required: true };
     const list = adminInfo.users || [];
     const admins = adminInfo.admins || 0;
-    html += '<div class="sub admin-lead">这里的改动立即生效，不用重启服务。</div>' +
+    html += '<div class="sub admin-lead">账号角色、群组邀请码 · 这里的改动立即生效，不用重启服务。</div>' +
       '<div class="admin-block"><div class="admin-block-title">群组邀请码</div>' +
       '<div class="invite-code"><code>' + esc(inv.code || '—') + '</code>' +
       '<button class="btn small" data-act="admin-invite-new">换一个</button>' +
@@ -1829,11 +1886,11 @@
       '<div class="admin-block"><div class="admin-block-title">账号<span>' + list.length + ' 个 · 管理员 ' + admins + ' 个</span></div>' +
       adminUsersHtml() + '</div>' +
       '<div class="admin-block"><div class="admin-block-title">用户反馈<span>' +
-      ((adminFeedback && adminFeedback.total) || 0) + ' 条 · 未读 ' + ((adminFeedback && adminFeedback.unread) || 0) + '</span></div>' +
+      ((adminFeedback && adminFeedback.total) || 0) + ' 条 · 待受理 ' + ((adminFeedback && adminFeedback.unread) || 0) +
+      ' · 处理中 ' + ((adminFeedback && adminFeedback.processing) || 0) + '</span></div>' +
       adminFeedbackHtml() + '</div>' +
       '<div class="hint admin-lead">设成管理员后，对方刷新页面就能看到「我的 → 管理」。自己不能改自己的角色，免得把最后一个管理员关在门外；真进不去时用 tools/admin.mjs。</div>' +
-      '<div class="actions"><button class="btn" data-act="admin-back">返回我的</button>' +
-      '<button class="btn" data-act="admin-refresh">刷新</button></div>';
+      '<div class="actions"><button class="btn" data-act="admin-refresh">刷新</button></div>';
     view.innerHTML = html;
   }
 
@@ -1849,7 +1906,7 @@
   async function refreshAdminPanel() {
     try {
       const st = await QB.api('/admin/state');
-      let fb = { items: [], total: 0, unread: 0 };
+      let fb = { items: [], total: 0, unread: 0, processing: 0 };
       try { fb = await QB.api('/admin/feedback'); } catch (err) { if (err && err.status === 403) throw err; }
       adminInfo = st;
       adminFeedback = fb;
@@ -1924,7 +1981,22 @@
   }
 
   function feedbackStatusLabel(s) {
-    return s === 'done' ? '已处理' : (s === 'read' ? '已读' : '未读');
+    return s === 'done' ? '已完成' : (s === 'processing' ? '处理中' : '待受理');
+  }
+
+  function feedbackStatusClass(s) {
+    return s === 'done' ? 'done' : (s === 'processing' ? 'processing' : 'new');
+  }
+
+  function fbUpdatesHtml(updates, emptyText) {
+    const list = Array.isArray(updates) ? updates : [];
+    if (!list.length) return '<div class="hint">' + esc(emptyText || '还没有修改项') + '</div>';
+    return '<div class="fb-updates">' + list.map((u) => {
+      const who = u.authorName || '管理员';
+      const at = u.createdAt ? new Date(u.createdAt).toLocaleString() : '';
+      return '<div class="fb-update"><div class="fb-update-meta">' + esc([who, at].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="fb-update-text">' + esc(u.text || '') + '</div></div>';
+    }).join('') + '</div>';
   }
 
   function adminFeedbackHtml() {
@@ -1937,12 +2009,13 @@
       if (f.page) bits.push('页面 ' + f.page);
       if (f.appVersion) bits.push('v' + f.appVersion);
       if (f.createdAt) bits.push(fmtRecordTime(f.createdAt));
+      if (f.updateCount) bits.push('修改项 ' + f.updateCount);
       return '<div class="admin-row' + (f.status === 'new' ? ' me' : '') + '">' +
         '<div class="admin-top"><div class="admin-main"><b>' + esc(f.userName || f.userId || '未知用户') +
         '<span class="fb-cat">' + esc(feedbackCategoryLabel(f.category)) + '</span></b>' +
         '<div class="admin-sub">' + esc(bits.join(' · ')) + '</div>' +
         '<div class="fb-preview">' + esc(preview) + '</div></div>' +
-        '<span class="role-badge' + (f.status === 'new' ? ' admin' : '') + '">' + esc(feedbackStatusLabel(f.status)) + '</span>' +
+        '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span>' +
         '<button class="btn small" data-act="admin-feedback-open" data-id="' + esc(f.id) + '">查看</button></div></div>';
     }).join('') + '</div>';
   }
@@ -1952,26 +2025,30 @@
     try {
       const r = await QB.api('/admin/feedback/' + encodeURIComponent(id));
       const f = r.feedback || {};
-      if (f.status === 'new') {
-        try {
-          await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/status', { method: 'POST', body: { status: 'read' } });
-          refreshAdminPanel();
-        } catch (e) {}
-      }
       const bits = [f.createdAt ? new Date(f.createdAt).toLocaleString() : '', f.userName || f.userId || '', feedbackCategoryLabel(f.category)];
       if (f.page) bits.push('页面：' + f.page);
       if (f.appVersion) bits.push('v' + f.appVersion);
       if (f.platform) bits.push(f.platform);
       let diag = '';
       try { diag = JSON.stringify(f.diagnostics || {}, null, 2); } catch (e) {}
-      openModal('<h3>用户反馈</h3>' +
+      const canEdit = f.status !== 'done';
+      const statusActions = f.status === 'new'
+        ? '<button class="btn small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="processing">开始处理</button>'
+        : (f.status === 'processing' ? '<button class="btn primary small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="done">标记完成</button>' : '');
+      openModal(
+        '<div class="fb-detail-head"><h3>反馈详情</h3>' +
+        '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
         '<div class="sub">' + esc(bits.filter(Boolean).join(' · ')) + '</div>' +
         '<div class="fb-message">' + esc(f.message || '') + '</div>' +
+        (statusActions ? '<div class="fb-status-actions">' + statusActions + '</div>' : '') +
+        '<div class="fb-label">修改项</div>' + fbUpdatesHtml(f.updates, '还没有修改项') +
+        (canEdit ? '<div class="fb-label">记录修改项</div>' +
+          '<textarea id="fbUpdateText" class="text" rows="3" maxlength="1000" placeholder="具体改了什么"></textarea>' : '') +
         (diag && diag !== '{}' ? '<div class="fb-label">环境信息</div><pre class="log-view fb-log">' + esc(diag) + '</pre>' : '') +
         '<div class="fb-label">最近运行日志</div><pre class="log-view fb-log">' + esc(f.logs || '没有附带日志') + '</pre>' +
         '<div class="actions">' +
         '<button class="btn" data-act="close-modal">关闭</button>' +
-        (f.status !== 'done' ? '<button class="btn primary" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="done">标为已处理</button>' : '') +
+        (canEdit ? '<button class="btn primary" data-act="admin-feedback-update" data-id="' + esc(f.id) + '">保存修改项</button>' : '') +
         '</div>');
     } catch (e) {
       toast((e && e.message) || '打不开这条反馈');
@@ -1981,10 +2058,27 @@
   async function setAdminFeedbackStatus(id, status) {
     try {
       await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/status', { method: 'POST', body: { status: status } });
-      closeModal();
-      toast(status === 'done' ? '已标为已处理' : '已标为已读');
+      toast(status === 'done' ? '已完成' : (status === 'processing' ? '已开始处理' : '已恢复待受理'));
       await refreshAdminPanel();
+      await openAdminFeedback(id);
     } catch (e) { toast((e && e.message) || '改不了状态'); }
+  }
+
+  async function addAdminFeedbackUpdate(id) {
+    const el = $('fbUpdateText');
+    const text = (el && el.value || '').trim();
+    if (!text) { toast('先写一下修改项'); return; }
+    const btn = document.querySelector('[data-act="admin-feedback-update"]');
+    if (btn) { btn.disabled = true; btn.textContent = '正在保存…'; }
+    try {
+      await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/updates', { method: 'POST', body: { text: text } });
+      toast('已记录修改项');
+      await refreshAdminPanel();
+      await openAdminFeedback(id);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '保存修改项'; }
+      toast((e && e.message) || '保存失败');
+    }
   }
 
   // ── 普通用户反馈：自动带上最近日志发送给管理员 ─────────────
@@ -1992,7 +2086,7 @@
     let vp = null;
     try { vp = { w: window.innerWidth, h: window.innerHeight }; } catch (e) {}
     return {
-      page: adminOpen ? 'admin' : tab,
+      page: adminOpen ? 'admin' : (ticketsOpen ? 'feedback' : tab),
       viewport: vp,
       dpr: window.devicePixelRatio || 1,
       theme: currentTheme(),
@@ -2005,32 +2099,122 @@
     };
   }
 
+  function feedbackLogStamp(ts) {
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
   function feedbackLogsText() {
-    const lines = clientLogs.map((x) => {
-      const d = new Date(x.t);
-      const hh = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-      return hh + ' [' + x.l + '] ' + x.m;
-    });
+    const lines = clientLogs.map((x) => feedbackLogStamp(x.t) + ' [' + x.l + '] ' + x.m);
+    let deviceText = '';
     if (logsNative()) {
       try {
-        const data = JSON.parse(Native.logRead(200) || '{}');
-        const txt = String(data.text || '').trim();
-        if (txt) lines.unshift('--- 设备日志 ---\n' + txt.slice(-60000));
-      } catch (e) {}
+        const raw = window.Native.logRecent
+          ? Native.logRecent(LOG_FEEDBACK_DAYS, 5000)
+          : Native.logRead(2000);
+        const data = JSON.parse(raw || '{}');
+        deviceText = String(data.text || '').trim();
+      } catch (e) {
+        logLine('W', '读取设备日志失败：' + ((e && e.message) || '未知错误'));
+      }
     }
-    return lines.join('\n').slice(-120000);
+    const parts = [];
+    if (logsNative()) {
+      parts.push('生成时间：' + feedbackLogStamp(Date.now()) +
+        '；设备最多保留 30 天，本包附带最近 ' + LOG_FEEDBACK_DAYS + ' 天日志');
+      if (deviceText) parts.push('--- 设备日志（最近 ' + LOG_FEEDBACK_DAYS + ' 天）---\n' + deviceText);
+      else if (lines.length) parts.push('--- 本次会话日志 ---\n' + lines.join('\n'));
+    } else {
+      parts.push('生成时间：' + feedbackLogStamp(Date.now()) + '；网页版仅附本次会话日志');
+      if (lines.length) parts.push('--- 本次会话日志 ---\n' + lines.join('\n'));
+    }
+    return parts.join('\n').slice(-LOG_FEEDBACK_MAX);
   }
 
   function openFeedback() {
-    if (!isLoggedIn()) { toast('登录后才能发送问题反馈'); return; }
+    if (!isLoggedIn()) { toast('登录后才能查看反馈'); return; }
+    ticketsOpen = true;
+    tab = 'me';
+    myTickets = null;
+    ticketsError = '';
+    markTab('me');
     logLine('I', '打开问题反馈');
-    openModal('<h3>问题反馈</h3>' +
-      '<div class="sub">发给管理员排查用；会自动附带当前页面、设备和最近运行日志，不含资料正文和密码。</div>' +
+renderTickets();
+    loadMyTickets();
+  }
+
+  async function loadMyTickets() {
+    try {
+      myTickets = await QB.api('/feedback') || { items: [], total: 0 };
+      ticketsError = '';
+    } catch (e) {
+      myTickets = { items: [], total: 0 };
+      ticketsError = (e && e.message) || '读取失败';
+    }
+    if (ticketsOpen) renderTickets();
+  }
+
+  function closeTicketsPage() {
+    ticketsOpen = false;
+    myTickets = null;
+    ticketsError = '';
+    markTab('me');
+    renderMe();
+  }
+
+  function renderTickets() {
+    let html = '<div class="switch-top">' +
+      '<button class="btn ghost small switch-back" data-act="tickets-back" aria-label="返回">' + icon('back') + '</button>' +
+      '<h1>问题反馈</h1>' +
+      '<button class="btn ghost small" data-act="tickets-new">新建</button></div>';
+    if (ticketsError) {
+      html += '<div class="ticket-empty"><div class="hint">' + esc(ticketsError) + '</div>' +
+        '<button class="btn small" data-act="tickets-refresh">重试</button></div>';
+    } else if (!myTickets) {
+      html += '<div class="hint ticket-loading">正在读取…</div>';
+    } else if (!(myTickets.items || []).length) {
+      html += '<div class="ticket-empty"><div class="hint">还没有提交过反馈</div>' +
+        '<button class="btn primary" data-act="tickets-new">新建反馈</button></div>';
+    } else {
+      html += '<div class="ticket-list">' + myTickets.items.map((f) => {
+        const msg = String(f.message || '').replace(/\s+/g, ' ');
+        const preview = msg.length > 60 ? msg.slice(0, 60) + '…' : msg;
+        const bits = [feedbackCategoryLabel(f.category)];
+        if (f.createdAt) bits.push(fmtRecordTime(f.createdAt));
+        if (f.updateCount) bits.push('修改项 ' + f.updateCount);
+        return '<div class="ticket-row" data-act="tickets-open" data-id="' + esc(f.id) + '">' +
+          '<div class="ticket-row-top"><b>' + esc(preview) + '</b>' +
+          '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
+          '<div class="admin-sub">' + esc(bits.join(' · ')) + '</div></div>';
+      }).join('') + '</div>';
+    }
+    view.innerHTML = html;
+  }
+
+  async function openMyFeedback(id) {
+    try {
+      const r = await QB.api('/feedback/' + encodeURIComponent(id));
+      const f = r.feedback || {};
+      const bits = [feedbackCategoryLabel(f.category), f.createdAt ? new Date(f.createdAt).toLocaleString() : ''];
+      openModal('<div class="fb-detail-head"><h3>反馈详情</h3>' +
+        '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
+        '<div class="sub">' + esc(bits.filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="fb-message">' + esc(f.message || '') + '</div>' +
+        '<div class="fb-label">修改项</div>' + fbUpdatesHtml(f.updates, '还没有修改项') +
+        '<div class="actions"><button class="btn" data-act="close-modal">关闭</button></div>');
+    } catch (e) { toast((e && e.message) || '打不开这条反馈'); }
+  }
+
+  function openFeedbackForm() {
+    if (!isLoggedIn()) { toast('登录后才能发送反馈'); return; }
+    openModal('<h3>新建反馈</h3>' +
+      '<div class="sub">会自动附带当前页面和最近 7 天运行日志（最多 512 KB），不含资料正文和密码。</div>' +
       '<div class="field"><label>问题类型</label><select id="fbCategory" class="text">' +
       '<option value="ui">界面显示</option><option value="feature">功能异常</option><option value="other">其他</option></select></div>' +
       '<div class="field"><label>情况描述</label><textarea id="fbMessage" class="text" rows="5" maxlength="2000" placeholder="看到什么不对的地方？在哪个页面？怎么操作出现的？"></textarea></div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">取消</button>' +
-      '<button class="btn primary" data-act="feedback-submit">发送给管理员</button></div>');
+      '<button class="btn primary" data-act="feedback-submit">提交</button></div>');
     setTimeout(() => { const el = $('fbMessage'); if (el) el.focus(); }, 60);
   }
 
@@ -2040,26 +2224,28 @@
     if (message.length < 2) { toast('先写一下遇到了什么问题'); return; }
     if (message.length > 2000) { toast('描述最多 2000 字'); return; }
     const btn = document.querySelector('[data-act="feedback-submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = '正在发送…'; }
+    if (btn) { btn.disabled = true; btn.textContent = '正在提交…'; }
     try {
       const r = await QB.api('/feedback', {
         method: 'POST',
         body: {
           message: message,
           category: category,
-          page: adminOpen ? 'admin' : tab,
+          page: adminOpen ? 'admin' : (ticketsOpen ? 'feedback' : tab),
           appVersion: appVersion(),
           platform: (navigator.platform || '') + ' / ' + (navigator.userAgent || '').slice(0, 100),
           diagnostics: feedbackDiagnostics(),
           logs: feedbackLogsText(),
         },
       });
-      logLine('I', '反馈已发送 ' + ((r && r.id) || ''));
+      logLine('I', '反馈已提交 ' + ((r && r.id) || ''));
       closeModal();
-      toast('反馈已发送，管理员会看到');
+      toast('已提交');
+      if (ticketsOpen) await loadMyTickets();
     } catch (e) {
-      if (btn) { btn.disabled = false; btn.textContent = '发送给管理员'; }
-      toast((e && e.message) || '发送失败');
+if (btn) { btn.disabled = false; btn.textContent = '提交'; }
+      logLine('W', '反馈发送失败：' + ((e && e.message) || '未知错误'));
+      toast((e && e.message) || '提交失败');
     }
   }
 
@@ -2094,8 +2280,8 @@
       '<button data-act="set-theme" data-theme="light" class="' + (theme === 'light' ? 'on' : '') + '">浅色</button>' +
       '<button data-act="set-theme" data-theme="dark" class="' + (theme === 'dark' ? 'on' : '') + '">深色</button>' +
       '</div></div>' +
-      (logged ? meRow('info', '问题反馈', '界面或功能有问题，发给管理员；自动附带最近运行日志', 'open-feedback', '') : '') +
-      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 512 KB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
+(logged ? meRow('info', '问题反馈', '提交问题、查看处理进度，自动附带最近 7 天运行日志', 'open-feedback', '') : '') +
+      meRow('info', '运行日志', logsNative() ? '最近 30 天的运行记录，单日最多 1 MB' : '网页版没有本地日志', logsNative() ? 'open-logs' : '', logSizeText()) +
       meRow('info', '关于', '版本信息与 GitHub 下载', 'open-about', '') +
       '</div>' +
       meSection('数据与存储') +
@@ -2553,6 +2739,7 @@
     if (categoryNames().indexOf(name) >= 0) { toast('这个分类已经存在'); if (input) input.focus(); return; }
     ensureCategory(name);
     save();
+    logLine('I', '创建分类：' + name);
     rerenderCategoryManager({ focusCreate: true });
     toast('分类已创建');
   }
@@ -2628,7 +2815,7 @@
           const c = await compressImageForUpload(file);
           if (c.changed) file = c.file;
         }
-        if (file.size > 25 * 1024 * 1024) throw new Error('超过 25MB');
+        if (file.size > MAX_FILE_BYTES) throw new Error('超过 ' + MAX_FILE_LABEL);
         await saveLocalFile(file, { presetCategory: category });
         try { if (Native.clearShared) Native.clearShared(it.token); } catch (e) {}
         done++;
@@ -2905,7 +3092,7 @@
     if (!f) {
       zone.classList.remove('picked', 'warn');
       title.textContent = '点这里选择文件';
-      sub.textContent = 'PDF、Word（docx）、图片、txt / md，单个不超过 25MB';
+      sub.textContent = 'PDF、Word（docx）、图片、txt / md，单个不超过 ' + MAX_FILE_LABEL;
       return;
     }
     const ext = ('.' + String(f.name || '').split('.').pop()).toLowerCase();
@@ -2943,7 +3130,7 @@
       '<div id="paperFileBox"' + (useText ? ' class="hidden"' : '') + '>' +
       '<label class="pick-zone" id="pickZone" for="paperFile">' + icon('upload') +
       '<b id="pickZoneTitle">点这里选择文件</b>' +
-      '<span id="pickZoneSub">PDF、Word（docx）、图片、txt / md，单个不超过 25MB</span></label>' +
+      '<span id="pickZoneSub">PDF、Word（docx）、图片、txt / md，单个不超过 ' + MAX_FILE_LABEL + '</span></label>' +
       '<input type="file" id="paperFile" class="file-hidden" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md">' +
       '</div>' +
       '<div class="editor-count" id="paperCount">' + (useText ? '共 ' + String(prefill.text || '').length + ' 字' : '') + '</div>' +
@@ -3605,7 +3792,7 @@
         }
       } catch (e) {}
     }
-    if (f.size > 25 * 1024 * 1024) { toast(f.name + ' 超过 25MB'); return false; }
+    if (f.size > MAX_FILE_BYTES) { toast(f.name + ' 超过 ' + MAX_FILE_LABEL); return false; }
     toast('正在保存到本机…');
     try {
       const old = replaceId ? db.filesCache.find((x) => x.id === replaceId) : null;
@@ -3622,6 +3809,7 @@
       if (tab === 'files') renderFiles();
       return true;
     } catch (e) {
+      logLine('W', '保存资料失败：' + f.name + ' · ' + ((e && e.message) || '未知错误'));
       toast('保存失败：' + e.message);
       return false;
     }
@@ -4690,6 +4878,7 @@
     if (!res || !res.ok) {
       updateInfo = { ok: false, error: (res && res.error) || '网络错误' };
       refreshUpdateUI();
+      logLine('W', '检查更新失败：' + updateInfo.error);
       if (!updateQuiet) toast('检查更新失败：' + ((res && res.error) || '网络错误'));
       return;
     }
@@ -4789,6 +4978,9 @@
     if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
     if (accountSwitchOpen) { closeAccountSwitch(); return true; }
     if (accountSettingsOpen) { closeAccountSettings(); return true; }
+if (ticketsOpen) { closeTicketsPage(); return true; }
+    // 管理整页按返回键回到「我的」，别落到系统返回把 App 关掉
+    if (adminOpen) { adminOpen = false; showTab('me'); return true; }
     return false;
   };
 
@@ -4934,9 +5126,14 @@
     if (act === 'open-change-name') { openChangeName(); return; }
     if (act === 'open-change-password') { openChangePassword(); return; }
     if (act === 'open-feedback') { openFeedback(); return; }
+    if (act === 'tickets-back') { closeTicketsPage(); return; }
+    if (act === 'tickets-new') { openFeedbackForm(); return; }
+    if (act === 'tickets-refresh') { loadMyTickets(); return; }
+    if (act === 'tickets-open') { openMyFeedback(b.getAttribute('data-id') || ''); return; }
     if (act === 'feedback-submit') { submitFeedback(); return; }
     if (act === 'admin-feedback-open') { openAdminFeedback(b.getAttribute('data-id') || ''); return; }
     if (act === 'admin-feedback-status') { setAdminFeedbackStatus(b.getAttribute('data-id') || '', b.getAttribute('data-status') || 'done'); return; }
+    if (act === 'admin-feedback-update') { addAdminFeedbackUpdate(b.getAttribute('data-id') || ''); return; }
     if (act === 'change-name-submit') { submitChangeName(); return; }
     if (act === 'change-pw-submit') { submitChangePassword(); return; }
     if (act === 'force-pw-submit') { submitForcePassword(); return; }
@@ -5231,6 +5428,7 @@
       clearDraft();
       closeModal();
       renderRecords();
+      logLine('I', (id ? '记录已更新' : '记录已保存') + ' · ' + (category || '未分类') + ' · ' + content.length + ' 字');
       toast(id ? '记录已更新' : '记录已保存');
       return;
     }
@@ -5242,6 +5440,7 @@
       db.records = (db.records || []).filter((x) => x.id !== id);
       db.trashCache.unshift(Object.assign({}, rec, { kind: 'record', trashed: true, trashedAt: new Date().toISOString() }));
       save();
+      logLine('I', '移入垃圾站记录 · ' + (rec.category || '未分类'));
       closeModal();
       renderRecords();
       toast('已移入垃圾站，可在「我的」里还原');
@@ -5671,6 +5870,8 @@
   let lanPage = null;        // 同步页状态（null = 没打开）
   let lanPollTimer = 0;
   let lanBusy = false;
+  let lanFlowSeq = 0;        // 离开当前页面/重选设备后，让还在等待的请求尽快停下
+  let lanProbing = false;
 
   function lanDelay(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -5833,20 +6034,67 @@
     return a;
   }
 
-  async function lanHttp(url, method, body, key) {
+  const lanNativeWaiters = new Map();
+  let lanNativeSeq = 0;
+  function lanNativeDone(id, text) {
+    const key = String(id || '');
+    const done = lanNativeWaiters.get(key);
+    if (!done) return;
+    lanNativeWaiters.delete(key);
+    done(text == null ? '' : String(text));
+  }
+  window.__qbLanFetchDone = function (id, text) { lanNativeDone(id, text); };
+  window.__qbLanScanDone = function (id, text) { lanNativeDone(id, text); };
+  function lanNativeCall(start, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 45000;
+    return new Promise((resolve, reject) => {
+      const id = 'lan-' + (++lanNativeSeq) + '-' + Date.now();
+      const timer = setTimeout(() => {
+        if (!lanNativeWaiters.delete(id)) return;
+        reject(new Error('对方响应超时'));
+      }, ms);
+      lanNativeWaiters.set(id, (text) => { clearTimeout(timer); resolve(text); });
+      try { start(id); } catch (e) { clearTimeout(timer); lanNativeWaiters.delete(id); reject(e); }
+    });
+  }
+  function lanNativeFetchAsync(url, method, body, key, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 45000;
+    return lanNativeCall((id) => {
+      Native.lanFetchAsync(url, method || 'GET', body == null ? '' : JSON.stringify(body), key || '', ms, id);
+    }, ms + 1500);
+  }
+  function lanNativeScanAsync(timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 8000;
+    return lanNativeCall((id) => { Native.lanScanAsync(id); }, ms);
+  }
+
+  async function lanHttp(url, method, body, key, timeoutMs) {
+    const ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : 45000;
     let text = '';
-    if (QB.hasNative() && window.Native.lanFetch) {
+    if (QB.hasNative() && window.Native.lanFetchAsync) {
+      text = await lanNativeFetchAsync(url, method, body, key, ms);
+    } else if (QB.hasNative() && window.Native.lanFetch) {
       text = String(Native.lanFetch(url, method || 'GET', body == null ? '' : JSON.stringify(body), key || '') || '');
     } else {
       const headers = {};
       if (key) headers['X-QB-Key'] = key;
       if (body != null) headers['Content-Type'] = 'application/json';
-      const res = await fetch(url, {
-        method: method || 'GET',
-        headers,
-        body: body == null ? undefined : JSON.stringify(body),
-      });
-      text = await res.text();
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : 0;
+      try {
+        const res = await fetch(url, {
+          method: method || 'GET',
+          headers,
+          body: body == null ? undefined : JSON.stringify(body),
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        text = await res.text();
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw new Error('对方响应超时');
+        throw e;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     let obj = null;
     try { obj = JSON.parse(text || '{}'); } catch (e) { throw new Error('对方返回的内容看不懂：' + String(text).slice(0, 60)); }
@@ -6101,21 +6349,28 @@
       }
     } catch (e) {
       toast('开启失败：' + e.message);
+      logLine('W', '局域网服务开启失败：' + e.message);
     }
     renderLanPage();
   }
 
   const lanOnline = {};
   async function lanProbePeers() {
+    if (lanProbing) return;
     const ps = lanDb.peers || [];
-    for (let i = 0; i < ps.length; i++) {
-      const p = ps[i];
-      try {
-        await lanHttp(lanPeerUrl(p, '/qb/info'), 'GET');
-        lanOnline[p.id] = true;
-      } catch (e) {
-        lanOnline[p.id] = false;
-      }
+    if (!ps.length) return;
+    lanProbing = true;
+    try {
+      await Promise.all(ps.map(async (p) => {
+        try {
+          await lanHttp(lanPeerUrl(p, '/qb/info'), 'GET', null, '', 5000);
+          lanOnline[p.id] = true;
+        } catch (e) {
+          lanOnline[p.id] = false;
+        }
+      }));
+    } finally {
+      lanProbing = false;
     }
   }
   function lanPeerUrl(peer, path) {
@@ -6123,6 +6378,8 @@
   }
 
   function openLanSync() {
+    lanFlowSeq++;
+    logLine('I', '打开局域网同步');
     lanPage = {
       step: 'home', peer: null, dir: 'pull', wantRecords: true, wantCategories: false,
       files: [], snapshot: null, planId: '', message: '', busy: false, result: '', pairWait: '',
@@ -6341,13 +6598,15 @@
   }
 
   function lanManualHtml() {
+    const p = lanPage;
     const head = lanHead('手动输入地址', '', '');
     const html = '<div class="lan-card">' +
-      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.10:8787" autocomplete="off" value="' + esc(lanPage.draftAddr || '') + '"></label>' +
+      '<label class="lan-field"><span>对方地址</span><input id="lanAddr" class="lan-input" placeholder="例如 192.168.1.10:8787" autocomplete="off" value="' + esc(p.draftAddr || '') + '"></label>' +
       '<div class="hint">在对方设备「局域网同步」的本机地址那一行抄过来。手机之间一般是 192.168.x.x:8787。</div>' +
       '</div>' +
+      (p.message ? '<div class="lan-note">' + esc(p.message) + '</div>' : '') +
       '<div class="lan-actions"><button class="btn" data-act="lan-back-home">返回</button>' +
-      '<button class="btn primary" data-act="lan-manual-go">下一步</button></div>';
+      '<button class="btn primary" data-act="lan-manual-go"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? '连接中…' : '下一步') + '</button></div>';
     return lanWrap(head, html);
   }
 
@@ -6477,16 +6736,27 @@
     modalBody.innerHTML = lanPageHtml();
   }
 
-  async function lanWaitPair(base, requestId) {
+  async function lanWaitPair(base, requestId, cancelled) {
+    const cancelError = () => { const e = new Error('已取消'); e.cancelled = true; return e; };
     const end = Date.now() + 120000;
     while (Date.now() < end) {
+      if (cancelled && cancelled()) throw cancelError();
       await lanDelay(1200);
-      const st = await lanHttp(base + '/qb/pair/status?requestId=' + encodeURIComponent(requestId), 'GET');
+      if (cancelled && cancelled()) throw cancelError();
+      let st;
+      try {
+        st = await lanHttp(base + '/qb/pair/status?requestId=' + encodeURIComponent(requestId), 'GET', null, '', 8000);
+      } catch (e) {
+        if (cancelled && cancelled()) throw cancelError();
+        throw e;
+      }
+      if (cancelled && cancelled()) throw cancelError();
       if (st.status === 'accepted') {
         if (!st.key) throw new Error('对方没有给出配对密钥');
         return st.key;
       }
       if (st.status === 'rejected') throw new Error('对方拒绝了配对');
+      if (st.status !== 'pending') throw new Error('对方的状态异常，请重试');
     }
     throw new Error('等太久没确认，请重试');
   }
@@ -6500,7 +6770,9 @@
     await lanDelay(80);
     try {
       if (QB.hasNative() && window.Native.lanScan) {
-        const raw = String(Native.lanScan() || '[]');
+        const raw = window.Native.lanScanAsync
+          ? await lanNativeScanAsync(8000)
+          : String(Native.lanScan() || '[]');
         lanScanList = JSON.parse(raw) || [];
         if (!lanScanList.length) {
           lanPage.message = '没搜到设备：确认两台在同一个 Wi-Fi、对方开着「允许被发现」，也可以手动输入地址。';
@@ -6514,6 +6786,7 @@
       }
     } catch (e) {
       lanPage.message = '搜索失败：' + e.message;
+      logLine('W', '局域网搜索失败：' + e.message);
     }
     lanPage.scanBusy = false;
     renderLanPage();
@@ -6524,6 +6797,8 @@
   function lanOpenDevice(id) {
     const d = lanDevices().find((x) => x.id === id);
     if (!d) return;
+    lanFlowSeq++;
+    lanPage.busy = false;
     lanPage.step = 'pick';
     lanPage.peer = { id: d.id, name: d.name, account: d.account || '', addr: d.addr, port: d.port, key: d.key || '' };
     lanPage.dir = lanPage.dir === 'push' ? 'push' : 'pull';
@@ -6536,6 +6811,8 @@
   async function lanPickGo() {
     const p = lanPage;
     if (!p || !p.peer || p.busy) return;
+    const mySeq = ++lanFlowSeq;
+    const cancelled = () => mySeq !== lanFlowSeq || lanPage !== p || p.step !== 'pick';
     let peer = p.peer;
     if (!peer.key) {
       const mode = p.pairMode === 'confirm' ? 'confirm' : 'code';
@@ -6550,13 +6827,16 @@
       renderLanPage();
       try {
         const base = 'http://' + peer.addr + ':' + (peer.port || LAN_PORT);
-        const info = await lanHttp(base + '/qb/info', 'GET');
+        const info = await lanHttp(base + '/qb/info', 'GET', null, '', 8000);
+        if (cancelled()) { p.busy = false; return; }
         const r = await lanHttp(base + '/qb/pair/request', 'POST', {
           mode,
           code: mode === 'code' ? code : '',
           from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
-        });
-        const key = await lanWaitPair(base, r.requestId);
+        }, '', 10000);
+        if (cancelled()) { p.busy = false; return; }
+        const key = await lanWaitPair(base, r.requestId, cancelled);
+        if (cancelled()) { p.busy = false; return; }
         peer = Object.assign({}, peer, {
           id: info.id || peer.id,
           name: info.name || peer.name,
@@ -6573,43 +6853,54 @@
         p.peer = peer;
         p.busy = false;
         p.message = '';
+        logLine('I', '局域网已配对：' + (peer.name || '对方'));
         toast('已和 ' + (peer.name || '对方') + ' 配对');
       } catch (e) {
         p.busy = false;
+        if (cancelled() || (e && e.cancelled)) return;
         p.message = '没连上：' + e.message;
+        logLine('W', '局域网配对失败：' + e.message);
         renderLanPage();
         return;
       }
     }
+    if (cancelled()) return;
     await lanOpenSyncPanel(peer);
   }
 
   /** 手填地址后先探一下对方信息，再进面板选发送方式 */
   async function lanManualGo() {
+    const p = lanPage;
+    if (!p || p.busy) return;
     const raw = String(($('lanAddr') || {}).value || '').trim();
     if (!raw) { toast('先填对方地址'); return; }
     const base = lanNormalizeAddr(raw);
-    lanPage.draftAddr = raw;
-    lanPage.busy = true;
-    lanPage.message = '正在连接 ' + base + '…';
+    const mySeq = ++lanFlowSeq;
+    const stale = () => lanPage !== p || mySeq !== lanFlowSeq;
+    p.draftAddr = raw;
+    p.busy = true;
+    p.message = '正在连接 ' + base + '…';
     renderLanPage();
     try {
-      const info = await lanHttp(base + '/qb/info', 'GET');
+      const info = await lanHttp(base + '/qb/info', 'GET', null, '', 8000);
+      if (stale()) return;
       const port = Number((/:\d+$/.exec(base) || [''])[0].slice(1)) || LAN_PORT;
       const addr = base.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
-      lanPage.peer = {
+      p.peer = {
         id: info.id || ('peer-' + uid()),
         name: info.name || '设备',
         account: (info.account && String(info.account)) || '',
         addr, port, key: '',
       };
-      lanPage.step = 'pick';
-      lanPage.busy = false;
-      lanPage.message = '';
+      p.step = 'pick';
+      p.busy = false;
+      p.message = '';
       renderLanPage();
     } catch (e) {
-      lanPage.busy = false;
-      lanPage.message = '连不上 ' + base + '：' + e.message + '（确认同一 Wi-Fi、对方开着「允许被发现」）';
+      if (stale()) return;
+      p.busy = false;
+      p.message = '连不上 ' + base + '：' + e.message + '（确认同一 Wi-Fi、对方开着「允许被发现」）';
+      logLine('W', '局域网连接失败：' + e.message);
       renderLanPage();
     }
   }
@@ -6664,34 +6955,40 @@
   }
 
   async function lanOpenSyncPanel(peer) {
-    const keepDir = lanPage.dir === 'push' ? 'push' : 'pull';
-    lanPage.step = 'sync';
-    lanPage.peer = peer;
-    lanPage.dir = keepDir;
-    lanPage.wantRecords = true;
-    lanPage.wantCategories = false;
-    lanPage.files = [];
-    lanPage.snapshot = null;
-    lanPage.message = '正在读取 ' + (peer.name || '对方') + ' 的数据清单…';
-    lanPage.busy = true;
+    const p = lanPage;
+    const mySeq = lanFlowSeq;
+    const stale = () => lanPage !== p || mySeq !== lanFlowSeq;
+    const keepDir = p.dir === 'push' ? 'push' : 'pull';
+    p.step = 'sync';
+    p.peer = peer;
+    p.dir = keepDir;
+    p.wantRecords = true;
+    p.wantCategories = false;
+    p.files = [];
+    p.snapshot = null;
+    p.message = '正在读取 ' + (peer.name || '对方') + ' 的数据清单…';
+    p.busy = true;
     renderLanPage();
     try {
-      const snap = await lanHttp(lanPeerUrl(peer, '/qb/snapshot'), 'GET', null, peer.key);
-      lanPage.snapshot = snap;
-      lanPage.busy = false;
-      lanPage.message = '';
+      const snap = await lanHttp(lanPeerUrl(peer, '/qb/snapshot'), 'GET', null, peer.key, 12000);
+      if (stale()) return;
+      p.snapshot = snap;
+      p.busy = false;
+      p.message = '';
       lanOnline[peer.id] = true;
     } catch (e) {
-      lanPage.busy = false;
-      lanPage.message = '读不到对方数据：' + e.message + '（确认两台在同一网络、对方服务开着）';
+      if (stale()) return;
+      p.busy = false;
+      p.message = '读不到对方数据：' + e.message + '（确认两台在同一网络、对方服务开着）';
+      logLine('W', '局域网读取清单失败：' + e.message);
       // 对方重启过，旧密钥失效：把这条配对清掉，回到「怎么连」，让人重新配一次
       if (peer.key && /配对|403|401|密钥|key/i.test(e.message)) {
         const ex = (lanDb.peers || []).find((x) => x.id === peer.id);
         if (ex) ex.key = '';
         lanSaveState();
-        lanPage.peer = Object.assign({}, peer, { key: '' });
-        lanPage.step = 'pick';
-        lanPage.message = '这台设备上的配对已经失效（对方可能重装或重启过），重新连一次：';
+        p.peer = Object.assign({}, peer, { key: '' });
+        p.step = 'pick';
+        p.message = '这台设备上的配对已经失效（对方可能重装或重启过），重新连一次：';
       }
     }
     renderLanPage();
@@ -6700,6 +6997,9 @@
   async function lanStartSync() {
     const p = lanPage;
     if (!p || p.busy) return;
+    const mySeq = ++lanFlowSeq;
+    const cancelled = () => lanPage !== p || mySeq !== lanFlowSeq;
+    const cancelError = () => { const e = new Error('已取消'); e.cancelled = true; return e; };
     const peer = p.peer;
     const items = {
       records: !!p.wantRecords,
@@ -6727,7 +7027,8 @@
         from: { id: lanDb.id, name: lanDb.name, addr: lanSelfAddr(), port: lanDb.port, account: accountForLan() },
         items,
         preview,
-      }, peer.key);
+      }, peer.key, 12000);
+      if (cancelled()) return;
       p.planId = r.planId;
       p.step = 'waiting';
       p.message = '';
@@ -6737,8 +7038,11 @@
       const end = Date.now() + 180000;
       let accepted = false;
       while (Date.now() < end) {
+        if (cancelled()) throw cancelError();
         await lanDelay(1300);
-        const st = await lanHttp(lanPeerUrl(peer, '/qb/sync/status?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key);
+        if (cancelled()) throw cancelError();
+        const st = await lanHttp(lanPeerUrl(peer, '/qb/sync/status?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key, 8000);
+        if (cancelled()) throw cancelError();
         if (st.status === 'accepted' || st.status === 'done') { accepted = true; break; }
         if (st.status === 'rejected') throw new Error('对方拒绝了这次同步');
       }
@@ -6750,26 +7054,33 @@
       renderLanPage();
 
       if (p.dir === 'pull') {
-        const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/export?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key);
+        const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/export?planId=' + encodeURIComponent(r.planId)), 'GET', null, peer.key, 60000);
+        if (cancelled()) return;
         const imported = await lanImportData(res.data, peer.name);
+        if (cancelled()) return;
         p.result = '已从 ' + (peer.name || '对方') + ' 拉取 ' + imported.records + ' 条记录、' + imported.files + ' 份资料';
       } else {
         const data = await lanExportData(items);
+        if (cancelled()) return;
         const res = await lanHttp(lanPeerUrl(peer, '/qb/sync/import?planId=' + encodeURIComponent(r.planId)), 'POST', {
           planId: r.planId,
           data,
-        }, peer.key);
+        }, peer.key, 60000);
+        if (cancelled()) return;
         const im = res.imported || {};
         p.result = '已向 ' + (peer.name || '对方') + ' 推送 ' + (im.records || 0) + ' 条记录、' + (im.files || 0) + ' 份资料';
       }
       p.step = 'done';
       p.busy = false;
       p.message = '';
+      logLine('I', p.result);
       toast(p.result);
     } catch (e) {
+      if (cancelled() || (e && e.cancelled)) return;
       p.step = 'sync';
       p.busy = false;
       p.message = '同步没完成：' + e.message;
+      logLine('W', '局域网同步失败：' + e.message);
       toast('同步没完成：' + e.message);
     }
     renderLanPage();
@@ -7003,11 +7314,16 @@
         await lanStartSync();
         return;
       case 'lan-cancel':
+        lanFlowSeq++;
+        lanPage.busy = false;
         lanPage.step = 'sync';
         lanPage.message = '已取消，对方那边也会看到这个请求过期';
+        logLine('I', '局域网同步已取消');
         renderLanPage();
         return;
       case 'lan-back-home':
+        lanFlowSeq++;
+        if (lanPage) lanPage.busy = false;
         if (lanPage.step === 'home') { closeModal(); return; }
         lanPage.step = 'home';
         lanPage.peer = null;
@@ -7093,7 +7409,19 @@
         await enterUser(saved.token, r.user, true);
         return;
       } catch (e) {
-        if (e.status === 401) clearAuth();
+        if (e && e.status === 401) {
+          logLine('W', '账号登录已失效，需要重新登录');
+          clearAuth();
+        } else if (saved.user && saved.user.id && saved.user.id !== 'local') {
+          // 断网/超时/服务暂时不可用不能当成退出登录：保留账号身份，稍后再同步
+          logLine('W', '启动时连不上服务器，保留账号「' + (saved.user.name || '') + '」离线使用：' + ((e && e.message) || '连接失败'));
+          await enterUser(saved.token, saved.user, true);
+          toast('暂时连不上服务器，已保留账号，稍后可重试');
+          return;
+        } else {
+          logLine('W', '启动时连不上服务器，账号信息暂不可用：' + ((e && e.message) || '连接失败'));
+          toast('暂时连不上服务器，先进入本机模式');
+        }
       }
     }
 

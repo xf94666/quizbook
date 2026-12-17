@@ -2,7 +2,7 @@
 
 一个极简资料工具：**资料**、**做题记录**、**我的** 三个页面。默认全部保存在本机；也可以登录自己的服务器，让多个人各用各的账号，或同一账号在多台设备登录，只比对“谁更新了、是哪台设备”。
 
-工作名 `QuizBook`，包名 `com.quizbook.local`，当前版本 `0.5.5`。
+工作名 `QuizBook`，包名 `com.quizbook.local`，当前版本 `0.5.6`。
 
 ## 页面
 
@@ -40,7 +40,7 @@
 - **分类管理**：同一套分类的入口，可新建、改名、批量合并或删除。
 - **存储位置**：只读显示资料原件和垃圾站所在的本机文件夹，以及文件数、占用大小。
 - **扫描本地文件**：文件还在、库里没登记的那种（比如手动拷进来的），能扫出来重新登记成资料。
-- **运行日志**：查看最近 30 天的运行记录（启动、导入、外部打开、同步、删除等），只记步骤和报错、不记资料正文；单日文件超过 512 KB 只留最新一半，30 天前的自动删除，也可以一键清空。
+- **运行日志**：保留最近 30 天的运行记录（启动、页面切换、登录、导入、外部打开、同步、接口失败、脚本报错等），只记步骤和报错、不记资料正文；单日文件最多 1 MB，超过 1 MB 只留最新 512 KB，30 天前的自动删除，也可以一键清空。
 
 ### 关于
 
@@ -208,13 +208,14 @@ node tools/admin.mjs invite-code ABC123      # 换一个邀请码
    - 底部有预览：共多少条记录、多少份资料，以及前 3 条的大致内容；
    - 点「开始同步」后，**对方设备上会出现“等待你确认的同步”卡片**（同样显示条数和内容摘要），它点「接受」才开始真正传输；点拒绝则本次作废，发起方会收到“对方拒绝了”。
 5. 传完会显示“已从 X 拉取 N 条记录、M 份资料”（或“已向 X 推送…”）。记录按 id 合并（同一条以新内容覆盖），资料落进本机资料库，重名会加“（来自 X）”。
+6. 搜索、连接和传输都在后台进行；对方无响应会超时并显示原因，不会卡住页面。离开当前页或重新选设备会立即取消还在等待的配对/同步。
 
 安全与边界：
 
 - 配对码只用于第一次配对；配对成功后双方各存一把 32 位密钥，之后的请求都要带这把密钥。
 - 配对码只显示在本机屏幕上，`/qb/info` 这类对外接口不再返回它，同一局域网里的设备问不出配对码。
 - 没配对的设备连上来只能看到设备名；想配对要么输对屏幕上的码，要么本机的人亲手点「接受」，本机没人点就配不上，也拿不到任何内容。
-- 单文件上限 8MB；超过的不在局域网同步范围内（会提示）。同网段可以自动发现（UDP 8738，只回名字/账户名/端口），也可以手填 IP。
+- 单文件上限 8MB；超过的不在局域网同步范围内（会提示）。同网段可以自动发现（UDP 8738，只回名字/账户名/端口），也可以手填 IP。局域网配对/同步的失败原因会写入运行日志，随问题反馈一并上传（不含资料内容）。
 - 明文 HTTP 仅限局域网内使用，不要在公网暴露端口。
 
 ### 电脑端（当另一台设备用）
@@ -236,7 +237,6 @@ web/               无框架前端：index.html / css / js
 android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1、version.txt、dist/quizbook.apk
 tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码
 tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、admin-test.mjs / admin-ui-test.mjs（管理员权限、角色、邀请码与面板）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
-docs/              设计文档
 server/            账号、同步指针与文件接口；node server/server.js
 data/              服务端运行数据（SQLite 数据库、密钥、邀请码、旧版 JSON），已被 .gitignore 排除
 ```
@@ -265,9 +265,12 @@ App 读 `https://api.github.com/repos/xf94666/test/releases/latest`，取 tag �
 
 Android 8 及以上，第一次更新前需要在「我的 → 安装更新权限」里允许安装未知应用，否则系统会拦下安装器。小米/红米在安装时还可能依次提示「未查询到 ICP 备案」和「未经安全检测」，按提示点继续并勾选“已了解”即可，这是系统侧载确认，App 不能跳过。
 
-## 分支
+## 分支与提交
 
-按 `docs/开发与分支规范.md` 走：功能改动从主线切 `feature/*` 分支，在分支上开发并跑测试，再通过 PR 合并回 `main`；`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号在发版时统一升一次，功能分支不要改版本号。
+- 功能改动从 `main` 切 `feature/*` 或 `fix/*` 短分支，不基于未合并分支；一次只做一个目标，不碰无关文件。
+- 功能分支不升版本号；版本号只在正式发版时统一修改，并同步更新 `android/version.txt`、APK、tag 和 GitHub Release。
+- 不直接 push `main`；只有明确说“合并 / merge”并指向具体 PR 时才合并，不自动合并或强改已共享历史。
+- 提交前检查暂存文件，不提交密钥 / 证书 / keystore、`.env`、token / 密码 / Cookie、真实公网或内网 IP、生产数据 / 日志 / 截图 / 构建产物。
 
 ## 已知限制
 
@@ -279,19 +282,19 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 
 ## 问题反馈、反馈 CLI 与 Windows 版
 
-- 普通用户在「我的 → 问题反馈」填写问题类型和描述，提交时自动附带当前页面、环境信息和最近运行日志（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
-- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，并标记已读/已处理。接口：`POST /api/v1/feedback`、`GET /api/v1/admin/feedback`、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`（非管理员返回 403）。
+- 普通用户在「我的 → 问题反馈」提交问题后，可查看自己的提交记录、处理状态（待受理 / 处理中 / 已完成）和管理员记录的修改项；提交时自动附带最近 7 天运行日志（最多 512 KB）、当前页面和环境信息（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback`、`feedback_updates` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
+- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，可开始处理、记录修改项、标记完成。接口：`POST/GET /api/v1/feedback`、`GET /api/v1/feedback/:id`、`GET /api/v1/admin/feedback`、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`、`POST /api/v1/admin/feedback/:id/updates`（成员只能看自己的记录，管理接口非管理员返回 403）。
 - 反馈 CLI 在 `tools/feedback.mjs`，必须联网访问服务器，不读取本机数据库。登录 token 独立保存在 `%APPDATA%\QuizBook\cli.json`（Windows）或 `~/.config/quizbook/cli.json`。装好后命令是 `quizbook-feedback`：
 
 ```text
 quizbook-feedback login <管理员账号> [密码] --server https://你的地址/quizbook
 quizbook-feedback list
 quizbook-feedback show <反馈ID>
-quizbook-feedback status <反馈ID> read|done|new
+quizbook-feedback status <反馈ID> new|processing|done
 quizbook-feedback pull --out feedback-inbox
 quizbook-feedback logout
 ```
 
 - Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。
 - Windows 桌面版「账号设置 → 登录或注册」可填远端服务器地址：本机服务只监听 `127.0.0.1`，把 `/api/v1/*` 转发到保存的远端地址并持久化到数据目录 `desktop-server.json`；留空则使用本机服务。远端为 HTTPS 自签证书时必须内置 `server-cert.cer` 才会信任，普通公网证书正常校验。桌面端远程账号数据按服务器隔离存储；界面测试：`node tests/desktop-remote-test.mjs`。
-- 测试：`node tests/feedback-test.mjs`（15/15）、`node tests/feedback-cli-test.mjs`（10/10）、`node tests/feedback-ui-test.mjs`（13/13）。
+- 测试：`node tests/feedback-test.mjs`、`node tests/feedback-cli-test.mjs`、`node tests/feedback-ui-test.mjs`。
