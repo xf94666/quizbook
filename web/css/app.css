@@ -1860,6 +1860,7 @@ body.theme-dark .dev-tag { border-color: #2a3846; }
 .sync-value { word-break: normal; overflow-wrap: break-word; }
 
 /* ── 管理（整页，只有管理员看得到） ─────────────────────── */
+.admin-bar { padding-top: 8px; }
 .admin-lead { margin: 0 2px 10px; }
 .admin-block { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 0 0 14px; }
 .admin-block-title {

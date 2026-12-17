@@ -177,12 +177,21 @@ try {
   check('管理是整页打开而不是弹窗', await waitFor(A, `!!document.querySelector('#view .invite-code') && document.getElementById('modal').classList.contains('hidden') && document.body.innerText.includes('群组邀请码')`));
   await sleep(400);
   check('管理页有返回「我的」按钮且底部标签保持选中', await A.evalJs(`!!document.querySelector('[data-act="admin-back"]') && document.querySelector('#tabs [data-tab="me"]').classList.contains('on')`));
+  check('返回按钮位于子页面左上角', await A.evalJs(`(() => { const b = document.querySelector('.switch-top [data-act="admin-back"]'); const h = document.querySelector('.switch-top h1'); return !!b && !!h && b.parentElement.classList.contains('switch-top') && b.parentElement.firstElementChild === b && b.getBoundingClientRect().right <= h.getBoundingClientRect().left; })()`));
   text = await A.body();
   check('面板列出两个账号', text.includes('boss') && text.includes('amy') && text.includes('2 个 · 管理员 1 个'), text.slice(0, 600));
   check('面板显示当前邀请码', text.includes('TEST123'), text.slice(0, 600));
   check('面板有邀请码开关的两个选项', await A.evalJs(`document.querySelectorAll('[data-act="admin-invite-required"]').length === 2`));
   check('自己那一行的换角色按钮是禁用的', await A.evalJs(`(() => { const b = document.querySelector('[data-act="admin-set-role"][data-id="u1"]'); return !!b && b.disabled; })()`));
   await A.shot('admin-panel.png');
+
+  // 系统返回键：管理页必须由页面接管并回到「我的」，不能退出程序
+  check('管理页系统返回被页面接管', await A.evalJs(`window.__qbBack() === true`));
+  await sleep(300);
+  check('系统返回后回到「我的」页', await A.evalJs(`document.getElementById('view').innerText.includes('账号角色、群组邀请码') && !document.querySelector('#view .invite-code')`));
+  await A.click('[data-act="open-admin"]');
+  await waitFor(A, `!!document.querySelector('#view .invite-code')`);
+  await sleep(300);
 
   // 换一个邀请码
   await A.click('[data-act="admin-invite-new"]');
