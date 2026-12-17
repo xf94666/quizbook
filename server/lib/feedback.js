@@ -10,7 +10,7 @@ const STATUSES = new Set(['new', 'processing', 'done']);
 const LEGACY_STATUS = { read: 'processing' };
 const MAX_MESSAGE = 2000;
 const MAX_UPDATE = 1000;
-const MAX_LOGS = 120 * 1024;
+const MAX_LOGS = 512 * 1024;
 const MAX_DIAG = 8 * 1024;
 const RATE_WINDOW = 10 * 60 * 1000;
 const RATE_MAX = 10;
@@ -45,9 +45,10 @@ function normStatus(v) {
 
 function redact(s) {
   return String(s || '')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[已隐藏]')
     .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [已隐藏]')
     .replace(/([?&]token=)[^&\s]+/gi, '$1[已隐藏]')
-    .replace(/("?(?:password|oldPassword|newPassword)"?\s*[:=]\s*"?)[^",}\s]+/gi, '$1[已隐藏]');
+    .replace(/(("?(?:token|accessToken|refreshToken|password|oldPassword|newPassword|inviteCode|secret)"?)\s*[:=]\s*"?)[^",}\s]+/gi, '$1[已隐藏]');
 }
 
 function normLogs(logs) {
