@@ -1410,12 +1410,18 @@
     } catch (e) { return '查看'; }
   }
 
+  // 日志文件按时间正序保存；弹窗里最新一条放最上面，反馈日志包仍留正序
+  function logNewestFirst(txt) {
+    const lines = String(txt || '').trim().split(/\r?\n/).filter(Boolean);
+    return lines.reverse().join('\n');
+  }
+
   async function openLogs() {
     if (!logsNative()) { toast('网页版没有运行日志'); return; }
     try {
       const info = JSON.parse(Native.logInfo() || '{}');
-      const data = JSON.parse(Native.logRead(800) || '{}');
-      const txt = String(data.text || '').trim();
+const data = JSON.parse(Native.logRead(800) || '{}');
+      const txt = logNewestFirst(data.text);
       openModal('<h3>运行日志</h3>' +
         '<div class="sub">最近 ' + (Number(data.days) || 30) + ' 天 · ' +
         ((Number(info.files) || 0) + ' 个文件 · ' + esc(fmtSize(Number(info.size) || 0))) + '</div>' +
@@ -1853,8 +1859,9 @@
   }
 
   function renderAdminPanel() {
-    let html = '<div class="top explorer-top admin-top"><h1>管理<span class="sub">账号角色、群组邀请码</span></h1>' +
-      '<button class="btn ghost small" data-act="admin-back">返回我的</button></div>';
+    let html = '<div class="switch-top admin-bar">' +
+      '<button class="btn ghost small switch-back" data-act="admin-back" aria-label="返回我的">' + icon('back') + '</button>' +
+      '<h1>管理</h1><span class="switch-side"></span></div>';
     if (!adminInfo) {
       html += '<div class="hint">正在读取账号…</div>';
       view.innerHTML = html;
@@ -1863,7 +1870,7 @@
     const inv = adminInfo.invite || { code: '', required: true };
     const list = adminInfo.users || [];
     const admins = adminInfo.admins || 0;
-    html += '<div class="sub admin-lead">这里的改动立即生效，不用重启服务。</div>' +
+    html += '<div class="sub admin-lead">账号角色、群组邀请码 · 这里的改动立即生效，不用重启服务。</div>' +
       '<div class="admin-block"><div class="admin-block-title">群组邀请码</div>' +
       '<div class="invite-code"><code>' + esc(inv.code || '—') + '</code>' +
       '<button class="btn small" data-act="admin-invite-new">换一个</button>' +
@@ -1881,8 +1888,7 @@
       ' · 处理中 ' + ((adminFeedback && adminFeedback.processing) || 0) + '</span></div>' +
       adminFeedbackHtml() + '</div>' +
       '<div class="hint admin-lead">设成管理员后，对方刷新页面就能看到「我的 → 管理」。自己不能改自己的角色，免得把最后一个管理员关在门外；真进不去时用 tools/admin.mjs。</div>' +
-      '<div class="actions"><button class="btn" data-act="admin-back">返回我的</button>' +
-      '<button class="btn" data-act="admin-refresh">刷新</button></div>';
+      '<div class="actions"><button class="btn" data-act="admin-refresh">刷新</button></div>';
     view.innerHTML = html;
   }
 
@@ -4970,7 +4976,9 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
     if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
     if (accountSwitchOpen) { closeAccountSwitch(); return true; }
     if (accountSettingsOpen) { closeAccountSettings(); return true; }
-    if (ticketsOpen) { closeTicketsPage(); return true; }
+if (ticketsOpen) { closeTicketsPage(); return true; }
+    // 管理整页按返回键回到「我的」，别落到系统返回把 App 关掉
+    if (adminOpen) { adminOpen = false; showTab('me'); return true; }
     return false;
   };
 
@@ -7399,7 +7407,19 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
         await enterUser(saved.token, r.user, true);
         return;
       } catch (e) {
-        if (e.status === 401) clearAuth();
+        if (e && e.status === 401) {
+          logLine('W', '账号登录已失效，需要重新登录');
+          clearAuth();
+        } else if (saved.user && saved.user.id && saved.user.id !== 'local') {
+          // 断网/超时/服务暂时不可用不能当成退出登录：保留账号身份，稍后再同步
+          logLine('W', '启动时连不上服务器，保留账号「' + (saved.user.name || '') + '」离线使用：' + ((e && e.message) || '连接失败'));
+          await enterUser(saved.token, saved.user, true);
+          toast('暂时连不上服务器，已保留账号，稍后可重试');
+          return;
+        } else {
+          logLine('W', '启动时连不上服务器，账号信息暂不可用：' + ((e && e.message) || '连接失败'));
+          toast('暂时连不上服务器，先进入本机模式');
+        }
       }
     }
 
