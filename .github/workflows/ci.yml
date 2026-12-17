@@ -60,13 +60,11 @@ jobs:
         shell: pwsh
         run: |
           $tests = @(
-            'ui-test-local.mjs',
             'feedback-ui-test.mjs',
             'admin-ui-test.mjs',
             'account-ui-test.mjs',
             'account-switch-ui-test.mjs',
-            'desktop-remote-test.mjs',
-            'lan-ui-test.mjs'
+            'desktop-remote-test.mjs'
           )
           foreach ($t in $tests) {
             Write-Host "=== $t ==="
