@@ -1294,9 +1294,9 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.5';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.5.6';
     } catch (e) {}
-    return '0.5.5';
+    return '0.5.6';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
