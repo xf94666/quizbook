@@ -63,7 +63,7 @@ try {
   check('管理员登录成功并保存独立配置', bossLogin.status === 0 && fs.existsSync(path.join(CLI_HOME, 'QuizBook', 'cli.json')), bossLogin.stderr.trim() || bossLogin.stdout.trim());
 
   const list = cli(['list']);
-  check('CLI 能联网列出反馈', list.status === 0 && list.stdout.includes('按钮发出去了') && list.stdout.includes('未读 1'), list.stderr.trim() || list.stdout.trim());
+  check('CLI 能联网列出反馈', list.status === 0 && list.stdout.includes('按钮发出去了') && list.stdout.includes('待受理 1'), list.stderr.trim() || list.stdout.trim());
   const idLine = (list.stdout.match(/fb_[a-z0-9_]+/) || [''])[0];
   check('列表里带反馈 ID', /^fb_/.test(idLine), idLine);
 
@@ -74,7 +74,7 @@ try {
   check('CLI 能导出反馈包到本地', pull.status === 0 && fs.existsSync(path.join(OUT, 'summary.md')) && fs.existsSync(path.join(OUT, idLine + '.json')) && fs.existsSync(path.join(OUT, idLine + '.log')), pull.stderr.trim() || pull.stdout.trim());
 
   const st = cli(['status', idLine, 'done']);
-  check('CLI 能标记已处理', st.status === 0 && st.stdout.includes('已处理'), st.stderr.trim() || st.stdout.trim());
+  check('CLI 能标记已完成', st.status === 0 && st.stdout.includes('已完成'), st.stderr.trim() || st.stdout.trim());
 
   const logout = cli(['logout']);
   check('CLI 能退出登录清掉配置', logout.status === 0 && !fs.existsSync(path.join(CLI_HOME, 'QuizBook', 'cli.json')));

@@ -5,7 +5,7 @@
 //   node tools/feedback.mjs login <账号> [密码] --server <服务器地址>   （首次登录必填，或用 QUIZBOOK_SERVER）
 //   node tools/feedback.mjs list
 //   node tools/feedback.mjs show <反馈ID>
-//   node tools/feedback.mjs status <反馈ID> read|done|new
+//   node tools/feedback.mjs status <反馈ID> new|processing|done
 //   node tools/feedback.mjs pull [--out 目录]     导出 JSON / 日志 / summary.md 到本地，方便照着改代码
 //   node tools/feedback.mjs logout
 //   node tools/feedback.mjs whoami
@@ -111,7 +111,7 @@ function fmtTime(s) {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
 function categoryLabel(c) { return c === 'feature' ? '功能异常' : (c === 'other' ? '其他' : '界面显示'); }
-function statusLabel(s) { return s === 'done' ? '已处理' : (s === 'read' ? '已读' : '未读'); }
+function statusLabel(s) { return s === 'done' ? '已完成' : (s === 'processing' || s === 'read' ? '处理中' : '待受理'); }
 
 function requireLogin(cfg) {
   if (!cfg.token) fail('还没有登录。先运行：quizbook-feedback login <管理员账号>');
@@ -138,9 +138,9 @@ function printHelp() {
     '',
     '  login <账号> [密码] [--server 地址]   登录管理员账号并保存 token（首次用 --server 指定服务器地址）',
     '  whoami                               查看当前登录账号和服务器',
-    '  list                                 列出服务器上的用户反馈（含未读数）',
+    '  list                                 列出服务器上的用户反馈（含待受理数）',
     '  show <反馈ID>                        查看一条反馈的完整描述、环境和运行日志',
-    '  status <反馈ID> read|done|new         标记反馈状态',
+    '  status <反馈ID> new|processing|done  更新反馈状态',
     '  pull [--out 目录]                     把全部反馈导出到本地目录（默认 ./feedback-inbox，含 summary.md 和每条日志）',
     '  logout                               清除本机保存的登录状态',
     '',
@@ -203,7 +203,7 @@ async function main() {
     const r = await apiCall(cfg, 'GET', '/admin/feedback', null, flags);
     if (flags.json) { console.log(JSON.stringify(r, null, 2)); return; }
     const items = r.items || [];
-    console.log('共 ' + (r.total || 0) + ' 条反馈，未读 ' + (r.unread || 0) + ' 条');
+    console.log('共 ' + (r.total || 0) + ' 条反馈，待受理 ' + (r.unread || 0) + ' 条，处理中 ' + (r.processing || 0) + ' 条');
     if (!items.length) return;
     for (const f of items) {
       const msg = String(f.message || '').replace(/\s+/g, ' ');
@@ -233,13 +233,20 @@ async function main() {
     console.log('');
     console.log('最近运行日志：');
     console.log(f.logs || '（无）');
+    console.log('');
+    console.log('修改项：');
+    if (Array.isArray(f.updates) && f.updates.length) {
+      for (const u of f.updates) console.log('- ' + fmtTime(u.createdAt) + ' ' + (u.authorName || '管理员') + '：' + String(u.text || '').replace(/\n/g, '\n  '));
+    } else {
+      console.log('（无）');
+    }
     return;
   }
 
   if (cmd === 'status') {
     const id = rest[1];
     const status = rest[2];
-    if (!id || ['new', 'read', 'done'].indexOf(status) < 0) fail('用法：quizbook-feedback status <反馈ID> read|done|new');
+    if (!id || ['new', 'processing', 'done', 'read'].indexOf(status) < 0) fail('用法：quizbook-feedback status <反馈ID> new|processing|done');
     const r = await apiCall(cfg, 'POST', '/admin/feedback/' + encodeURIComponent(id) + '/status', { status }, flags);
     console.log('已更新 ' + id + ' → ' + statusLabel((r.feedback && r.feedback.status) || status));
     return;
@@ -252,7 +259,7 @@ async function main() {
     fs.mkdirSync(outDir, { recursive: true });
     const lines = [];
     lines.push('# QuizBook 用户反馈导出', '');
-    lines.push('导出时间：' + fmtTime(new Date().toISOString()) + '  共 ' + items.length + ' 条，未读 ' + (list.unread || 0) + ' 条', '');
+    lines.push('导出时间：' + fmtTime(new Date().toISOString()) + '  共 ' + items.length + ' 条，待受理 ' + (list.unread || 0) + ' 条', '');
     for (const it of items) {
       const r = await apiCall(cfg, 'GET', '/admin/feedback/' + encodeURIComponent(it.id), null, flags);
       const f = r.feedback || {};
@@ -266,6 +273,12 @@ async function main() {
       lines.push('');
       lines.push('**描述：** ' + String(f.message || '').replace(/\n/g, '\n> '));
       lines.push('');
+      const ups = Array.isArray(f.updates) ? f.updates : [];
+      if (ups.length) {
+        lines.push('**修改项：**');
+        for (const u of ups) lines.push('- ' + fmtTime(u.createdAt) + ' ' + (u.authorName || '管理员') + '：' + String(u.text || '').replace(/\n/g, ' '));
+        lines.push('');
+      }
     }
     fs.writeFileSync(path.join(outDir, 'summary.md'), lines.join('\n'), 'utf8');
     console.log('已导出 ' + items.length + ' 条反馈到：' + outDir);

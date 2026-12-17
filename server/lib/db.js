@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const cache = new Map();
 
 function dbFile(dataDir) {
@@ -102,6 +102,15 @@ CREATE TABLE IF NOT EXISTS feedback (
   updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at);
+CREATE TABLE IF NOT EXISTS feedback_updates (
+  id TEXT PRIMARY KEY,
+  feedback_id TEXT NOT NULL,
+  author_id TEXT,
+  author_name TEXT,
+  text TEXT NOT NULL,
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_updates_feedback ON feedback_updates(feedback_id, created_at);
 `;
 
 // CREATE TABLE IF NOT EXISTS 不会给已经建好的表补列，老库在这里补齐
@@ -127,6 +136,8 @@ export function openDb(dataDir) {
   ensureColumn(db, 'users', 'role', "role TEXT NOT NULL DEFAULT 'member'");
   // v3：users 加 must_change_password（初始密码账号登录后必须先改密）
   ensureColumn(db, 'users', 'must_change_password', 'must_change_password INTEGER NOT NULL DEFAULT 0');
+  // v5：反馈工单把旧的“已读”归入“处理中”
+  db.prepare("UPDATE feedback SET status = 'processing' WHERE status = 'read'").run();
   setMeta(db, 'schema_version', String(SCHEMA_VERSION));
   cache.set(file, db);
   return db;
