@@ -27,3 +27,6 @@ tests/chrome-switch-*
 # 本机构建与导出产物
 dist/
 feedback-inbox/
+
+# 本机专用开发说明（含本机路径与密钥位置，不提交）
+.local/
