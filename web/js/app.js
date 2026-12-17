@@ -1365,12 +1365,18 @@
     } catch (e) { return '查看'; }
   }
 
+  // 日志文件按时间正序保存；弹窗里最新一条放最上面，反馈日志包仍留正序
+  function logNewestFirst(txt) {
+    const lines = String(txt || '').trim().split(/\r?\n/).filter(Boolean);
+    return lines.reverse().join('\n');
+  }
+
   async function openLogs() {
     if (!logsNative()) { toast('网页版没有运行日志'); return; }
     try {
       const info = JSON.parse(Native.logInfo() || '{}');
       const data = JSON.parse(Native.logRead(300) || '{}');
-      const txt = String(data.text || '').trim();
+      const txt = logNewestFirst(data.text);
       openModal('<h3>运行日志</h3>' +
         '<div class="sub">最近 ' + (Number(data.days) || 30) + ' 天 · ' +
         ((Number(info.files) || 0) + ' 个文件 · ' + esc(fmtSize(Number(info.size) || 0))) + '</div>' +
