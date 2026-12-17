@@ -1805,8 +1805,9 @@
   }
 
   function renderAdminPanel() {
-    let html = '<div class="top explorer-top admin-top"><h1>管理<span class="sub">账号角色、群组邀请码</span></h1>' +
-      '<button class="btn ghost small" data-act="admin-back">返回我的</button></div>';
+    let html = '<div class="switch-top admin-bar">' +
+      '<button class="btn ghost small switch-back" data-act="admin-back" aria-label="返回我的">' + icon('back') + '</button>' +
+      '<h1>管理</h1><span class="switch-side"></span></div>';
     if (!adminInfo) {
       html += '<div class="hint">正在读取账号…</div>';
       view.innerHTML = html;
@@ -1815,7 +1816,7 @@
     const inv = adminInfo.invite || { code: '', required: true };
     const list = adminInfo.users || [];
     const admins = adminInfo.admins || 0;
-    html += '<div class="sub admin-lead">这里的改动立即生效，不用重启服务。</div>' +
+    html += '<div class="sub admin-lead">账号角色、群组邀请码 · 这里的改动立即生效，不用重启服务。</div>' +
       '<div class="admin-block"><div class="admin-block-title">群组邀请码</div>' +
       '<div class="invite-code"><code>' + esc(inv.code || '—') + '</code>' +
       '<button class="btn small" data-act="admin-invite-new">换一个</button>' +
@@ -1832,8 +1833,7 @@
       ((adminFeedback && adminFeedback.total) || 0) + ' 条 · 未读 ' + ((adminFeedback && adminFeedback.unread) || 0) + '</span></div>' +
       adminFeedbackHtml() + '</div>' +
       '<div class="hint admin-lead">设成管理员后，对方刷新页面就能看到「我的 → 管理」。自己不能改自己的角色，免得把最后一个管理员关在门外；真进不去时用 tools/admin.mjs。</div>' +
-      '<div class="actions"><button class="btn" data-act="admin-back">返回我的</button>' +
-      '<button class="btn" data-act="admin-refresh">刷新</button></div>';
+      '<div class="actions"><button class="btn" data-act="admin-refresh">刷新</button></div>';
     view.innerHTML = html;
   }
 
@@ -4789,6 +4789,8 @@
     if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
     if (accountSwitchOpen) { closeAccountSwitch(); return true; }
     if (accountSettingsOpen) { closeAccountSettings(); return true; }
+    // 管理整页按返回键回到「我的」，别落到系统返回把 App 关掉
+    if (adminOpen) { adminOpen = false; showTab('me'); return true; }
     return false;
   };
 
