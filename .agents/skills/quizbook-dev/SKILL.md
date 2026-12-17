@@ -5,21 +5,21 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 
 # QuizBook 开发规范
 
-适用于 `xf94666/test`（QuizBook / 资料与记录）。通用安全红线见用户级 `dev-change-workflow`；本机路径和签名密钥信息见本机专用文档（不提交 Git）：`%USERPROFILE%\.quizbook\dev-local.md`。
+适用于 `xf94666/test`（QuizBook / 资料与记录）。通用安全红线见用户级 `dev-change-workflow`；本机路径和签名密钥信息见主仓库根目录的 `.local/dev-local.md`（被 `.gitignore` 忽略，不提交 Git）。
 
 ## 开始前
 
 1. 阅读仓库根目录 `AGENTS.md`。
-2. 涉及构建、签名、worktree 或发版时，必须阅读本机专用文档 `%USERPROFILE%\.quizbook\dev-local.md`（或用户级 `quizbook-local-dev` 技能）。
+2. 涉及构建、签名、worktree 或发版时，必须阅读主仓库根目录的 `.local/dev-local.md`（或用户级 `quizbook-local-dev` 技能；新 worktree 不包含该忽略文件时，从主仓库路径读取）。
 3. 确认当前任务、分支和 worktree，`git status` 应干净；不要在用户正在使用的 checkout 上随意开始新任务。
 4. 不扩大范围；合并、发版必须得到用户明确授权。
 
 ## 分支与 worktree
 
 - 新功能/文档改动从最新 `origin/main` 切 `feature/*`、`fix/*` 或 `docs/*`；不基于未合并分支。
-- 推荐使用仓库外的同级 worktree 目录（具体本机路径见 `%USERPROFILE%\.quizbook\dev-local.md`）；一个 worktree 只做一个任务，同一时间只由一个代理写入。
+- 推荐使用仓库外的同级 worktree 目录（具体本机路径见主仓库 `.local/dev-local.md`）；一个 worktree 只做一个任务，同一时间只由一个代理写入。
 - 新建 worktree 不包含被 `.gitignore` 忽略的本机文件。构建前按本机规范补齐证书等文件，但不得把 keystore、私钥、证书、数据、日志、截图或构建产物提交。
-- 多个任务并行时各自使用独立 worktree。需要多个子代理时，先用中文询问用户同意，再按互不重叠的文件/目录/worktree 分工；子代理不得自行合并、升版本或扩大范围。
+- **默认并行策略**：本项目的用户已授权默认自动拆分并行任务，无需每次询问。无依赖、修改文件范围不重叠的子任务应尽量拆分到独立 worktree（各自独立分支）并行执行；子代理只修改自己的 worktree，完成后各自跑测试。同一文件/模块、有前后依赖的任务、最终合并与发版必须串行。主代理负责拆分、汇总、整体测试、最终提交和 PR；子代理不得自行合并或升版本。
 
 ## 项目结构
 
@@ -35,7 +35,7 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 
 - 必须使用 **PowerShell 7（`pwsh`）** 执行 `android/build.ps1`，不要用 Windows PowerShell 5.1（UTF-8 无 BOM 中文可能导致解析失败）。
 - 构建前按本机规范设置 `JAVA_HOME`、`ANDROID_HOME`。
-- **APK 签名 keystore 是发布身份，所有版本必须复用同一份原始 keystore**。本机唯一来源与证书指纹见 `%USERPROFILE%\.quizbook\dev-local.md`。
+- **APK 签名 keystore 是发布身份，所有版本必须复用同一份原始 keystore**。本机唯一来源与证书指纹见主仓库 `.local/dev-local.md`。
 - 新建 worktree 的 `android/.build/` 默认是空的；此时直接运行 `build.ps1` 会自动生成新的 keystore，导致已安装旧版无法覆盖升级（`安装失败(-7)`，与已安装应用签名不同）。发版构建前必须确认使用的是原始 keystore，绝不能让构建脚本静默生成新 keystore。
 - 构建后核对：版本与 `android/version.txt` 一致；APK 包含 `assets/server-cert.cer`；用 `apksigner verify --print-certs` 核对签名证书 SHA-256 与本机规范一致。
 - `android/server-cert.cer` 是内置的服务器 **TLS 公钥证书**（用于 HTTPS 证书固定），不是 APK 签名密钥。新 worktree 缺失时可从主仓库复制到 worktree 的 `android/server-cert.cer`，但不要提交它。
