@@ -173,23 +173,58 @@ try {
   await A.evalJs(`(() => { document.querySelector('#fbUpdateText').value = '调整了按钮位置并重新打包'; return true; })()`);
   await A.click('#modal [data-act="admin-feedback-update"]');
   check('添加修改项后弹窗里能看到', await waitFor(A, `document.getElementById('modal').innerText.includes('调整了按钮位置并重新打包') && document.getElementById('modal').innerText.includes('处理中')`), await A.body());
-  await A.click('#modal [data-act="admin-feedback-status"][data-status="done"]');
-  check('标记完成后弹窗显示已完成', await waitFor(A, `document.getElementById('modal').innerText.includes('已完成')`), await A.body());
+
+  // 展开完成表单：先只填原因分析，必填校验不应让工单变成完成
+  await A.click('#modal [data-act="admin-feedback-resolve-toggle"]');
+  check('点击后展开处理总结表单', await waitFor(A, `!document.querySelector('#fbResolveForm').classList.contains('hidden') && !!document.querySelector('#fbRootCause') && !!document.querySelector('#fbFixSummary')`), await A.body());
+  await A.evalJs(`(() => { document.querySelector('#fbRootCause').value = '按钮布局与屏幕宽度不匹配，导致按钮被遮挡'; document.querySelector('#fbFixSummary').value = ''; return true; })()`);
+  await A.click('#modal [data-act="admin-feedback-resolve"]');
+  check('必填项缺失时不会标记完成并提示', await waitFor(A, `/不能为空/.test(document.getElementById('toast').innerText) && document.getElementById('modal').innerText.includes('处理中')`), await A.body());
+
+  // 填全字段提交完成
+  await A.evalJs(`(() => {
+    document.querySelector('#fbRootCause').value = '按钮布局与屏幕宽度不匹配，导致按钮被遮挡';
+    document.querySelector('#fbFixSummary').value = '调整按钮位置并重新打包，适配窄屏';
+    document.querySelector('#fbVerification').value = '390px 宽度下复测通过';
+    document.querySelector('#fbFixedVersion').value = '0.5.7';
+    return true;
+  })()`);
+  await A.click('#modal [data-act="admin-feedback-resolve"]');
+  check('提交后弹窗显示已完成', await waitFor(A, `!document.getElementById('modal').classList.contains('hidden') && document.getElementById('modal').innerText.includes('已完成')`), await A.body());
+  check('详情展示处理总结内容', await waitFor(A, `document.getElementById('modal').innerText.includes('按钮布局与屏幕宽度不匹配') && document.getElementById('modal').innerText.includes('调整按钮位置并重新打包') && document.getElementById('modal').innerText.includes('0.5.7')`), await A.body());
   await A.click('#modal [data-act="close-modal"]');
   check('管理页已更新为已完成', await waitFor(A, `document.getElementById('view').innerText.includes('已完成')`), await A.body());
   check('管理页仍是整页而不是弹窗', await A.evalJs(`!!document.querySelector('#view .invite-code')`));
+
   const after = await api('/api/v1/admin/feedback', { token: boss.token });
-  check('服务器状态已变成 done 且保存修改项',
-    after.json.items[0].status === 'done' && after.json.unread === 0 && after.json.items[0].updateCount === 1 && after.json.processing === 0,
+  check('服务器状态已变成 done 且保存总结与修改项',
+    after.json.items[0].status === 'done' && after.json.unread === 0 && after.json.items[0].updateCount === 1 && after.json.processing === 0 &&
+    after.json.items[0].rootCause === '按钮布局与屏幕宽度不匹配，导致按钮被遮挡' && after.json.items[0].fixSummary === '调整按钮位置并重新打包，适配窄屏' &&
+    after.json.items[0].fixedVersion === '0.5.7',
     JSON.stringify(after.json));
 
+  // 成员端看到处理结果
   await B.click('[data-act="open-feedback"]');
   await waitFor(B, `document.getElementById('view').innerText.includes('已完成')`);
   await B.click('[data-act="tickets-open"]');
-  check('成员能看到已完成状态和修改项',
-    await waitFor(B, `document.getElementById('modal').innerText.includes('已完成') && document.getElementById('modal').innerText.includes('调整了按钮位置并重新打包')`),
+  check('成员能看到处理结果、修改内容和修复版本',
+    await waitFor(B, `document.getElementById('modal').innerText.includes('已完成') && document.getElementById('modal').innerText.includes('按钮布局与屏幕宽度不匹配') && document.getElementById('modal').innerText.includes('调整按钮位置并重新打包') && document.getElementById('modal').innerText.includes('0.5.7')`),
     await B.body());
   await B.shot('feedback-member-detail.png');
+
+  // 管理端搜索：关键词 + 状态过滤，重置恢复
+  check('管理页显示反馈搜索栏', !!await A.evalJs(`!!document.querySelector('#adminFbSearch') && !!document.querySelector('#adminFbStatus')`));
+  await A.evalJs(`(() => { document.querySelector('#adminFbSearch').value = '适配窄屏'; return true; })()`);
+  await A.click('[data-act="admin-feedback-search"]');
+  check('关键词搜索过滤到目标工单', await waitFor(A, `document.getElementById('view').innerText.includes('适配窄屏') && document.getElementById('view').innerText.includes('已完成')`), await A.body());
+  await A.evalJs(`(() => { document.querySelector('#adminFbSearch').value = '不存在的关键词xyz'; return true; })()`);
+  await A.click('[data-act="admin-feedback-search"]');
+  check('无匹配时提示没有符合条件的反馈', await waitFor(A, `document.getElementById('view').innerText.includes('没有符合条件的反馈')`), await A.body());
+  await A.evalJs(`(() => { document.querySelector('#adminFbSearch').value = ''; const s = document.querySelector('#adminFbStatus'); s.value = 'done'; return true; })()`);
+  await A.click('[data-act="admin-feedback-search"]');
+  check('按已完成状态过滤到目标工单', await waitFor(A, `document.getElementById('view').innerText.includes('手机上按钮被挡住了')`), await A.body());
+  await A.click('[data-act="admin-feedback-search-reset"]');
+  check('重置后恢复全部工单', await waitFor(A, `document.getElementById('view').innerText.includes('手机上按钮被挡住了') && !document.getElementById('view').innerText.includes('没有符合条件的反馈')`), await A.body());
 
   check('两个页面都没有 JS 异常', A.errors.length === 0 && B.errors.length === 0, A.errors.concat(B.errors).join(' | '));
 } catch (e) {
