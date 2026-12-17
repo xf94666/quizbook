@@ -279,19 +279,19 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 
 ## 问题反馈、反馈 CLI 与 Windows 版
 
-- 普通用户在「我的 → 问题反馈」填写问题类型和描述，提交时自动附带当前页面、环境信息和最近运行日志（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
-- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，并标记已读/已处理。接口：`POST /api/v1/feedback`、`GET /api/v1/admin/feedback`、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`（非管理员返回 403）。
+- 普通用户在「我的 → 问题反馈」提交问题后，可查看自己的提交记录、处理状态（待受理 / 处理中 / 已完成）和管理员记录的修改项；提交时自动附带当前页面、环境信息和最近运行日志（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback`、`feedback_updates` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
+- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，可开始处理、记录修改项、标记完成。接口：`POST/GET /api/v1/feedback`、`GET /api/v1/feedback/:id`、`GET /api/v1/admin/feedback`、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`、`POST /api/v1/admin/feedback/:id/updates`（成员只能看自己的记录，管理接口非管理员返回 403）。
 - 反馈 CLI 在 `tools/feedback.mjs`，必须联网访问服务器，不读取本机数据库。登录 token 独立保存在 `%APPDATA%\QuizBook\cli.json`（Windows）或 `~/.config/quizbook/cli.json`。装好后命令是 `quizbook-feedback`：
 
 ```text
 quizbook-feedback login <管理员账号> [密码] --server https://你的地址/quizbook
 quizbook-feedback list
 quizbook-feedback show <反馈ID>
-quizbook-feedback status <反馈ID> read|done|new
+quizbook-feedback status <反馈ID> new|processing|done
 quizbook-feedback pull --out feedback-inbox
 quizbook-feedback logout
 ```
 
 - Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。
 - Windows 桌面版「账号设置 → 登录或注册」可填远端服务器地址：本机服务只监听 `127.0.0.1`，把 `/api/v1/*` 转发到保存的远端地址并持久化到数据目录 `desktop-server.json`；留空则使用本机服务。远端为 HTTPS 自签证书时必须内置 `server-cert.cer` 才会信任，普通公网证书正常校验。桌面端远程账号数据按服务器隔离存储；界面测试：`node tests/desktop-remote-test.mjs`。
-- 测试：`node tests/feedback-test.mjs`（15/15）、`node tests/feedback-cli-test.mjs`（10/10）、`node tests/feedback-ui-test.mjs`（13/13）。
+- 测试：`node tests/feedback-test.mjs`、`node tests/feedback-cli-test.mjs`、`node tests/feedback-ui-test.mjs`。

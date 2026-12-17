@@ -10,7 +10,7 @@ import { ensureDir, listBanks, readBank, appendAttempts } from './lib/store.js';
 import { accountStatus, authenticate, changeName, changePassword, getInviteConfig, login, register } from './lib/auth.js';
 import { checkSync, commitSync, getSyncState } from './lib/sync.js';
 import { adminOverview, setUserRole, updateInvite } from './lib/admin.js';
-import { createFeedback, listFeedback, getFeedback, setFeedbackStatus } from './lib/feedback.js';
+import { createFeedback, listFeedback, getFeedback, setFeedbackStatus, listMyFeedback, getMyFeedback, addFeedbackUpdate } from './lib/feedback.js';
 import { openDb, dbPathOf } from './lib/db.js';
 import { migrateIfNeeded } from './lib/migrate.js';
 import { createDesktopBridge } from './lib/desktop-bridge.js';
@@ -232,11 +232,41 @@ async function api(req, res, pathname) {
     }
   }
 
+  if (pathname === '/api/v1/feedback' && req.method === 'GET') {
+    try {
+      return json(res, 200, { ok: true, ...listMyFeedback(DATA, user) });
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  const myFeedbackMatch = pathname.match(/^\/api\/v1\/feedback\/([A-Za-z0-9_-]+)$/);
+  if (myFeedbackMatch && req.method === 'GET') {
+    try {
+      const feedback = getMyFeedback(DATA, user, myFeedbackMatch[1]);
+      return json(res, 200, { ok: true, feedback });
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
   if (pathname === '/api/v1/admin/feedback' && req.method === 'GET') {
     try {
       return json(res, 200, { ok: true, ...listFeedback(DATA, user) });
     } catch (e) {
       return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  const fbUpdateMatch = pathname.match(/^\/api\/v1\/admin\/feedback\/([A-Za-z0-9_-]+)\/updates$/);
+  if (fbUpdateMatch && req.method === 'POST') {
+    let body;
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    try {
+      const r = addFeedbackUpdate(DATA, user, fbUpdateMatch[1], body || {});
+      return json(res, 200, { ok: true, ...r });
+    } catch (e) {
+      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
     }
   }
 

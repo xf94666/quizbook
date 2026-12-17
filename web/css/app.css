@@ -1911,5 +1911,31 @@ body.theme-dark .role-badge.admin { background: #143327; color: #7fd0a9; }
 .fb-label { margin: 10px 0 5px; font-size: 12px; color: var(--muted); }
 .fb-log { max-height: 220px; overflow: auto; }
 .field textarea.text { min-height: 112px; resize: vertical; font: inherit; line-height: 1.55; }
+
+/* ── 问题反馈工单 ─────────────────────────────────────── */
+.ticket-list { display: flex; flex-direction: column; gap: 10px; }
+.ticket-row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.ticket-row:active { background: var(--green-soft); }
+.ticket-row-top { display: flex; align-items: center; gap: 8px; }
+.ticket-row-top b { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.ticket-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 38px 16px; }
+.ticket-empty .hint { margin: 0; }
+.ticket-loading { padding: 24px 4px; text-align: center; }
+.fb-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fb-detail-head h3 { margin: 0; }
+.fb-status.new { background: var(--green-soft); color: var(--green); }
+.fb-status.processing { background: var(--amber-soft); color: var(--amber); }
+.fb-status.done { background: #f1f2f4; color: #5f5e5a; }
+.fb-status-actions { display: flex; justify-content: flex-end; margin: 8px 0 4px; }
+.fb-updates { display: flex; flex-direction: column; gap: 8px; }
+.fb-update { padding: 8px 10px; border-radius: 10px; background: #f6f7f9; }
+.fb-update-meta { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+.fb-update-text { font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+#fbUpdateText { width: 100%; box-sizing: border-box; min-height: 72px; resize: vertical; font: inherit; line-height: 1.5; }
 body.theme-dark .fb-preview { color: #b8c2cc; }
 body.theme-dark .fb-message { background: #101a24; color: #dbe3ea; }
+body.theme-dark .ticket-row { background: var(--card); border-color: #2a3846; }
+body.theme-dark .fb-update { background: #101a24; color: #dbe3ea; }
+body.theme-dark .fb-status.new { background: #143327; color: #7fd0a9; }
+body.theme-dark .fb-status.processing { background: #3a2d18; color: #e8bd73; }
+body.theme-dark .fb-status.done { background: #1c2833; color: #9aa7b3; }
