@@ -282,15 +282,18 @@ Android 8 及以上，第一次更新前需要在「我的 → 安装更新权�
 
 ## 问题反馈、反馈 CLI 与 Windows 版
 
-- 普通用户在「我的 → 问题反馈」提交问题后，可查看自己的提交记录、处理状态（待受理 / 处理中 / 已完成）和管理员记录的修改项；提交时自动附带最近 7 天运行日志（最多 512 KB）、当前页面和环境信息（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback`、`feedback_updates` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
-- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，可开始处理、记录修改项、标记完成。接口：`POST/GET /api/v1/feedback`、`GET /api/v1/feedback/:id`、`GET /api/v1/admin/feedback`、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`、`POST /api/v1/admin/feedback/:id/updates`（成员只能看自己的记录，管理接口非管理员返回 403）。
+- 普通用户在「我的 → 问题反馈」提交问题后，可查看自己的提交记录、处理状态（待受理 / 处理中 / 已完成）、管理员记录的修改项以及处理总结（原因分析 / 修改内容 / 验证情况 / 修复版本）；提交时自动附带最近 7 天运行日志（最多 512 KB）、当前页面和环境信息（日志会隐藏 token/密码，不含资料正文）。服务端存在 SQLite `feedback`、`feedback_updates` 表，同时把每条反馈的日志包写到数据目录 `feedback/<id>.json`。
+- 管理员在「我的 → 管理」的「用户反馈」里查看列表、详情和运行日志，可开始处理、记录修改项、按原因分析/修改内容/验证情况/修复版本填写处理总结并标记完成；可按状态筛选或按关键词搜索历史工单。接口：`POST/GET /api/v1/feedback`、`GET /api/v1/feedback/:id`、`GET /api/v1/admin/feedback`（支持 `status`、`q`、`category` 查询参数）、`GET /api/v1/admin/feedback/history`（默认只返回已完成工单，支持 `q` 检索原因/修改内容等）、`GET /api/v1/admin/feedback/:id`、`POST /api/v1/admin/feedback/:id/status`（完成时需带原因和修改内容）、`POST /api/v1/admin/feedback/:id/updates`（成员只能看自己的记录，管理接口非管理员返回 403）。
 - 反馈 CLI 在 `tools/feedback.mjs`，必须联网访问服务器，不读取本机数据库。登录 token 独立保存在 `%APPDATA%\QuizBook\cli.json`（Windows）或 `~/.config/quizbook/cli.json`。装好后命令是 `quizbook-feedback`：
 
 ```text
 quizbook-feedback login <管理员账号> [密码] --server https://你的地址/quizbook
-quizbook-feedback list
+quizbook-feedback list [--json]
 quizbook-feedback show <反馈ID>
 quizbook-feedback status <反馈ID> new|processing|done
+quizbook-feedback resolve <反馈ID> --root-cause <原因> --fix <修改内容> [--verification <验证>] [--version <版本>]
+quizbook-feedback history [关键词]
+quizbook-feedback search <关键词>
 quizbook-feedback pull --out feedback-inbox
 quizbook-feedback logout
 ```
