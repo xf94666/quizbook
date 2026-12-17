@@ -70,7 +70,8 @@ try {
     '--user-data-dir=' + profile, '--window-size=1280,900', APP_URL,
   ], { stdio: 'ignore' });
   let page = null;
-  for (let i = 0; i < 80; i++) {
+  // Windows GitHub Runner 首次启动 Chrome 可能较慢，最多等 60 秒。
+  for (let i = 0; i < 300; i++) {
     try {
       const list = await (await fetch('http://127.0.0.1:' + CDP_PORT + '/json/list')).json();
       page = list.find((x) => x.type === 'page' && x.webSocketDebuggerUrl);
