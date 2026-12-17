@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = 'D:\\Code\\Project\\vibe\\test';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8733;
 const CDP_PORT = 9225;
 const APP_URL = `http://127.0.0.1:${PORT}/`;
@@ -1399,10 +1399,12 @@ check('存储位置弹窗显示真实路径', /mock\/docs/.test(pathTxt), pathTx
 await evalJs(`(() => { const b = document.querySelector('#modalBody [data-act="close-modal"]'); if (b) b.click(); return true; })()`);
 await sleep(200);
 
+await evalJs(`(() => { window.__logs.push('12:34:56 [I] __NEWEST_LOG_LINE__'); return true; })()`);
 await evalJs(`(() => { const a = document.querySelector('[data-act="open-logs"]'); if (a) a.click(); return true; })()`);
 await sleep(300);
 const logTxt = await evalJs(`String((document.getElementById('modalBody') || {}).textContent || '')`);
 check('运行日志弹窗显示路径和最近日志', /mock\/logs/.test(logTxt) && /启动 v0\.4\./.test(logTxt), logTxt.slice(0, 400));
+check('运行日志最新一条显示在最上面', logTxt.indexOf('__NEWEST_LOG_LINE__') >= 0 && logTxt.indexOf('__NEWEST_LOG_LINE__') < logTxt.indexOf('启动 v0.4.6'), logTxt.slice(0, 400));
 await evalJs(`(() => { const b = document.querySelector('#modalBody [data-act="close-modal"]'); if (b) b.click(); return true; })()`);
 await sleep(200);
 await click('#tabs button[data-tab="files"]');
