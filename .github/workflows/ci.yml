@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $files = @('web/js/app.js', 'web/js/net.js', 'server/server.js')
+          $files += Get-ChildItem 'server/lib' -Filter '*.js' | ForEach-Object { $_.FullName }
+          $files += Get-ChildItem 'tools' -Filter '*.mjs' | ForEach-Object { $_.FullName }
+          $files += Get-ChildItem 'tests' -Filter '*.mjs' | ForEach-Object { $_.FullName }
+          foreach ($f in $files) {
+            Write-Host "checking $f"
+            node --check $f
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Server tests
+        shell: pwsh
+        run: |
+          $tests = @(
+            'auth-restore-test.mjs',
+            'account-password-test.mjs',
+            'admin-test.mjs',
+            'security-test.mjs',
+            'sync-test.mjs',
+            'feedback-test.mjs',
+            'feedback-cli-test.mjs'
+          )
+          foreach ($t in $tests) {
+            Write-Host "=== $t ==="
+            node "tests/$t"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: UI tests
+        shell: pwsh
+        run: |
+          $tests = @(
+            'ui-test-local.mjs',
+            'feedback-ui-test.mjs',
+            'admin-ui-test.mjs',
+            'account-ui-test.mjs',
+            'account-switch-ui-test.mjs',
+            'desktop-remote-test.mjs',
+            'lan-ui-test.mjs'
+          )
+          foreach ($t in $tests) {
+            Write-Host "=== $t ==="
+            node "tests/$t"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
