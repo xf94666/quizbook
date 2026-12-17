@@ -7101,7 +7101,19 @@
         await enterUser(saved.token, r.user, true);
         return;
       } catch (e) {
-        if (e.status === 401) clearAuth();
+        if (e && e.status === 401) {
+          logLine('W', '账号登录已失效，需要重新登录');
+          clearAuth();
+        } else if (saved.user && saved.user.id && saved.user.id !== 'local') {
+          // 断网/超时/服务暂时不可用不能当成退出登录：保留账号身份，稍后再同步
+          logLine('W', '启动时连不上服务器，保留账号「' + (saved.user.name || '') + '」离线使用：' + ((e && e.message) || '连接失败'));
+          await enterUser(saved.token, saved.user, true);
+          toast('暂时连不上服务器，已保留账号，稍后可重试');
+          return;
+        } else {
+          logLine('W', '启动时连不上服务器，账号信息暂不可用：' + ((e && e.message) || '连接失败'));
+          toast('暂时连不上服务器，先进入本机模式');
+        }
       }
     }
 
