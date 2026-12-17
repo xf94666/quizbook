@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "quizbook";
     private static final String KEY_SERVER = "server";
     private static final int REQ_FILE = 1001;
-    private static final long MAX_SHARE_BYTES = 25L * 1024 * 1024;
+    private static final long MAX_SHARE_BYTES = 200L * 1024 * 1024;
 
     private WebView web;
     private Updater updater;
@@ -498,7 +498,7 @@ public class MainActivity extends Activity {
                             notifyShared();
                             Toast.makeText(MainActivity.this, "收到 " + ok + " 个分享内容", Toast.LENGTH_SHORT).show();
                         } else if (bad > 0) {
-                            Toast.makeText(MainActivity.this, "分享内容不支持，或超过 25MB", Toast.LENGTH_LONG).show();
+                            Toast.makeText(MainActivity.this, "分享内容不支持，或超过 " + (MAX_SHARE_BYTES / (1024 * 1024)) + "MB", Toast.LENGTH_LONG).show();
                         }
                     }
                 });
