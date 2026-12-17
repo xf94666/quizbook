@@ -23,6 +23,7 @@
   let syncInfo = null;      // 当前账号的同步指针快照
   let adminInfo = null;     // 管理面板最后一次读到的账号/邀请码（只对管理员有值）
   let adminFeedback = null; // 管理员页读到的反馈列表
+  let adminFeedbackFilter = { q: '', status: '' }; // 管理端反馈列表的搜索/状态过滤条件
   let adminOpen = false;    // 管理是「我的」里的一个整页，不是弹窗
   let ticketsOpen = false;  // 问题反馈整页：查看自己的提交记录
   let myTickets = null;     // 当前账号自己的反馈工单列表
@@ -1887,7 +1888,19 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       adminUsersHtml() + '</div>' +
       '<div class="admin-block"><div class="admin-block-title">用户反馈<span>' +
       ((adminFeedback && adminFeedback.total) || 0) + ' 条 · 待受理 ' + ((adminFeedback && adminFeedback.unread) || 0) +
-      ' · 处理中 ' + ((adminFeedback && adminFeedback.processing) || 0) + '</span></div>' +
+      ' · 处理中 ' + ((adminFeedback && adminFeedback.processing) || 0) +
+      ' · 已完成 ' + ((adminFeedback && adminFeedback.done) || 0) + '</span></div>' +
+      '<div class="fb-search">' +
+      '<input id="adminFbSearch" class="text" type="search" placeholder="搜索历史工单：问题、原因、修改内容" value="' + esc(adminFeedbackFilter.q) + '">' +
+      '<select id="adminFbStatus" class="text">' +
+      '<option value="">全部状态</option>' +
+      '<option value="new"' + (adminFeedbackFilter.status === 'new' ? ' selected' : '') + '>待受理</option>' +
+      '<option value="processing"' + (adminFeedbackFilter.status === 'processing' ? ' selected' : '') + '>处理中</option>' +
+      '<option value="done"' + (adminFeedbackFilter.status === 'done' ? ' selected' : '') + '>已完成</option>' +
+      '</select>' +
+      '<button class="btn small" data-act="admin-feedback-search">搜索</button>' +
+      '<button class="btn small" data-act="admin-feedback-search-reset">重置</button>' +
+      '</div>' +
       adminFeedbackHtml() + '</div>' +
       '<div class="hint admin-lead">设成管理员后，对方刷新页面就能看到「我的 → 管理」。自己不能改自己的角色，免得把最后一个管理员关在门外；真进不去时用 tools/admin.mjs。</div>' +
       '<div class="actions"><button class="btn" data-act="admin-refresh">刷新</button></div>';
@@ -1906,8 +1919,12 @@ const data = JSON.parse(Native.logRead(800) || '{}');
   async function refreshAdminPanel() {
     try {
       const st = await QB.api('/admin/state');
-      let fb = { items: [], total: 0, unread: 0, processing: 0 };
-      try { fb = await QB.api('/admin/feedback'); } catch (err) { if (err && err.status === 403) throw err; }
+      let fb = { items: [], total: 0, unread: 0, processing: 0, done: 0 };
+      const qs = [];
+      if (adminFeedbackFilter.q) qs.push('q=' + encodeURIComponent(adminFeedbackFilter.q));
+      if (adminFeedbackFilter.status) qs.push('status=' + encodeURIComponent(adminFeedbackFilter.status));
+      const fbPath = '/admin/feedback' + (qs.length ? '?' + qs.join('&') : '');
+      try { fb = await QB.api(fbPath); } catch (err) { if (err && err.status === 403) throw err; }
       adminInfo = st;
       adminFeedback = fb;
       if (adminOpen) renderAdminPanel();
@@ -2001,7 +2018,11 @@ const data = JSON.parse(Native.logRead(800) || '{}');
 
   function adminFeedbackHtml() {
     const items = (adminFeedback && adminFeedback.items) || [];
-    if (!items.length) return '<div class="hint" style="padding:12px">还没有用户反馈。</div>';
+    const filtered = !!(adminFeedbackFilter.q || adminFeedbackFilter.status);
+    if (!items.length) {
+      return '<div class="hint" style="padding:12px">' +
+        (filtered ? '没有符合条件的反馈' : '还没有用户反馈。') + '</div>';
+    }
     return '<div class="admin-list">' + items.map((f) => {
       const msg = String(f.message || '').replace(/\s+/g, ' ');
       const preview = msg.length > 80 ? msg.slice(0, 80) + '…' : msg;
@@ -2010,14 +2031,57 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       if (f.appVersion) bits.push('v' + f.appVersion);
       if (f.createdAt) bits.push(fmtRecordTime(f.createdAt));
       if (f.updateCount) bits.push('修改项 ' + f.updateCount);
+      let summaryPreview = '';
+      if (f.status === 'done') {
+        const summary = String(f.fixSummary || f.rootCause || '').replace(/\s+/g, ' ');
+        if (summary) {
+          summaryPreview = summary.length > 40 ? summary.slice(0, 40) + '…' : summary;
+          bits.push('总结：' + summaryPreview);
+        }
+      }
       return '<div class="admin-row' + (f.status === 'new' ? ' me' : '') + '">' +
         '<div class="admin-top"><div class="admin-main"><b>' + esc(f.userName || f.userId || '未知用户') +
         '<span class="fb-cat">' + esc(feedbackCategoryLabel(f.category)) + '</span></b>' +
         '<div class="admin-sub">' + esc(bits.join(' · ')) + '</div>' +
-        '<div class="fb-preview">' + esc(preview) + '</div></div>' +
+        '<div class="fb-preview">' + esc(preview) + '</div>' +
+        (summaryPreview ? '<div class="fb-summary-mark">处理总结：' + esc(summaryPreview) + '</div>' : '') +
+        '</div>' +
         '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span>' +
         '<button class="btn small" data-act="admin-feedback-open" data-id="' + esc(f.id) + '">查看</button></div></div>';
     }).join('') + '</div>';
+  }
+
+  function resolutionCardHtml(f) {
+    const rows = [];
+    if (f.rootCause) rows.push(['原因分析', f.rootCause]);
+    if (f.fixSummary) rows.push(['修改内容', f.fixSummary]);
+    if (f.verification) rows.push(['验证情况', f.verification]);
+    if (f.fixedVersion) rows.push(['修复版本', f.fixedVersion]);
+    const meta = [];
+    if (f.resolvedAt) meta.push('完成时间：' + new Date(f.resolvedAt).toLocaleString());
+    if (f.resolvedBy) meta.push('完成人：' + f.resolvedBy);
+    const body = rows.map(([label, text]) =>
+      '<div class="fb-resolution-row"><div class="fb-resolution-label">' + esc(label) + '</div>' +
+      '<div class="fb-resolution-text">' + esc(text) + '</div></div>').join('');
+    return '<div class="fb-resolution"><div class="fb-resolution-title">处理总结</div>' + body +
+      (meta.length ? '<div class="fb-resolution-meta">' + esc(meta.join(' · ')) + '</div>' : '') +
+      '<div class="fb-status-actions"><button class="btn small" data-act="admin-feedback-resolve-toggle" data-id="' + esc(f.id) + '">编辑处理总结</button></div>' +
+      '</div>';
+  }
+
+  function resolutionFormHtml(f) {
+    return '<div class="fb-resolve-form hidden" id="fbResolveForm">' +
+      '<div class="field"><label>原因分析 <span class="fb-required">*</span></label>' +
+      '<textarea id="fbRootCause" class="text" rows="3" maxlength="1000" placeholder="问题出在哪、为什么会出现">' + esc(f.rootCause || '') + '</textarea></div>' +
+      '<div class="field"><label>修改内容 <span class="fb-required">*</span></label>' +
+      '<textarea id="fbFixSummary" class="text" rows="3" maxlength="1000" placeholder="具体改了什么、怎么修的">' + esc(f.fixSummary || '') + '</textarea></div>' +
+      '<div class="field"><label>验证情况（选填）</label>' +
+      '<textarea id="fbVerification" class="text" rows="2" maxlength="1000" placeholder="怎么验证的、结果如何">' + esc(f.verification || '') + '</textarea></div>' +
+      '<div class="field"><label>修复版本（选填）</label>' +
+      '<input id="fbFixedVersion" class="text" maxlength="20" placeholder="0.5.7" value="' + esc(f.fixedVersion || '') + '"></div>' +
+      '<div class="fb-status-actions">' +
+      '<button class="btn primary small" data-act="admin-feedback-resolve" data-id="' + esc(f.id) + '">保存并完成</button>' +
+      '</div></div>';
   }
 
   async function openAdminFeedback(id) {
@@ -2031,24 +2095,29 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       if (f.platform) bits.push(f.platform);
       let diag = '';
       try { diag = JSON.stringify(f.diagnostics || {}, null, 2); } catch (e) {}
-      const canEdit = f.status !== 'done';
-      const statusActions = f.status === 'new'
-        ? '<button class="btn small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="processing">开始处理</button>'
-        : (f.status === 'processing' ? '<button class="btn primary small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="done">标记完成</button>' : '');
+      const done = f.status === 'done';
+      let statusActions = '';
+      if (f.status === 'new') {
+        statusActions = '<button class="btn small" data-act="admin-feedback-status" data-id="' + esc(f.id) + '" data-status="processing">开始处理</button>';
+      } else if (f.status === 'processing') {
+        statusActions = '<button class="btn primary small" data-act="admin-feedback-resolve-toggle" data-id="' + esc(f.id) + '">填写处理总结并完成</button>';
+      }
       openModal(
         '<div class="fb-detail-head"><h3>反馈详情</h3>' +
         '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
         '<div class="sub">' + esc(bits.filter(Boolean).join(' · ')) + '</div>' +
         '<div class="fb-message">' + esc(f.message || '') + '</div>' +
         (statusActions ? '<div class="fb-status-actions">' + statusActions + '</div>' : '') +
+        (done ? resolutionCardHtml(f) : '') +
+        resolutionFormHtml(f) +
         '<div class="fb-label">修改项</div>' + fbUpdatesHtml(f.updates, '还没有修改项') +
-        (canEdit ? '<div class="fb-label">记录修改项</div>' +
+        (!done ? '<div class="fb-label">记录修改项</div>' +
           '<textarea id="fbUpdateText" class="text" rows="3" maxlength="1000" placeholder="具体改了什么"></textarea>' : '') +
         (diag && diag !== '{}' ? '<div class="fb-label">环境信息</div><pre class="log-view fb-log">' + esc(diag) + '</pre>' : '') +
         '<div class="fb-label">最近运行日志</div><pre class="log-view fb-log">' + esc(f.logs || '没有附带日志') + '</pre>' +
         '<div class="actions">' +
         '<button class="btn" data-act="close-modal">关闭</button>' +
-        (canEdit ? '<button class="btn primary" data-act="admin-feedback-update" data-id="' + esc(f.id) + '">保存修改项</button>' : '') +
+        (!done ? '<button class="btn primary" data-act="admin-feedback-update" data-id="' + esc(f.id) + '">保存修改项</button>' : '') +
         '</div>');
     } catch (e) {
       toast((e && e.message) || '打不开这条反馈');
@@ -2077,6 +2146,49 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       await openAdminFeedback(id);
     } catch (e) {
       if (btn) { btn.disabled = false; btn.textContent = '保存修改项'; }
+      toast((e && e.message) || '保存失败');
+    }
+  }
+
+  function applyAdminFeedbackFilter() {
+    const q = ($('adminFbSearch') && $('adminFbSearch').value || '').trim();
+    const status = ($('adminFbStatus') && $('adminFbStatus').value) || '';
+    adminFeedbackFilter = { q, status };
+  }
+
+  async function searchAdminFeedback() {
+    applyAdminFeedbackFilter();
+    await refreshAdminPanel();
+  }
+
+  async function resetAdminFeedbackFilter() {
+    adminFeedbackFilter = { q: '', status: '' };
+    await refreshAdminPanel();
+  }
+
+  function toggleResolveForm() {
+    const form = $('fbResolveForm');
+    if (form) form.classList.toggle('hidden');
+  }
+
+  async function resolveAdminFeedback(id) {
+    const rootCause = ($('fbRootCause') && $('fbRootCause').value || '').trim();
+    const fixSummary = ($('fbFixSummary') && $('fbFixSummary').value || '').trim();
+    const verification = ($('fbVerification') && $('fbVerification').value || '').trim();
+    const fixedVersion = ($('fbFixedVersion') && $('fbFixedVersion').value || '').trim();
+    if (!rootCause || !fixSummary) { toast('原因分析和修改内容不能为空'); return; }
+    const btn = document.querySelector('[data-act="admin-feedback-resolve"]');
+    if (btn) { btn.disabled = true; btn.textContent = '正在保存…'; }
+    try {
+      await QB.api('/admin/feedback/' + encodeURIComponent(id) + '/status', {
+        method: 'POST',
+        body: { status: 'done', rootCause, fixSummary, verification, fixedVersion },
+      });
+      toast('已完成');
+      await refreshAdminPanel();
+      await openAdminFeedback(id);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '保存并完成'; }
       toast((e && e.message) || '保存失败');
     }
   }
@@ -2192,6 +2304,22 @@ renderTickets();
     view.innerHTML = html;
   }
 
+  function memberResolutionHtml(f) {
+    const rows = [];
+    if (f.rootCause) rows.push(['原因分析', f.rootCause]);
+    if (f.fixSummary) rows.push(['修改内容', f.fixSummary]);
+    if (f.verification) rows.push(['验证情况', f.verification]);
+    if (f.fixedVersion) rows.push(['修复版本', f.fixedVersion]);
+    const meta = [];
+    if (f.resolvedAt) meta.push('完成时间：' + new Date(f.resolvedAt).toLocaleString());
+    const body = rows.map(([label, text]) =>
+      '<div class="fb-resolution-row"><div class="fb-resolution-label">' + esc(label) + '</div>' +
+      '<div class="fb-resolution-text">' + esc(text) + '</div></div>').join('');
+    return '<div class="fb-resolution"><div class="fb-resolution-title">处理结果</div>' + body +
+      (meta.length ? '<div class="fb-resolution-meta">' + esc(meta.join(' · ')) + '</div>' : '') +
+      '</div>';
+  }
+
   async function openMyFeedback(id) {
     try {
       const r = await QB.api('/feedback/' + encodeURIComponent(id));
@@ -2201,6 +2329,7 @@ renderTickets();
         '<span class="role-badge fb-status ' + feedbackStatusClass(f.status) + '">' + esc(feedbackStatusLabel(f.status)) + '</span></div>' +
         '<div class="sub">' + esc(bits.filter(Boolean).join(' · ')) + '</div>' +
         '<div class="fb-message">' + esc(f.message || '') + '</div>' +
+        (f.status === 'done' ? memberResolutionHtml(f) : '') +
         '<div class="fb-label">修改项</div>' + fbUpdatesHtml(f.updates, '还没有修改项') +
         '<div class="actions"><button class="btn" data-act="close-modal">关闭</button></div>');
     } catch (e) { toast((e && e.message) || '打不开这条反馈'); }
@@ -5134,6 +5263,10 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
     if (act === 'admin-feedback-open') { openAdminFeedback(b.getAttribute('data-id') || ''); return; }
     if (act === 'admin-feedback-status') { setAdminFeedbackStatus(b.getAttribute('data-id') || '', b.getAttribute('data-status') || 'done'); return; }
     if (act === 'admin-feedback-update') { addAdminFeedbackUpdate(b.getAttribute('data-id') || ''); return; }
+    if (act === 'admin-feedback-search') { searchAdminFeedback(); return; }
+    if (act === 'admin-feedback-search-reset') { resetAdminFeedbackFilter(); return; }
+    if (act === 'admin-feedback-resolve-toggle') { toggleResolveForm(); return; }
+    if (act === 'admin-feedback-resolve') { resolveAdminFeedback(b.getAttribute('data-id') || ''); return; }
     if (act === 'change-name-submit') { submitChangeName(); return; }
     if (act === 'change-pw-submit') { submitChangePassword(); return; }
     if (act === 'force-pw-submit') { submitForcePassword(); return; }
@@ -5757,6 +5890,11 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
 
   // 文件选择
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'adminFbSearch') {
+      e.preventDefault();
+      searchAdminFeedback();
+      return;
+    }
     if (e.key === 'Enter' && e.target && e.target.id === 'newCatName') {
       e.preventDefault();
       createCategoryFromInput();

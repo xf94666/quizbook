@@ -98,6 +98,12 @@ CREATE TABLE IF NOT EXISTS feedback (
   diagnostics_json TEXT,
   logs TEXT,
   status TEXT NOT NULL DEFAULT 'new',
+  root_cause TEXT,
+  fix_summary TEXT,
+  verification TEXT,
+  fixed_version TEXT,
+  resolved_at TEXT,
+  resolved_by TEXT,
   created_at TEXT,
   updated_at TEXT
 );
@@ -138,6 +144,13 @@ export function openDb(dataDir) {
   ensureColumn(db, 'users', 'must_change_password', 'must_change_password INTEGER NOT NULL DEFAULT 0');
   // v5：反馈工单把旧的“已读”归入“处理中”
   db.prepare("UPDATE feedback SET status = 'processing' WHERE status = 'read'").run();
+  // v6：反馈工单的结构化修复记录（原因分析 / 修改内容 / 验证 / 修复版本 / 完成时间 / 完成人）
+  ensureColumn(db, 'feedback', 'root_cause', 'root_cause TEXT');
+  ensureColumn(db, 'feedback', 'fix_summary', 'fix_summary TEXT');
+  ensureColumn(db, 'feedback', 'verification', 'verification TEXT');
+  ensureColumn(db, 'feedback', 'fixed_version', 'fixed_version TEXT');
+  ensureColumn(db, 'feedback', 'resolved_at', 'resolved_at TEXT');
+  ensureColumn(db, 'feedback', 'resolved_by', 'resolved_by TEXT');
   setMeta(db, 'schema_version', String(SCHEMA_VERSION));
   cache.set(file, db);
   return db;

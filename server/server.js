@@ -10,7 +10,7 @@ import { ensureDir, listBanks, readBank, appendAttempts } from './lib/store.js';
 import { accountStatus, authenticate, changeName, changePassword, getInviteConfig, login, register } from './lib/auth.js';
 import { checkSync, commitSync, getSyncState } from './lib/sync.js';
 import { adminOverview, setUserRole, updateInvite } from './lib/admin.js';
-import { createFeedback, listFeedback, getFeedback, setFeedbackStatus, listMyFeedback, getMyFeedback, addFeedbackUpdate } from './lib/feedback.js';
+import { createFeedback, listFeedback, listFeedbackHistory, getFeedback, setFeedbackStatus, listMyFeedback, getMyFeedback, addFeedbackUpdate } from './lib/feedback.js';
 import { openDb, dbPathOf } from './lib/db.js';
 import { migrateIfNeeded } from './lib/migrate.js';
 import { createDesktopBridge } from './lib/desktop-bridge.js';
@@ -143,6 +143,13 @@ function readBody(req) {
   });
 }
 
+function queryParams(req) {
+  const u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const out = {};
+  u.searchParams.forEach((v, k) => { out[k] = v; });
+  return out;
+}
+
 async function api(req, res, pathname) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   const override = String(req.headers['x-http-method-override'] || '').toUpperCase();
@@ -252,7 +259,18 @@ async function api(req, res, pathname) {
 
   if (pathname === '/api/v1/admin/feedback' && req.method === 'GET') {
     try {
-      return json(res, 200, { ok: true, ...listFeedback(DATA, user) });
+      const q = queryParams(req);
+      return json(res, 200, { ok: true, ...listFeedback(DATA, user, { status: q.status, q: q.q, category: q.category }) });
+    } catch (e) {
+      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
+    }
+  }
+
+  // 历史修复记录检索（必须放在 /:id 泛匹配之前）
+  if (pathname === '/api/v1/admin/feedback/history' && req.method === 'GET') {
+    try {
+      const q = queryParams(req);
+      return json(res, 200, { ok: true, ...listFeedbackHistory(DATA, user, { status: q.status, q: q.q, category: q.category }) });
     } catch (e) {
       return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
     }
@@ -275,7 +293,7 @@ async function api(req, res, pathname) {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
     try {
-      const r = setFeedbackStatus(DATA, user, fbStatusMatch[1], body && body.status);
+      const r = setFeedbackStatus(DATA, user, fbStatusMatch[1], body || {});
       return json(res, 200, { ok: true, ...r });
     } catch (e) {
       return json(res, e.status || 400, { ok: false, error: String(e.message || e) });

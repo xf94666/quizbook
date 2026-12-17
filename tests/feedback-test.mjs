@@ -1,4 +1,4 @@
-// 问题反馈接口回归：登录用户提交、日志脱敏、管理员查看/改状态、成员无权限。
+// 问题反馈接口回归：登录用户提交、日志脱敏、管理员查看/改状态、完成校验、修复记录、历史搜索、成员无权限。
 // 跑法：node tests/feedback-test.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -134,18 +134,108 @@ try {
     mineDetail.json.feedback.updates[0].text === '调整了按钮位置并重新打包',
     JSON.stringify(mineDetail.json));
 
-  const done = await api('/api/v1/admin/feedback/' + id + '/status', { method: 'POST', token: boss, body: { status: 'done' } });
-  check('标记完成成功', done.status === 200 && done.json.feedback.status === 'done' && done.json.feedback.updates.length === 1, JSON.stringify(done.json));
-  const bundleAfter = fs.readFileSync(bundle, 'utf8');
-  check('日志包同步写入修改项', bundleAfter.includes('调整了按钮位置并重新打包') && bundleAfter.includes('"status": "done"'));
+  // 完成校验：缺原因分析 / 缺修改内容都要 400。
+  const doneNoFields = await api('/api/v1/admin/feedback/' + id + '/status', { method: 'POST', token: boss, body: { status: 'done' } });
+  check('完成时缺原因分析被拒绝', doneNoFields.status === 400 && /原因分析/.test(doneNoFields.json.error || ''), JSON.stringify(doneNoFields.json));
+  const doneOnlyCause = await api('/api/v1/admin/feedback/' + id + '/status', { method: 'POST', token: boss, body: { status: 'done', rootCause: '按钮被底部导航栏遮挡' } });
+  check('完成时缺修改内容被拒绝', doneOnlyCause.status === 400 && /修改内容/.test(doneOnlyCause.json.error || ''), JSON.stringify(doneOnlyCause.json));
+  const tooLong = await api('/api/v1/admin/feedback/' + id + '/status', {
+    method: 'POST', token: boss,
+    body: { status: 'done', rootCause: 'A'.repeat(2001), fixSummary: '调整按钮位置' },
+  });
+  check('原因分析超长被拒绝', tooLong.status === 400 && /原因分析/.test(tooLong.json.error || ''), JSON.stringify(tooLong.json));
 
+  // 带结构化修复记录完成。
+  const done = await api('/api/v1/admin/feedback/' + id + '/status', {
+    method: 'POST',
+    token: boss,
+    body: {
+      status: 'done',
+      rootCause: '按钮被底部导航栏遮挡',
+      fixSummary: '下移按钮并加大点击区域',
+      verification: '安卓复测点击正常',
+      fixedVersion: '0.5.4',
+    },
+  });
+  const fb = done.json && done.json.feedback || {};
+  check('带字段标记完成成功', done.status === 200 && fb.status === 'done' && fb.updates.length === 1, JSON.stringify(done.json));
+  check('完成记录写入原因/修改内容/验证/版本/时间/完成人',
+    fb.rootCause === '按钮被底部导航栏遮挡' && fb.fixSummary === '下移按钮并加大点击区域' &&
+    fb.verification === '安卓复测点击正常' && fb.fixedVersion === '0.5.4' &&
+    !!fb.resolvedAt && fb.resolvedBy === 'boss',
+    JSON.stringify(fb));
+  const bundleAfter = fs.readFileSync(bundle, 'utf8');
+  check('日志包同步写入修改项和修复记录',
+    bundleAfter.includes('调整了按钮位置并重新打包') && bundleAfter.includes('"status": "done"') &&
+    bundleAfter.includes('按钮被底部导航栏遮挡') && bundleAfter.includes('下移按钮并加大点击区域') &&
+    bundleAfter.includes('0.5.4'));
+  const memberDone = await api('/api/v1/feedback/' + id, { token: member });
+  check('成员端能看到完成记录字段',
+    memberDone.status === 200 && memberDone.json.feedback.rootCause === '按钮被底部导航栏遮挡' &&
+    memberDone.json.feedback.fixSummary === '下移按钮并加大点击区域' && memberDone.json.feedback.fixedVersion === '0.5.4',
+    JSON.stringify(memberDone.json));
+
+  // 编辑已完成工单的总结：未传字段回退已有值，已传字段更新。
+  const edited = await api('/api/v1/admin/feedback/' + id + '/status', {
+    method: 'POST',
+    token: boss,
+    body: { status: 'done', rootCause: '按钮被底部导航栏遮挡（修订）', fixSummary: '下移按钮并加大点击区域（修订）' },
+  });
+  const fb2 = edited.json && edited.json.feedback || {};
+  check('可再次编辑已完成工单的总结',
+    edited.status === 200 && fb2.rootCause === '按钮被底部导航栏遮挡（修订）' && fb2.fixSummary === '下移按钮并加大点击区域（修订）' &&
+    fb2.verification === '安卓复测点击正常' && fb2.fixedVersion === '0.5.4' && !!fb2.resolvedAt,
+    JSON.stringify(fb2));
+
+  // 第二条、第三条工单用于搜索与状态/分类筛选。
+  const second = await api('/api/v1/feedback', {
+    method: 'POST', token: member,
+    body: { message: '斑马在页面上行走的动画卡顿', category: 'feature', page: 'home' },
+  });
+  const id2 = second.json && second.json.id || '';
   const longLogs = 'A'.repeat(200000) + '\nLAST_MARKER_TOKEN\n{"password":"PW_SECRET123","token":"TOK_SECRET123"}';
   const longSent = await api('/api/v1/feedback', {
     method: 'POST', token: member,
     body: { message: '日志很长', category: 'other', logs: longLogs },
   });
-  const longDetail = longSent.json && longSent.json.id
-    ? await api('/api/v1/admin/feedback/' + longSent.json.id, { token: boss }) : { json: {} };
+  const id3 = longSent.json && longSent.json.id || '';
+
+  // q 搜索：描述 / 原因 / 修改内容 / 修改项文本。
+  const qZebra = await api('/api/v1/admin/feedback?q=' + encodeURIComponent('斑马'), { token: boss });
+  check('q 搜索命中描述文本', qZebra.status === 200 && qZebra.json.total === 1 && qZebra.json.items[0].id === id2, JSON.stringify(qZebra.json));
+  const qCause = await api('/api/v1/admin/feedback?q=' + encodeURIComponent('底部导航栏遮挡'), { token: boss });
+  check('q 搜索命中原因分析', qCause.status === 200 && qCause.json.total === 1 && qCause.json.items[0].id === id, JSON.stringify(qCause.json));
+  const qFix = await api('/api/v1/admin/feedback?q=' + encodeURIComponent('点击区域'), { token: boss });
+  check('q 搜索命中修改内容', qFix.status === 200 && qFix.json.total === 1 && qFix.json.items[0].id === id, JSON.stringify(qFix.json));
+  const qUpdate = await api('/api/v1/admin/feedback?q=' + encodeURIComponent('重新打包'), { token: boss });
+  check('q 搜索命中修改项文本', qUpdate.status === 200 && qUpdate.json.total === 1 && qUpdate.json.items[0].id === id, JSON.stringify(qUpdate.json));
+  const qEscape = await api('/api/v1/admin/feedback?q=' + encodeURIComponent('100%_off'), { token: boss });
+  check('q 搜索转义通配符不报错', qEscape.status === 200 && qEscape.json.total === 0, JSON.stringify(qEscape.json));
+
+  // status / category 筛选；计数永远按全表。
+  const stDone = await api('/api/v1/admin/feedback?status=done', { token: boss });
+  check('status=done 筛选已完成工单', stDone.status === 200 && stDone.json.total === 1 && stDone.json.done === 1 &&
+    stDone.json.items.every((x) => x.status === 'done'), JSON.stringify(stDone.json));
+  const stNew = await api('/api/v1/admin/feedback?status=new', { token: boss });
+  check('status=new 筛选待受理工单', stNew.status === 200 && stNew.json.total === 2 && stNew.json.unread === 2, JSON.stringify(stNew.json));
+  const catFeature = await api('/api/v1/admin/feedback?category=feature', { token: boss });
+  check('category 精确筛选', catFeature.status === 200 && catFeature.json.total === 1 && catFeature.json.items[0].id === id2, JSON.stringify(catFeature.json));
+
+  // 历史检索：默认只看已完成；成员无权访问。
+  const history = await api('/api/v1/admin/feedback/history', { token: boss });
+  check('历史接口只返回已完成工单', history.status === 200 && history.json.total === 1 && history.json.items[0].id === id &&
+    history.json.items.every((x) => x.status === 'done'), JSON.stringify(history.json));
+  const historyCause = await api('/api/v1/admin/feedback/history?q=' + encodeURIComponent('点击区域'), { token: boss });
+  check('历史搜索命中修改内容', historyCause.status === 200 && historyCause.json.total === 1 && historyCause.json.items[0].id === id, JSON.stringify(historyCause.json));
+  const historyUpdate = await api('/api/v1/admin/feedback/history?q=' + encodeURIComponent('重新打包'), { token: boss });
+  check('历史搜索命中修改项文本', historyUpdate.status === 200 && historyUpdate.json.total === 1, JSON.stringify(historyUpdate.json));
+  const historyZebra = await api('/api/v1/admin/feedback/history?q=' + encodeURIComponent('斑马'), { token: boss });
+  check('历史搜索不包含未完成工单', historyZebra.status === 200 && historyZebra.json.total === 0, JSON.stringify(historyZebra.json));
+  const memberHistory = await api('/api/v1/admin/feedback/history', { token: member });
+  check('普通成员不能访问历史接口', memberHistory.status === 403, String(memberHistory.status));
+
+  // 长日志上限与脱敏（第三条工单）。
+  const longDetail = id3 ? await api('/api/v1/admin/feedback/' + id3, { token: boss }) : { json: {} };
   const longText = (longDetail.json.feedback && longDetail.json.feedback.logs) || '';
   check('反馈日志上限提升到 512 KB 且保留尾部',
     longText.length > 200000 && longText.includes('LAST_MARKER_TOKEN'),
