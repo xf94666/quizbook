@@ -5,7 +5,9 @@
 //   node tools/feedback.mjs login <账号> [密码] --server <服务器地址>   （首次登录必填，或用 QUIZBOOK_SERVER）
 //   node tools/feedback.mjs list
 //   node tools/feedback.mjs show <反馈ID>
-//   node tools/feedback.mjs status <反馈ID> new|processing|done
+//   node tools/feedback.mjs status <反馈ID> new|processing|done [--root-cause ... --fix ... --verification ... --version ...]
+//   node tools/feedback.mjs resolve <反馈ID> --root-cause <原因> --fix <修改内容> [--verification <验证>] [--version <版本>]
+//   node tools/feedback.mjs history [关键词] / search <关键词>
 //   node tools/feedback.mjs pull [--out 目录]     导出 JSON / 日志 / summary.md 到本地，方便照着改代码
 //   node tools/feedback.mjs logout
 //   node tools/feedback.mjs whoami
@@ -39,18 +41,26 @@ function writeConfig(cfg) {
   try { fs.chmodSync(p, 0o600); } catch (e) {}
 }
 
+const VALUE_FLAGS = ['server', 'out', 'root-cause', 'fix', 'verification', 'version'];
+
 function parseArgs(argv) {
   const flags = {};
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--server' && argv[i + 1]) flags.server = argv[++i];
-    else if (a.startsWith('--server=')) flags.server = a.slice(9);
-    else if (a === '--out' && argv[i + 1]) flags.out = argv[++i];
-    else if (a.startsWith('--out=')) flags.out = a.slice(6);
-    else if (a === '--json') flags.json = true;
-    else if (a === '-h' || a === '--help') flags.help = true;
-    else rest.push(a);
+    if (a === '--json') { flags.json = true; continue; }
+    if (a === '-h' || a === '--help') { flags.help = true; continue; }
+    const eq = a.indexOf('=');
+    if (a.startsWith('--') && eq > 2) {
+      const name = a.slice(2, eq);
+      if (VALUE_FLAGS.indexOf(name) >= 0) { flags[name] = a.slice(eq + 1); continue; }
+    }
+    if (a.startsWith('--') && VALUE_FLAGS.indexOf(a.slice(2)) >= 0) {
+      const name = a.slice(2);
+      if (argv[i + 1] !== undefined) flags[name] = argv[++i];
+      continue;
+    }
+    rest.push(a);
   }
   return { flags, rest };
 }
@@ -113,6 +123,56 @@ function fmtTime(s) {
 function categoryLabel(c) { return c === 'feature' ? '功能异常' : (c === 'other' ? '其他' : '界面显示'); }
 function statusLabel(s) { return s === 'done' ? '已完成' : (s === 'processing' || s === 'read' ? '处理中' : '待受理'); }
 
+// 把命令行参数组装成状态更新请求体；未传的字段不带上，由服务端回退已有值。
+function statusBody(flags, status) {
+  const body = { status };
+  if (flags['root-cause'] !== undefined) body.rootCause = flags['root-cause'];
+  if (flags.fix !== undefined) body.fixSummary = flags.fix;
+  if (flags.verification !== undefined) body.verification = flags.verification;
+  if (flags.version !== undefined) body.fixedVersion = flags.version;
+  return body;
+}
+
+function snippet(s, max = 100) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+// 处理总结（原因 / 修改内容 / 验证 / 修复版本 / 完成时间 / 完成人）。
+function summaryLines(f, prefix = '') {
+  const lines = [];
+  if (!f.rootCause && !f.fixSummary && !f.verification && !f.fixedVersion && !f.resolvedAt) return lines;
+  lines.push(prefix + '处理总结：');
+  lines.push(prefix + '原因：' + (f.rootCause || '-'));
+  lines.push(prefix + '修改内容：' + (f.fixSummary || '-'));
+  lines.push(prefix + '验证：' + (f.verification || '-'));
+  lines.push(prefix + '修复版本：' + (f.fixedVersion || '-'));
+  lines.push(prefix + '完成时间：' + fmtTime(f.resolvedAt) + '  完成人：' + (f.resolvedBy || '-'));
+  return lines;
+}
+
+function renderList(r, historyOnly) {
+  const items = r.items || [];
+  const head = historyOnly
+    ? '历史记录共 ' + (r.total || 0) + ' 条已完成反馈'
+    : '共 ' + (r.total || 0) + ' 条反馈，待受理 ' + (r.unread || 0) + ' 条，处理中 ' + (r.processing || 0) + ' 条，已完成 ' + (r.done || 0) + ' 条';
+  console.log(head);
+  if (!items.length) return;
+  for (const f of items) {
+    const msg = snippet(f.message);
+    console.log('[' + statusLabel(f.status) + '] ' + f.id + '  ' + fmtTime(f.createdAt) + '  ' + (f.userName || f.userId) +
+      '  ' + categoryLabel(f.category) + (f.page ? '  @' + f.page : '') + '  v' + (f.appVersion || '?'));
+    console.log('    ' + msg);
+    if (f.rootCause || f.fixSummary) {
+      console.log('    原因：' + snippet(f.rootCause));
+      console.log('    修改内容：' + snippet(f.fixSummary));
+      if (f.verification) console.log('    验证：' + snippet(f.verification));
+      if (f.fixedVersion) console.log('    修复版本：' + f.fixedVersion);
+      if (f.resolvedAt) console.log('    完成时间：' + fmtTime(f.resolvedAt) + '  完成人：' + (f.resolvedBy || '-'));
+    }
+  }
+}
+
 function requireLogin(cfg) {
   if (!cfg.token) fail('还没有登录。先运行：quizbook-feedback login <管理员账号>');
   return cfg.token;
@@ -138,12 +198,17 @@ function printHelp() {
     '',
     '  login <账号> [密码] [--server 地址]   登录管理员账号并保存 token（首次用 --server 指定服务器地址）',
     '  whoami                               查看当前登录账号和服务器',
-    '  list                                 列出服务器上的用户反馈（含待受理数）',
-    '  show <反馈ID>                        查看一条反馈的完整描述、环境和运行日志',
-    '  status <反馈ID> new|processing|done  更新反馈状态',
+    '  list                                 列出服务器上的用户反馈（含各状态计数）',
+    '  show <反馈ID>                        查看一条反馈的完整描述、环境、日志和处理总结',
+    '  status <反馈ID> new|processing|done  更新反馈状态（done 可附 --root-cause/--fix/--verification/--version）',
+    '  resolve <反馈ID> --root-cause <原因> --fix <修改内容>',
+    '             [--verification <验证>] [--version <版本>]  记录原因与修改内容并标记完成',
+    '  history [关键词] [--json]            搜索已完成工单的修复记录',
+    '  search <关键词> [--json]             搜索全部工单（描述、原因、修改内容、验证、版本、修改项等）',
     '  pull [--out 目录]                     把全部反馈导出到本地目录（默认 ./feedback-inbox，含 summary.md 和每条日志）',
     '  logout                               清除本机保存的登录状态',
     '',
+    '选项：--root-cause=... / --fix=... 等等价写法也支持；--json 输出结构化 JSON。',
     '配置（token/服务器）单独保存在：' + configPath(),
     '本 CLI 必须联网访问服务器，不读取服务器上的数据库文件。',
   ].join('\n'));
@@ -202,15 +267,17 @@ async function main() {
   if (cmd === 'list') {
     const r = await apiCall(cfg, 'GET', '/admin/feedback', null, flags);
     if (flags.json) { console.log(JSON.stringify(r, null, 2)); return; }
-    const items = r.items || [];
-    console.log('共 ' + (r.total || 0) + ' 条反馈，待受理 ' + (r.unread || 0) + ' 条，处理中 ' + (r.processing || 0) + ' 条');
-    if (!items.length) return;
-    for (const f of items) {
-      const msg = String(f.message || '').replace(/\s+/g, ' ');
-      console.log('[' + statusLabel(f.status) + '] ' + f.id + '  ' + fmtTime(f.createdAt) + '  ' + (f.userName || f.userId) +
-        '  ' + categoryLabel(f.category) + (f.page ? '  @' + f.page : '') + '  v' + (f.appVersion || '?'));
-      console.log('    ' + (msg.length > 100 ? msg.slice(0, 100) + '…' : msg));
-    }
+    renderList(r, false);
+    return;
+  }
+
+  if (cmd === 'history' || cmd === 'search') {
+    const q = rest[1] || '';
+    const base = cmd === 'history' ? '/admin/feedback/history' : '/admin/feedback';
+    const path = q ? base + '?q=' + encodeURIComponent(q) : base;
+    const r = await apiCall(cfg, 'GET', path, null, flags);
+    if (flags.json) { console.log(JSON.stringify(r, null, 2)); return; }
+    renderList(r, cmd === 'history');
     return;
   }
 
@@ -240,6 +307,11 @@ async function main() {
     } else {
       console.log('（无）');
     }
+    const summary = summaryLines(f);
+    if (summary.length) {
+      console.log('');
+      console.log(summary.join('\n'));
+    }
     return;
   }
 
@@ -247,8 +319,20 @@ async function main() {
     const id = rest[1];
     const status = rest[2];
     if (!id || ['new', 'processing', 'done', 'read'].indexOf(status) < 0) fail('用法：quizbook-feedback status <反馈ID> new|processing|done');
-    const r = await apiCall(cfg, 'POST', '/admin/feedback/' + encodeURIComponent(id) + '/status', { status }, flags);
+    const body = statusBody(flags, status);
+    const r = await apiCall(cfg, 'POST', '/admin/feedback/' + encodeURIComponent(id) + '/status', body, flags);
+    if (flags.json) { console.log(JSON.stringify(r.feedback || {}, null, 2)); return; }
     console.log('已更新 ' + id + ' → ' + statusLabel((r.feedback && r.feedback.status) || status));
+    return;
+  }
+
+  if (cmd === 'resolve') {
+    const id = rest[1];
+    if (!id) fail('用法：quizbook-feedback resolve <反馈ID> --root-cause <原因> --fix <修改内容> [--verification <验证>] [--version <版本>]');
+    const body = statusBody(flags, 'done');
+    const r = await apiCall(cfg, 'POST', '/admin/feedback/' + encodeURIComponent(id) + '/status', body, flags);
+    if (flags.json) { console.log(JSON.stringify(r.feedback || {}, null, 2)); return; }
+    console.log('已完成 ' + id + ' → ' + statusLabel((r.feedback && r.feedback.status) || 'done'));
     return;
   }
 
@@ -277,6 +361,15 @@ async function main() {
       if (ups.length) {
         lines.push('**修改项：**');
         for (const u of ups) lines.push('- ' + fmtTime(u.createdAt) + ' ' + (u.authorName || '管理员') + '：' + String(u.text || '').replace(/\n/g, ' '));
+        lines.push('');
+      }
+      if (f.rootCause || f.fixSummary) {
+        lines.push('**处理总结：**');
+        lines.push('- 原因：' + String(f.rootCause || '-').replace(/\n/g, ' '));
+        lines.push('- 修改内容：' + String(f.fixSummary || '-').replace(/\n/g, ' '));
+        if (f.verification) lines.push('- 验证：' + String(f.verification).replace(/\n/g, ' '));
+        if (f.fixedVersion) lines.push('- 修复版本：' + f.fixedVersion);
+        lines.push('- 完成时间：' + fmtTime(f.resolvedAt) + '  完成人：' + (f.resolvedBy || '-'));
         lines.push('');
       }
     }
