@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "quizbook";
     private static final String KEY_SERVER = "server";
     private static final int REQ_FILE = 1001;
-    private static final long MAX_SHARE_BYTES = 25L * 1024 * 1024;
+    private static final long MAX_SHARE_BYTES = 200L * 1024 * 1024;
 
     private WebView web;
     private Updater updater;
@@ -89,10 +89,10 @@ public class MainActivity extends Activity {
     private LanDiscovery lanDiscovery;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<SharedItem> sharedItems = new ArrayList<>();
-    // 运行日志：保留 30 天，单日文件 512 KB，超了只留最新一半
+    // 运行日志：保留 30 天，单日文件 1 MB，超了只留最新 512 KB
     private static final int LOG_KEEP_DAYS = 30;
-    private static final long LOG_DAY_MAX = 512L * 1024;
-    private static final long LOG_DAY_KEEP = 256L * 1024;
+    private static final long LOG_DAY_MAX = 1024L * 1024;
+    private static final long LOG_DAY_KEEP = 512L * 1024;
     private long lastLogPrune = 0;
 
     private static final class SharedItem {
@@ -498,7 +498,7 @@ public class MainActivity extends Activity {
                             notifyShared();
                             Toast.makeText(MainActivity.this, "收到 " + ok + " 个分享内容", Toast.LENGTH_SHORT).show();
                         } else if (bad > 0) {
-                            Toast.makeText(MainActivity.this, "分享内容不支持，或超过 25MB", Toast.LENGTH_LONG).show();
+                            Toast.makeText(MainActivity.this, "分享内容不支持，或超过 " + (MAX_SHARE_BYTES / (1024 * 1024)) + "MB", Toast.LENGTH_LONG).show();
                         }
                     }
                 });
@@ -749,14 +749,16 @@ public class MainActivity extends Activity {
         }
 
         /** 局域网同步里主动去连对方（对方可能是另一台手机，也可能是电脑上的同步服务）。 */
-        @JavascriptInterface
-        public String lanFetch(String url, String method, String body, String key) {
+        private String lanFetchWithTimeout(String url, String method, String body, String key, int readTimeoutMs) {
             HttpURLConnection conn = null;
             try {
                 URL u = new URL(url);
                 conn = (HttpURLConnection) u.openConnection();
                 conn.setConnectTimeout(5000);
-                conn.setReadTimeout(45000);
+                int rt = readTimeoutMs > 0 ? readTimeoutMs : 45000;
+                if (rt < 2000) rt = 2000;
+                if (rt > 120000) rt = 120000;
+                conn.setReadTimeout(rt);
                 String m = method == null || method.isEmpty() ? "GET" : method.trim().toUpperCase();
                 boolean sendBody = "POST".equals(m) || "PUT".equals(m) || "PATCH".equals(m);
                 conn.setRequestMethod("POST".equals(m) || "PATCH".equals(m) ? "POST" : m);
@@ -782,6 +784,67 @@ public class MainActivity extends Activity {
             } finally {
                 if (conn != null) conn.disconnect();
             }
+        }
+
+        @JavascriptInterface
+        public String lanFetch(String url, String method, String body, String key) {
+            return lanFetchWithTimeout(url, method, body, key, 45000);
+        }
+
+        /** 异步版局域网请求：放到后台线程，避免点设备后把 WebView 界面卡住 */
+        @JavascriptInterface
+        public void lanFetchAsync(final String url, final String method, final String body, final String key, final int timeoutMs, final String cbId) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        out = lanFetchWithTimeout(url, method, body, key, timeoutMs);
+                    } catch (Throwable t) {
+                        try {
+                            JSONObject o = new JSONObject();
+                            o.put("__error", t.getClass().getSimpleName() + ": " + t.getMessage());
+                            out = o.toString();
+                        } catch (Exception ignored) { out = "{\"__error\":\"连接失败\"}"; }
+                    }
+                    final String text = out == null ? "" : out;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (web != null) {
+                                    web.evaluateJavascript("window.__qbLanFetchDone&&window.__qbLanFetchDone(" +
+                                            JSONObject.quote(cbId) + "," + JSONObject.quote(text) + ")", null);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        /** 异步版局域网搜索：UDP 等待放到后台线程，界面不会停住 */
+        @JavascriptInterface
+        public void lanScanAsync(final String cbId) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        out = LanDiscovery.scan();
+                    } catch (Throwable t) {
+                        out = "[]";
+                    }
+                    final String text = out == null ? "[]" : out;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (web != null) {
+                                    web.evaluateJavascript("window.__qbLanScanDone&&window.__qbLanScanDone(" +
+                                            JSONObject.quote(cbId) + "," + JSONObject.quote(text) + ")", null);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
         }
 
         @JavascriptInterface
@@ -1160,7 +1223,7 @@ public class MainActivity extends Activity {
         }
 
         // ── 运行日志 ────────────────────────────────────────────────
-        /** 追加一行日志：按天分文件，单日超 512 KB 只留最新一半，30 天自动清 */
+        /** 追加一行日志：按天分文件，单日超 1 MB 只留最新 512 KB，30 天自动清 */
         @JavascriptInterface
         public String logLine(String level, String msg) {
             try {
@@ -1230,9 +1293,44 @@ public class MainActivity extends Activity {
                 o.put("files", files);
                 o.put("size", size);
                 o.put("days", LOG_KEEP_DAYS);
+                o.put("dayMax", LOG_DAY_MAX);
+                o.put("dayKeep", LOG_DAY_KEEP);
                 return o.toString();
             } catch (Exception e) {
                 return err("统计日志失败：" + e.getMessage());
+            }
+        }
+
+        /** 读最近 N 天日志（问题反馈用），按行数和总量截取，优先保留最新内容 */
+        @JavascriptInterface
+        public String logRecent(int days, int maxLines) {
+            try {
+                int d = days <= 0 ? 7 : Math.min(days, LOG_KEEP_DAYS);
+                int limit = maxLines <= 0 ? 5000 : Math.min(maxLines, 8000);
+                long cutoff = System.currentTimeMillis() - d * 24L * 60 * 60 * 1000;
+                File[] fs = logFiles();
+                StringBuilder all = new StringBuilder();
+                int usedFiles = 0;
+                for (int i = fs.length - 1; i >= 0; i--) {
+                    if (!fs[i].isFile()) continue;
+                    if (fs[i].lastModified() < cutoff) continue;
+                    if (all.length() >= 700000) break;
+                    all.insert(0, readTextFile(fs[i]));
+                    usedFiles++;
+                }
+                String[] lines = all.toString().split("\n");
+                int from = Math.max(0, lines.length - limit);
+                StringBuilder out = new StringBuilder();
+                for (int i = from; i < lines.length; i++) out.append(lines[i]).append('\n');
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("text", out.toString());
+                o.put("lines", lines.length - from);
+                o.put("days", d);
+                o.put("files", usedFiles);
+                return o.toString();
+            } catch (Exception e) {
+                return err("读日志失败：" + e.getMessage());
             }
         }
 

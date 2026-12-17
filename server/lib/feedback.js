@@ -1,4 +1,4 @@
-// 用户反馈：普通登录用户可以提交（附带最近运行日志），只有管理员能查看和标记状态。
+// 用户反馈工单：成员提交并查看自己的处理进度，管理员受理、记录修改项并完成。
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,9 +6,11 @@ import { openDb } from './db.js';
 import { isAdmin } from './admin.js';
 
 const CATEGORIES = new Set(['ui', 'feature', 'other']);
-const STATUSES = new Set(['new', 'read', 'done']);
+const STATUSES = new Set(['new', 'processing', 'done']);
+const LEGACY_STATUS = { read: 'processing' };
 const MAX_MESSAGE = 2000;
-const MAX_LOGS = 120 * 1024;
+const MAX_UPDATE = 1000;
+const MAX_LOGS = 512 * 1024;
 const MAX_DIAG = 8 * 1024;
 const RATE_WINDOW = 10 * 60 * 1000;
 const RATE_MAX = 10;
@@ -29,17 +31,24 @@ function normCategory(v) {
   return CATEGORIES.has(c) ? c : 'ui';
 }
 
+function rowStatus(v) {
+  const s = String(v || 'new').trim().toLowerCase();
+  return LEGACY_STATUS[s] || s;
+}
+
 function normStatus(v) {
   const s = String(v || '').trim().toLowerCase();
-  if (!STATUSES.has(s)) throw httpError('状态只能是 new、read 或 done', 400);
+  if (LEGACY_STATUS[s]) return LEGACY_STATUS[s];
+  if (!STATUSES.has(s)) throw httpError('状态只能是 new、processing 或 done', 400);
   return s;
 }
 
 function redact(s) {
   return String(s || '')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[已隐藏]')
     .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [已隐藏]')
     .replace(/([?&]token=)[^&\s]+/gi, '$1[已隐藏]')
-    .replace(/("?(?:password|oldPassword|newPassword)"?\s*[:=]\s*"?)[^",}\s]+/gi, '$1[已隐藏]');
+    .replace(/(("?(?:token|accessToken|refreshToken|password|oldPassword|newPassword|inviteCode|secret)"?)\s*[:=]\s*"?)[^",}\s]+/gi, '$1[已隐藏]');
 }
 
 function normLogs(logs) {
@@ -93,6 +102,9 @@ function checkRate(userId) {
   rate.set(key, list);
 }
 
+const LIST_COLUMNS = 'f.id, f.user_id, f.user_name, f.category, f.page, f.message, f.platform, f.app_version, f.status, f.created_at, f.updated_at, ' +
+  '(SELECT COUNT(*) FROM feedback_updates u WHERE u.feedback_id = f.id) AS update_count';
+
 function publicItem(row) {
   return {
     id: row.id,
@@ -103,10 +115,43 @@ function publicItem(row) {
     message: row.message || '',
     platform: row.platform || '',
     appVersion: row.app_version || '',
-    status: row.status || 'new',
+    status: rowStatus(row.status),
+    updateCount: Number(row.update_count) || 0,
     createdAt: row.created_at || '',
     updatedAt: row.updated_at || '',
   };
+}
+
+function updateItem(row) {
+  return {
+    id: row.id,
+    feedbackId: row.feedback_id,
+    authorId: row.author_id || '',
+    authorName: row.author_name || '',
+    text: row.text || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function readUpdates(db, id) {
+  const rows = db.prepare('SELECT * FROM feedback_updates WHERE feedback_id = ? ORDER BY created_at ASC, id ASC').all(String(id || ''));
+  return rows.map(updateItem);
+}
+
+function detailOf(db, row) {
+  const updates = readUpdates(db, row.id);
+  const base = publicItem(Object.assign({}, row, { update_count: updates.length }));
+  let diagnostics = {};
+  try { diagnostics = JSON.parse(row.diagnostics_json || '{}'); } catch (e) {}
+  return Object.assign(base, {
+    logs: row.logs || '',
+    diagnostics,
+    updates,
+  });
+}
+
+function syncBundle(dataDir, db, row) {
+  writeBundle(dataDir, detailOf(db, row));
 }
 
 export function createFeedback(dataDir, user, body = {}) {
@@ -128,19 +173,13 @@ export function createFeedback(dataDir, user, body = {}) {
   let diagObj = {};
   try { diagObj = JSON.parse(diagnostics); } catch (e) {}
   writeBundle(dataDir, {
-    id,
-    userId: user.id,
-    userName: user.name || '',
-    category,
-    page,
-    message,
-    platform,
-    appVersion,
+    ...publicItem({
+      id, user_id: user.id, user_name: user.name || '', category, page, message, platform,
+      app_version: appVersion, status: 'new', update_count: 0, created_at: now, updated_at: now,
+    }),
     diagnostics: diagObj,
     logs,
-    status: 'new',
-    createdAt: now,
-    updatedAt: now,
+    updates: [],
   });
   return { id, createdAt: now };
 }
@@ -148,12 +187,25 @@ export function createFeedback(dataDir, user, body = {}) {
 export function listFeedback(dataDir, actor) {
   requireAdmin(actor);
   const db = openDb(dataDir);
-  const rows = db.prepare('SELECT id, user_id, user_name, category, page, message, platform, app_version, status, created_at, updated_at FROM feedback ORDER BY created_at DESC').all();
-  const items = rows.map((r) => publicItem(r));
+  const rows = db.prepare('SELECT ' + LIST_COLUMNS + ' FROM feedback f ORDER BY f.created_at DESC').all();
+  const items = rows.map(publicItem);
   return {
     items,
     total: items.length,
     unread: items.filter((x) => x.status === 'new').length,
+    processing: items.filter((x) => x.status === 'processing').length,
+    done: items.filter((x) => x.status === 'done').length,
+  };
+}
+
+export function listMyFeedback(dataDir, actor) {
+  const db = openDb(dataDir);
+  const rows = db.prepare('SELECT ' + LIST_COLUMNS + ' FROM feedback f WHERE f.user_id = ? ORDER BY f.created_at DESC').all(actor.id);
+  const items = rows.map(publicItem);
+  return {
+    items,
+    total: items.length,
+    open: items.filter((x) => x.status !== 'done').length,
   };
 }
 
@@ -162,12 +214,14 @@ export function getFeedback(dataDir, actor, id) {
   const db = openDb(dataDir);
   const row = db.prepare('SELECT * FROM feedback WHERE id = ?').get(String(id || ''));
   if (!row) throw httpError('没有这条反馈', 404);
-  let diagnostics = {};
-  try { diagnostics = JSON.parse(row.diagnostics_json || '{}'); } catch (e) {}
-  return Object.assign(publicItem(row), {
-    logs: row.logs || '',
-    diagnostics,
-  });
+  return detailOf(db, row);
+}
+
+export function getMyFeedback(dataDir, actor, id) {
+  const db = openDb(dataDir);
+  const row = db.prepare('SELECT * FROM feedback WHERE id = ?').get(String(id || ''));
+  if (!row || row.user_id !== actor.id) throw httpError('没有这条反馈', 404);
+  return detailOf(db, row);
 }
 
 export function setFeedbackStatus(dataDir, actor, id, status) {
@@ -178,9 +232,28 @@ export function setFeedbackStatus(dataDir, actor, id, status) {
   if (!row) throw httpError('没有这条反馈', 404);
   const now = new Date().toISOString();
   db.prepare('UPDATE feedback SET status = ?, updated_at = ? WHERE id = ?').run(next, now, row.id);
-  const updated = publicItem(Object.assign({}, row, { status: next, updated_at: now }));
-  let diagObj = {};
-  try { diagObj = JSON.parse(row.diagnostics_json || '{}'); } catch (e) {}
-  writeBundle(dataDir, Object.assign({}, updated, { diagnostics: diagObj, logs: row.logs || '' }));
-  return { feedback: updated };
+  const updatedRow = db.prepare('SELECT * FROM feedback WHERE id = ?').get(row.id);
+  syncBundle(dataDir, db, updatedRow);
+  return { feedback: detailOf(db, updatedRow) };
+}
+
+export function addFeedbackUpdate(dataDir, actor, id, body = {}) {
+  requireAdmin(actor);
+  const text = String(body.text == null ? '' : body.text).trim();
+  if (!text) throw httpError('先写一下修改项', 400);
+  if (text.length > MAX_UPDATE) throw httpError('修改项太长了，请控制在 ' + MAX_UPDATE + ' 字以内', 400);
+  const db = openDb(dataDir);
+  const row = db.prepare('SELECT * FROM feedback WHERE id = ?').get(String(id || ''));
+  if (!row) throw httpError('没有这条反馈', 404);
+  const now = new Date().toISOString();
+  const updateId = 'fu_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex');
+  db.prepare('INSERT INTO feedback_updates(id, feedback_id, author_id, author_name, text, created_at) VALUES(?,?,?,?,?,?)')
+    .run(updateId, row.id, actor.id || '', actor.name || '', text, now);
+  const current = rowStatus(row.status);
+  const next = current === 'new' ? 'processing' : current;
+  db.prepare('UPDATE feedback SET status = ?, updated_at = ? WHERE id = ?').run(next, now, row.id);
+  const updatedRow = db.prepare('SELECT * FROM feedback WHERE id = ?').get(row.id);
+  syncBundle(dataDir, db, updatedRow);
+  const update = updateItem(db.prepare('SELECT * FROM feedback_updates WHERE id = ?').get(updateId));
+  return { update, feedback: detailOf(db, updatedRow) };
 }
