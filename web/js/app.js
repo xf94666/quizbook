@@ -694,6 +694,8 @@
   // 本次会话里还活着的 blob 地址：blob URL 只能在创建它的页面里用
   const liveBlobUrls = new Set();
   const DOC_CHUNK = 1024 * 1024;
+  const MAX_FILE_BYTES = 200 * 1024 * 1024;
+  const MAX_FILE_LABEL = '200MB';
   // 读出来的内容留一份在内存，PDF 来回翻不用每次重读几十 MB
   const blobCache = new Map();
 
@@ -2628,7 +2630,7 @@
           const c = await compressImageForUpload(file);
           if (c.changed) file = c.file;
         }
-        if (file.size > 25 * 1024 * 1024) throw new Error('超过 25MB');
+        if (file.size > MAX_FILE_BYTES) throw new Error('超过 ' + MAX_FILE_LABEL);
         await saveLocalFile(file, { presetCategory: category });
         try { if (Native.clearShared) Native.clearShared(it.token); } catch (e) {}
         done++;
@@ -2905,7 +2907,7 @@
     if (!f) {
       zone.classList.remove('picked', 'warn');
       title.textContent = '点这里选择文件';
-      sub.textContent = 'PDF、Word（docx）、图片、txt / md，单个不超过 25MB';
+      sub.textContent = 'PDF、Word（docx）、图片、txt / md，单个不超过 ' + MAX_FILE_LABEL;
       return;
     }
     const ext = ('.' + String(f.name || '').split('.').pop()).toLowerCase();
@@ -2943,7 +2945,7 @@
       '<div id="paperFileBox"' + (useText ? ' class="hidden"' : '') + '>' +
       '<label class="pick-zone" id="pickZone" for="paperFile">' + icon('upload') +
       '<b id="pickZoneTitle">点这里选择文件</b>' +
-      '<span id="pickZoneSub">PDF、Word（docx）、图片、txt / md，单个不超过 25MB</span></label>' +
+      '<span id="pickZoneSub">PDF、Word（docx）、图片、txt / md，单个不超过 ' + MAX_FILE_LABEL + '</span></label>' +
       '<input type="file" id="paperFile" class="file-hidden" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md">' +
       '</div>' +
       '<div class="editor-count" id="paperCount">' + (useText ? '共 ' + String(prefill.text || '').length + ' 字' : '') + '</div>' +
@@ -3605,7 +3607,7 @@
         }
       } catch (e) {}
     }
-    if (f.size > 25 * 1024 * 1024) { toast(f.name + ' 超过 25MB'); return false; }
+    if (f.size > MAX_FILE_BYTES) { toast(f.name + ' 超过 ' + MAX_FILE_LABEL); return false; }
     toast('正在保存到本机…');
     try {
       const old = replaceId ? db.filesCache.find((x) => x.id === replaceId) : null;
