@@ -236,7 +236,6 @@ web/               无框架前端：index.html / css / js
 android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1、version.txt、dist/quizbook.apk
 tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码
 tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、admin-test.mjs / admin-ui-test.mjs（管理员权限、角色、邀请码与面板）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
-docs/              设计文档
 server/            账号、同步指针与文件接口；node server/server.js
 data/              服务端运行数据（SQLite 数据库、密钥、邀请码、旧版 JSON），已被 .gitignore 排除
 ```
@@ -265,9 +264,12 @@ App 读 `https://api.github.com/repos/xf94666/test/releases/latest`，取 tag �
 
 Android 8 及以上，第一次更新前需要在「我的 → 安装更新权限」里允许安装未知应用，否则系统会拦下安装器。小米/红米在安装时还可能依次提示「未查询到 ICP 备案」和「未经安全检测」，按提示点继续并勾选“已了解”即可，这是系统侧载确认，App 不能跳过。
 
-## 分支
+## 分支与提交
 
-按 `docs/开发与分支规范.md` 走：功能改动从主线切 `feature/*` 分支，在分支上开发并跑测试，再通过 PR 合并回 `main`；`main` 受保护，不直接 push。发版时打 `v*` tag 并创建 GitHub Release。版本号在发版时统一升一次，功能分支不要改版本号。
+- 功能改动从 `main` 切 `feature/*` 或 `fix/*` 短分支，不基于未合并分支；一次只做一个目标，不碰无关文件。
+- 功能分支不升版本号；版本号只在正式发版时统一修改，并同步更新 `android/version.txt`、APK、tag 和 GitHub Release。
+- 不直接 push `main`；只有明确说“合并 / merge”并指向具体 PR 时才合并，不自动合并或强改已共享历史。
+- 提交前检查暂存文件，不提交密钥 / 证书 / keystore、`.env`、token / 密码 / Cookie、真实公网或内网 IP、生产数据 / 日志 / 截图 / 构建产物。
 
 ## 已知限制
 
