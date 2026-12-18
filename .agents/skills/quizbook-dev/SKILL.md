@@ -36,8 +36,8 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 必须使用 **PowerShell 7（`pwsh`）** 执行 `android/build.ps1`，不要用 Windows PowerShell 5.1（UTF-8 无 BOM 中文可能导致解析失败）。
 - 构建前按本机规范设置 `JAVA_HOME`、`ANDROID_HOME`。
 - **APK 签名 keystore 是发布身份，所有版本必须复用同一份原始 keystore**。本机唯一来源与证书指纹见主仓库 `.local/dev-local.md`。
-- 新建 worktree 的 `android/.build/` 默认是空的；此时直接运行 `build.ps1` 会自动生成新的 keystore，导致已安装旧版无法覆盖升级（`安装失败(-7)`，与已安装应用签名不同）。发版构建前必须确认使用的是原始 keystore，绝不能让构建脚本静默生成新 keystore。
-- 构建后核对：版本与 `android/version.txt` 一致；APK 包含 `assets/server-cert.cer`；用 `apksigner verify --print-certs` 核对签名证书 SHA-256 与本机规范一致。
+- 新建 worktree 的 `android/.build/` 默认是空的；`build.ps1` 在缺少 keystore 时会直接拒绝构建（除非显式传入 `-AllowGenerateKeystore`，仅限完全不需要覆盖升级的全新开发环境，发版禁止使用）。用 `-Keystore` 指向主仓库原 keystore，并用 `-ExpectedCertSha256` 或环境变量 `QUIZBOOK_ANDROID_CERT_SHA256` 校验指纹；否则已安装旧版会因签名不同无法覆盖升级（`安装失败(-7)`）。
+- 构建后核对：版本与 `android/version.txt` 一致；APK 包含 `assets/server-cert.cer`；用 `apksigner verify --print-certs` 核对签名证书 SHA-256 与本机规范一致。脚本已带 PowerShell 7 版本检查和签名后的指纹校验，不要用 Windows PowerShell 5.1 或重新生成密钥绕过。
 - `android/server-cert.cer` 是内置的服务器 **TLS 公钥证书**（用于 HTTPS 证书固定），不是 APK 签名密钥。新 worktree 缺失时可从主仓库复制到 worktree 的 `android/server-cert.cer`，但不要提交它。
 
 ## Windows 构建与打包
@@ -51,6 +51,7 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 改动后至少运行相关测试；前端/服务端改动先做 `node --check` 语法检查。
 - 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`ui-test-local.mjs`。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI；不要向 CI 加入依赖本机绝对路径的测试。
+- CI 的语法检查自动覆盖 `web/`（排除 `vendor/`）、`server/`、`tools/`、`tests/` 下的 JS/MJS；测试步骤自动发现 `tests/*-test.mjs`，只排除本机依赖测试（`ui-test-local.mjs`、`lan-ui-test.mjs`、`lanzhen-lan.mjs`、`sync-ui-test.mjs`）。新增可移植测试无需再手工加入清单。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
 - GitHub Actions 必过检查名为 `verify`；`main` 受规则集保护，必须走 PR，不能直接 push 或本地直接合并。
 

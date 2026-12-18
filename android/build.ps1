@@ -1,10 +1,17 @@
-# 把 web/ 打进极简 WebView 壳，产出可安装 APK。
+﻿# 把 web/ 打进极简 WebView 壳，产出可安装 APK。
 # 依赖：JDK 17（javac / keytool 在 PATH），Android SDK（aapt2 / d8 / zipalign / apksigner / android.jar）
 
 param(
   [switch]$Install,
-  [string]$Serial = ''
+  [string]$Serial = '',
+  [string]$Keystore = '',
+  [string]$ExpectedCertSha256 = '',
+  [switch]$AllowGenerateKeystore
 )
+
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'android\build.ps1 需要 PowerShell 7 (pwsh) 运行；不要用 Windows PowerShell 5.1。'
+}
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -13,6 +20,11 @@ $build = Join-Path $root '.build'
 $gen = Join-Path $build 'gen'
 $out = Join-Path $root 'dist'
 $web = Join-Path $proj 'web'
+$ks = if ($Keystore) { [System.IO.Path]::GetFullPath($Keystore) } else { Join-Path $build 'quizbook.keystore' }
+
+if (-not (Test-Path -LiteralPath $ks) -and -not $AllowGenerateKeystore) {
+  throw "签名 keystore 不存在：$ks`n必须复用原发布 keystore：复制到 $build\quizbook.keystore，或用 -Keystore 指定路径。`n只有确认不需要覆盖升级的全新开发环境，才可显式传入 -AllowGenerateKeystore。"
+}
 
 function Resolve-Sdk {
   $cands = @()
@@ -134,8 +146,9 @@ Write-Host '> zipalign'
 if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 
 Write-Host '> 签名'
-$ks = Join-Path $build 'quizbook.keystore'
-if (-not (Test-Path $ks)) {
+if (-not (Test-Path -LiteralPath $ks)) {
+  New-Item -ItemType Directory -Force -Path (Split-Path $ks -Parent) | Out-Null
+  Write-Warning "未找到 keystore，正在生成新的开发密钥：$ks（仅因显式传入 -AllowGenerateKeystore；不要用它发布覆盖升级包）"
   & keytool -genkeypair -keystore $ks -alias quizbook -keyalg RSA -keysize 2048 -validity 10950 `
     -storepass quizbook -keypass quizbook -dname "CN=QuizBook, O=Local, C=CN"
   if ($LASTEXITCODE -ne 0) { throw 'keystore 生成失败' }
@@ -143,6 +156,20 @@ if (-not (Test-Path $ks)) {
 $apk = Join-Path $out 'quizbook.apk'
 & cmd /c "`"$apksigner`" sign --ks `"$ks`" --ks-key-alias quizbook --ks-pass pass:quizbook --key-pass pass:quizbook --out `"$apk`" `"$(Join-Path $gen 'aligned.apk')`""
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
+
+$verifyOut = & $apksigner verify --print-certs $apk 2>&1
+if ($LASTEXITCODE -ne 0) { throw "APK 签名校验失败：$verifyOut" }
+$certLine = $verifyOut | Where-Object { $_ -match 'SHA-256' } | Select-Object -First 1
+if (-not $certLine) { throw "apksigner 未返回 SHA-256 证书指纹：$verifyOut" }
+Write-Host ("> " + $certLine.Trim())
+$expected = if ($ExpectedCertSha256) { $ExpectedCertSha256 } else { $env:QUIZBOOK_ANDROID_CERT_SHA256 }
+if ($expected) {
+  if ($certLine -match '([0-9A-Fa-f]{64})') { $actual = $Matches[1].ToUpper() }
+  elseif ($certLine -match '([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){31})') { $actual = ($Matches[1] -replace ':', '').ToUpper() }
+  else { $actual = '' }
+  $want = ($expected -replace ':', '' -replace '\s', '').ToUpper()
+  if ($actual -ne $want) { throw "签名证书指纹不匹配：实际 $actual，期望 $want" }
+}
 
 $size = [math]::Round((Get-Item $apk).Length / 1KB)
 Write-Host "完成：$apk（$size KB，版本 $versionName / $verCode）"
