@@ -6,8 +6,9 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - The repository is checked out and `node --version` reports Node 22.
 - Chrome is available at the default path (or pass `--chrome` / set `QUIZBOOK_VERIFY_CHROME`).
-- Start a disposable web instance with `node .agents/skills/verify-quizbook/scripts/verify.mjs start --run <id>`. It uses an isolated data directory under `.local/verify-artifacts/quizbook/<id>/scratch/data`, `QUIZBOOK_INVITE=VERIFY123`, and ports `18740` (app) and `19440` (CDP).
-- Run `doctor --run <id>` and require every check to pass before driving.
+- Start a disposable web instance with `node .agents/skills/verify-quizbook/scripts/verify.mjs start --run <id>`. It uses an isolated data directory under `.local/verify-artifacts/quizbook/<id>/scratch/data`, `QUIZBOOK_INVITE=VERIFY123`, ports `18740` (app) and `19440` (CDP), and a **390x844 phone viewport** by default.
+- Run `doctor --run <id>` and require every check to pass (including viewport/breakpoint checks) before driving.
+- For any UI or Android task, run `device` first. A connected phone is preferred for APK checks; a connected tablet is only a tablet check and must not be reported as phone layout proof. See [android.md](./android.md).
 - Never drive an instance that was not started by this verification run; never use the real `data/` directory or the user's real browser profile.
 - For Android APK behavior, do not use the web helper as a substitute; follow [android.md](./android.md).
 
@@ -16,8 +17,17 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Start every recipe from the baseline state unless its preconditions say otherwise.
 - Drive through the real UI controls via the helper or documented user commands; do not write application data directly into `localStorage` as a shortcut.
 - Treat every command and selector as literal. Keep quoted names and flags unchanged.
+- Keep the default `390x844` phone viewport for UI verification. Use `--viewport desktop` only for a desktop-specific requirement; CSS switches to desktop at `900px`, so a desktop pass does not prove the phone layout.
 - Run one default-port run at a time; give concurrent runs distinct ports.
 - Always run `cleanup --run <id>` after a drive, including failed attempts. Do not remove proof artifacts during cleanup.
+
+## Test design before driving a change
+
+- Start from the user request: list every named entry point, the action, and the expected visible result.
+- Cover the positive path; for saved data, reload and prove persistence; when the UI exposes an error/empty state, cover it; always check phone layout at `390x844`.
+- Add an invariance check for adjacent existing flows that the change must not alter.
+- If a requirement has a native-only entry, test it on the APK recipe; do not replace it with a browser path.
+- If no recipe exists, drive ad hoc first, then add a feature file and extend `drive` so the next agent can rerun the proof.
 
 ## Proof and skip reporting
 
