@@ -572,7 +572,8 @@ async function driveFeature(feature) {
           const modal = document.getElementById('modalBody');
           const q = (sel) => !!modal && !!modal.querySelector(sel);
           return {
-            authServerField: !!document.querySelector('#authServer'),
+            nativeShell: !!(window.Native && typeof window.Native.api === 'function'),
+            desktopShell: !!(window.__QB_DESKTOP && window.__QB_DESKTOP.desktop),
             serverManage: q('.server-manage'),
             serverNewUrl: q('#serverNewUrl'),
             addConnectButton: q('[data-act="server-add-connect"]'),
@@ -582,7 +583,8 @@ async function driveFeature(feature) {
           };
         })()`);
         const manageEntry = snapshot.serverManage || snapshot.serverNewUrl || snapshot.addConnectButton || snapshot.serverSwitch;
-        const interfaceKind = manageEntry ? 'multi-server' : (snapshot.authServerField ? 'main-native' : 'web-hidden');
+        const editableShell = snapshot.nativeShell || snapshot.desktopShell;
+        const interfaceKind = manageEntry ? 'multi-server' : (editableShell ? 'main-native' : 'web-hidden');
         check('server status shows version and actions', /服务器版本/.test(firstModal) && /v\d/.test(firstModal) && /重新检查/.test(firstModal), firstModal);
         if (interfaceKind === 'multi-server') {
           check('multi-server server management entry renders in modal', snapshot.serverNewUrl && snapshot.addConnectButton, JSON.stringify(snapshot));
