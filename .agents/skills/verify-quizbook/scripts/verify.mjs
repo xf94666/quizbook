@@ -15,6 +15,8 @@ const INVITE = 'VERIFY123';
 const DEFAULT_CHROME = process.platform === 'win32'
   ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
   : '/usr/bin/google-chrome';
+const DEFAULT_VIEWPORT = { width: 390, height: 844, dpr: 2, mobile: true };
+const DESKTOP_VIEWPORT = { width: 1280, height: 900, dpr: 1, mobile: false };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -67,6 +69,131 @@ function pathsFor(runId) {
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function parseViewport(value) {
+  if (!value || value === 'phone' || value === 'mobile') return { ...DEFAULT_VIEWPORT };
+  if (value === 'desktop') return { ...DESKTOP_VIEWPORT };
+  const m = /^(\d+)x(\d+)(?:@([\d.]+))?$/i.exec(String(value));
+  if (!m) throw new Error('invalid --viewport; use phone, desktop, or WIDTHxHEIGHT[@DPR]');
+  const width = Number(m[1]);
+  const height = Number(m[2]);
+  if (!width || !height || width > 2000 || height > 4000) throw new Error('viewport out of range: ' + value);
+  return { width, height, dpr: Number(m[3] || 2), mobile: width <= 640 };
+}
+
+function locateAdb(explicit) {
+  const candidates = [];
+  if (explicit) candidates.push(String(explicit));
+  if (process.env.QUIZBOOK_ADB) candidates.push(process.env.QUIZBOOK_ADB);
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+  if (sdk) candidates.push(path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'));
+  candidates.push(process.platform === 'win32' ? 'adb.exe' : 'adb');
+  for (const candidate of candidates) {
+    if (candidate.includes(path.sep) && !fs.existsSync(candidate)) continue;
+    return candidate;
+  }
+  return process.platform === 'win32' ? 'adb.exe' : 'adb';
+}
+
+function runAdb(adb, adbArgs, timeout = 8000) {
+  return spawnSync(adb, adbArgs, { encoding: 'utf8', windowsHide: true, timeout });
+}
+
+function parseScreenSize(text) {
+  const physical = /Physical size:\s*(\d+)x(\d+)/i.exec(text || '');
+  const override = /Override size:\s*(\d+)x(\d+)/i.exec(text || '');
+  return {
+    physical: physical ? { width: Number(physical[1]), height: Number(physical[2]) } : null,
+    override: override ? { width: Number(override[1]), height: Number(override[2]) } : null,
+  };
+}
+
+function parseDensity(text) {
+  const physical = /Physical density:\s*(\d+)/i.exec(text || '');
+  const override = /Override density:\s*(\d+)/i.exec(text || '');
+  return {
+    physical: physical ? Number(physical[1]) : null,
+    override: override ? Number(override[1]) : null,
+  };
+}
+
+function inspectAndroidDevice(options = {}) {
+  const adb = locateAdb(options.adb);
+  const listed = runAdb(adb, ['devices', '-l']);
+  if (listed.error || listed.status !== 0) {
+    return { ok: false, error: 'adb failed: ' + (listed.error ? listed.error.message : String(listed.stderr || '').trim()) };
+  }
+  const attached = String(listed.stdout || '').split(/\r?\n/).slice(1).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const cols = line.split(/\s+/);
+    const serial = cols[0];
+    const state = cols[1] || 'unknown';
+    const meta = {};
+    for (const part of cols.slice(2)) {
+      const i = part.indexOf(':');
+      if (i > 0) meta[part.slice(0, i)] = part.slice(i + 1);
+    }
+    return { serial, state, model: (meta.model || '').replace(/_/g, ' ') || meta.device || 'Android device' };
+  });
+  const ready = attached.filter((d) => d.state === 'device');
+  const wanted = options.serial || process.env.ANDROID_SERIAL || '';
+  let selected = null;
+  if (wanted) selected = ready.find((d) => d.serial === wanted) || null;
+  else if (ready.length === 1) selected = ready[0];
+  else if (ready.length === 0) {
+    const unauthorized = attached.find((d) => d.state === 'unauthorized');
+    return { ok: false, error: unauthorized ? 'Android device is unauthorized; unlock it and allow USB debugging' : 'no authorized Android device connected', attachedCount: attached.length };
+  } else {
+    return { ok: false, error: 'multiple Android devices connected; pass --serial <serial>', attachedCount: attached.length };
+  }
+  if (!selected) return { ok: false, error: 'requested Android device is not connected/authorized', attachedCount: attached.length };
+
+  const shell = (cmd) => String(runAdb(adb, ['-s', selected.serial, 'shell', cmd]).stdout || '').trim();
+  const size = parseScreenSize(shell('wm size'));
+  const density = parseDensity(shell('wm density'));
+  const currentSize = size.override || size.physical;
+  const currentDensity = density.override || density.physical;
+  if (!size.physical || !density.physical) {
+    return { ok: false, error: 'could not read wm size/density from Android device' };
+  }
+  const physicalWidthDp = Math.round(size.physical.width / (density.physical / 160));
+  const physicalHeightDp = Math.round(size.physical.height / (density.physical / 160));
+  const physicalKind = Math.min(physicalWidthDp, physicalHeightDp) < 600 ? 'phone' : 'tablet';
+  const effectiveWidthDp = currentSize && currentDensity ? Math.round(currentSize.width / (currentDensity / 160)) : physicalWidthDp;
+  const effectiveHeightDp = currentSize && currentDensity ? Math.round(currentSize.height / (currentDensity / 160)) : physicalHeightDp;
+  const packageDump = shell('dumpsys package com.quizbook.local');
+  const versionName = /versionName=([^\s]+)/.exec(packageDump)?.[1] || null;
+  const versionCode = /versionCode=(\d+)/.exec(packageDump)?.[1] || null;
+  return {
+    ok: true,
+    model: shell('getprop ro.product.model') || selected.model,
+    product: shell('getprop ro.product.device') || null,
+    androidVersion: shell('getprop ro.build.version.release') || null,
+    kind: physicalKind,
+    isPhone: physicalKind === 'phone',
+    screen: {
+      physicalPixels: size.physical,
+      physicalDensity: density.physical,
+      physicalDp: { width: physicalWidthDp, height: physicalHeightDp },
+      overridePixels: size.override,
+      overrideDensity: density.override,
+      effectiveDp: { width: effectiveWidthDp, height: effectiveHeightDp },
+    },
+    app: { installed: !!versionName, versionName, versionCode },
+    summary: `${physicalKind} ${shell('getprop ro.product.model') || selected.model} (${size.physical.width}x${size.physical.height} @ ${density.physical}dpi, ${physicalWidthDp}x${physicalHeightDp}dp)`,
+  };
+}
+
+function safeAndroidState(info) {
+  if (!info || !info.ok) return null;
+  return {
+    kind: info.kind,
+    isPhone: info.isPhone,
+    model: info.model,
+    screen: info.screen,
+    app: info.app,
+    summary: info.summary,
+  };
 }
 
 function readState(runIdArg) {
@@ -164,6 +291,19 @@ async function findPageTarget(state, timeoutMs = 12000) {
   throw new Error('Chrome CDP page not found on port ' + state.cdpPort);
 }
 
+async function applyViewport(send, state) {
+  const vp = state.viewport || DEFAULT_VIEWPORT;
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: vp.width,
+    height: vp.height,
+    screenWidth: vp.width,
+    screenHeight: vp.height,
+    deviceScaleFactor: vp.dpr || 1,
+    mobile: vp.mobile !== false,
+  });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: vp.mobile !== false, maxTouchPoints: vp.mobile !== false ? 5 : 1 });
+}
+
 async function withPage(state, fn, options = {}) {
   const page = await findPageTarget(state);
   const ws = new WebSocket(page.webSocketDebuggerUrl);
@@ -238,6 +378,7 @@ async function withPage(state, fn, options = {}) {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Network.enable');
+  await applyViewport(send, state);
   if (!options.skipReady) {
     const ready = await waitFor(`!!document.querySelector('#view .top')`, 12000);
     if (!ready) throw new Error('page did not reach QuizBook view');
@@ -266,6 +407,7 @@ async function start() {
   const port = Number(args.port || DEFAULT_PORT);
   const cdpPort = Number(args.cdp || args['cdp-port'] || DEFAULT_CDP_PORT);
   const chrome = path.resolve(String(args.chrome || process.env.QUIZBOOK_VERIFY_CHROME || DEFAULT_CHROME));
+  const viewport = parseViewport(args.viewport);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid --port');
   if (!Number.isInteger(cdpPort) || cdpPort < 1 || cdpPort > 65535 || cdpPort === port) throw new Error('invalid --cdp-port');
   if (portOwnerPid(port) !== null) throw new Error('server port already in use: ' + port);
@@ -306,7 +448,7 @@ async function start() {
     chromeProc = spawn(chrome, [
       '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
       '--remote-debugging-port=' + cdpPort, '--remote-allow-origins=*',
-      '--user-data-dir=' + p.chromeProfile, '--window-size=1280,900', appUrl,
+      '--user-data-dir=' + p.chromeProfile, '--window-size=' + viewport.width + ',' + viewport.height, appUrl,
     ], { detached: true, stdio: ['ignore', chromeOut, chromeOut], windowsHide: true });
     chromeProc.unref();
     fs.closeSync(chromeOut);
@@ -315,10 +457,13 @@ async function start() {
       runId, root: ROOT, appUrl, port, cdpPort,
       dataDir: p.dataDir, chromeProfile: p.chromeProfile,
       runDir: p.runDir, artifacts: p.artifacts, scratch: p.scratch,
-      chromePath: chrome, invite: INVITE,
+      chromePath: chrome, invite: INVITE, viewport,
       serverPid: server.pid, chromePid: chromeProc.pid,
       startedAt: new Date().toISOString(),
     };
+    const androidInfo = inspectAndroidDevice({ adb: args.adb, serial: args.serial });
+    const android = safeAndroidState(androidInfo);
+    if (android) state.android = android;
     await findPageTarget(state);
     await withPage(state, async (page) => {
       const ok = await page.waitFor(`!!document.querySelector('#view .top')`, 12000);
@@ -331,6 +476,9 @@ async function start() {
     console.log('run dir: ' + p.runDir);
     console.log('artifacts: ' + p.artifacts);
     console.log('server pid: ' + server.pid + ' | chrome pid: ' + chromeProc.pid);
+    console.log('viewport: ' + viewport.width + 'x' + viewport.height + '@' + viewport.dpr + (viewport.mobile ? ' (mobile)' : ' (desktop)'));
+    console.log('android: ' + (android ? android.summary + ' | app ' + (android.app.installed ? android.app.versionName : 'not installed') : 'none/unauthorized'));
+    if (android && android.kind === 'tablet') console.log('note: connected Android device is a tablet; it does not prove phone layout. Use the 390x844 web viewport or a phone device/AVD for phone checks.');
   } catch (e) {
     if (server.pid) stopOwnedPid(server.pid, 'server', { chromeProfile: p.chromeProfile });
     if (chromeProc && chromeProc.pid) stopOwnedPid(chromeProc.pid, 'chrome', { chromeProfile: p.chromeProfile });
@@ -368,18 +516,35 @@ async function doctor() {
         url: location.href,
         title: document.title,
         hasView: !!document.querySelector('#view .top'),
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        dpr: window.devicePixelRatio,
+        mobileBreakpoint: window.matchMedia('(max-width: 640px)').matches,
         text: (document.body.innerText || '').slice(0, 120)
       })`);
       pageInfo = info;
+      const vp = state.viewport || DEFAULT_VIEWPORT;
       printCheck(results, 'page reached QuizBook UI', info.hasView && info.title.includes('资料与记录'), info.title);
       printCheck(results, 'page URL matches run', String(info.url || '').startsWith(state.appUrl), info.url);
+      printCheck(results, 'viewport matches target', info.innerWidth === vp.width && info.innerHeight === vp.height,
+        `actual=${info.innerWidth}x${info.innerHeight}@${info.dpr} target=${vp.width}x${vp.height}@${vp.dpr}`);
+      printCheck(results, vp.mobile ? 'mobile layout breakpoint active' : 'desktop layout breakpoint active',
+        vp.mobile ? info.mobileBreakpoint === true : info.mobileBreakpoint === false, `max-width:640=${info.mobileBreakpoint}`);
       printCheck(results, 'no uncaught page errors', page.errors.length === 0, page.errors.join(' | '));
     });
   } catch (e) {
     printCheck(results, 'CDP page usable', false, e.message);
   }
   const ok = results.every((r) => r.ok);
-  writeJson(path.join(state.artifacts, 'doctor.json'), { runId: state.runId, checkedAt: new Date().toISOString(), ok, results, pageInfo });
+  writeJson(path.join(state.artifacts, 'doctor.json'), {
+    runId: state.runId,
+    checkedAt: new Date().toISOString(),
+    ok,
+    viewportTarget: state.viewport || DEFAULT_VIEWPORT,
+    android: state.android || null,
+    results,
+    pageInfo,
+  });
   if (!ok) process.exitCode = 1;
 }
 
@@ -486,6 +651,9 @@ async function driveFeature(feature) {
       }
       result.errors = page.errors.slice();
       check('no uncaught page errors', result.errors.length === 0, result.errors.join(' | '));
+      const vp = state.viewport || DEFAULT_VIEWPORT;
+      const actualVp = await page.evalJs(`({ width: window.innerWidth, height: window.innerHeight })`);
+      check('viewport stayed at target', actualVp.width === vp.width && actualVp.height === vp.height, `${actualVp.width}x${actualVp.height} target=${vp.width}x${vp.height}`);
       finalPageText = String(await page.body().catch(() => ''));
     });
     result.ok = result.checks.length > 0 && result.checks.every((c) => c.ok);
@@ -530,6 +698,29 @@ async function cleanup() {
   if (!evidence.artifactsExist) process.exitCode = 1;
 }
 
+async function deviceInfo() {
+  const info = inspectAndroidDevice({ adb: args.adb, serial: args.serial });
+  const evidence = { checkedAt: new Date().toISOString(), ...info };
+  writeJson(path.join(BASE_DIR, 'device.json'), evidence);
+  if (args.run) {
+    try { writeJson(path.join(pathsFor(args.run).artifacts, 'device.json'), evidence); } catch (e) {}
+  }
+  if (!info.ok) {
+    console.log('ANDROID ' + info.error);
+    process.exitCode = 1;
+    return;
+  }
+  console.log('ANDROID ' + info.summary);
+  console.log('classification: ' + info.kind + ' | isPhone=' + info.isPhone + ' | phone layout proven=' + info.isPhone);
+  console.log('app: ' + (info.app.installed ? info.app.versionName + ' (' + info.app.versionCode + ')' : 'not installed'));
+  if (info.screen.overridePixels || info.screen.overrideDensity) {
+    console.log('override active: size=' + JSON.stringify(info.screen.overridePixels) + ' density=' + info.screen.overrideDensity + ' | restore with wm size reset / wm density reset');
+  }
+  if (!info.isPhone) {
+    console.log('note: connected device is a ' + info.kind + ', not a phone; do not claim phone-layout proof from it. Use the 390x844 web viewport or a phone device/AVD for phone layout checks.');
+  }
+}
+
 async function genericPageAction() {
   const state = readState(args.run);
   if (command === 'text') {
@@ -557,11 +748,13 @@ async function main() {
     return driveFeature(feature);
   }
   if (command === 'cleanup') return cleanup();
+  if (command === 'device') return deviceInfo();
   if (['text', 'shot', 'click', 'eval'].includes(command)) return genericPageAction();
-  console.log('Usage: node .agents/skills/verify-quizbook/scripts/verify.mjs <start|doctor|drive|text|shot|click|eval|cleanup> [options]');
-  console.log('  start [--run <id>] [--port 18740] [--cdp-port 19440] [--chrome <path>]');
+  console.log('Usage: node .agents/skills/verify-quizbook/scripts/verify.mjs <start|doctor|drive|device|text|shot|click|eval|cleanup> [options]');
+  console.log('  start [--run <id>] [--port 18740] [--cdp-port 19440] [--viewport phone|desktop|WIDTHxHEIGHT] [--chrome <path>]');
   console.log('  doctor [--run <id>]');
   console.log('  drive server|files|records|account [--run <id>]');
+  console.log('  device [--serial <serial>] [--adb <path>] [--run <id>]');
   console.log('  text|shot|click|eval ... [--run <id>]');
   console.log('  cleanup [--run <id>]');
 }
