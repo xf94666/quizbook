@@ -5,12 +5,12 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 
 # QuizBook 开发规范
 
-适用于 `xf94666/test`（QuizBook / 资料与记录）。通用安全红线见用户级 `dev-change-workflow`；本机路径和签名密钥信息见主仓库根目录的 `.local/dev-local.md`（被 `.gitignore` 忽略，不提交 Git）。
+适用于 `xf94666/test`（QuizBook / 资料与记录）。通用安全红线见用户级 `dev-change-workflow`；本机路径、keystore/证书指纹、构建命令与工具注意事项的唯一权威是主仓库根目录的 `.local/dev-local.md`（被 `.gitignore` 忽略，不提交 Git），本 Skill 不重复这些本机细节。
 
 ## 开始前
 
 1. 阅读仓库根目录 `AGENTS.md`。
-2. 涉及构建、签名、worktree 或发版时，必须阅读主仓库根目录的 `.local/dev-local.md`（或用户级 `quizbook-local-dev` 技能；新 worktree 不包含该忽略文件时，从主仓库路径读取）。
+2. 涉及构建、签名、worktree 或发版时，必须阅读主仓库根目录的 `.local/dev-local.md`（用户级 `quizbook-local-dev` 只是指向该文件的入口；新 worktree 不包含该忽略文件时，从主仓库路径读取）。
 3. 确认当前任务、分支和 worktree，`git status` 应干净；不要在用户正在使用的 checkout 上随意开始新任务。
 4. 不扩大范围；合并、发版必须得到用户明确授权。
 5. 当用户只要求“梳理、分析、评估、先出方案/样式”时，先交方案或原型并等待确认，不直接开分支或改代码；用户明确说“开始做/用方案 X”后再实施。
@@ -48,14 +48,14 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 ## Windows 构建与打包
 
 - 脚本：`windows/build-install.ps1`；产物：`dist/QuizBook-Windows.zip`。
-- 若已安装的 QuizBook 正在运行，`%LOCALAPPDATA%\Programs\QuizBook\app\node.exe` 可能被占用，导致安装脚本覆盖失败；不要擅自结束用户进程，可在隔离目录按脚本逻辑暂存打包，或等用户退出后再安装。
+- 若已安装的 QuizBook 正在运行导致安装目录被占用、覆盖失败，不要擅自结束用户进程；本机处理细节见 `.local/dev-local.md` 的 Windows 构建小节。
 - 发布 zip 应包含 `QuizBook/QuizBook.exe`、`node.exe`、`server-cert.cer` 和反馈 CLI 文件；不要把 `dist/` 或 staging 目录提交。
 
 ## 测试与 CI
 
 - 改动后至少运行相关测试；前端/服务端改动先做 `node --check` 语法检查。
 - 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
-- `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI；不要向 CI 加入依赖本机绝对路径的测试。
+- `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI（本机依赖见 `.local/dev-local.md`）；不要向 CI 加入依赖本机绝对路径的测试。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
 - GitHub Actions 必过检查名为 `verify`；`main` 受规则集保护，必须走 PR，不能直接 push 或本地直接合并。
 
