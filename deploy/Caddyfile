@@ -22,6 +22,12 @@
         reverse_proxy 127.0.0.1:8730
     }
 
+    # 独立账号中心页面与接口：/auth/ 转发到本机 auth-center（127.0.0.1:18731）
+    redir /auth /auth/ 308
+    handle_path /auth/* {
+        reverse_proxy 127.0.0.1:18731
+    }
+
     # 示例：同一台机器上的其他服务
     # handle_path /other/* {
     #     reverse_proxy 127.0.0.1:8080

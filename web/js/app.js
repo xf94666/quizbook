@@ -138,6 +138,158 @@
     t._h = setTimeout(() => t.classList.add('hidden'), 2200);
   }
 
+  // ── 统一账号登录（PKCE / OAuth）───────────────────────────
+  // WebView 是非安全上下文，crypto.subtle 可能不可用；SHA-256 走内置 sha256.js，
+  // 随机数优先 getRandomValues，缺失时 Math.random 兜底。
+  function oauthRandomBytes(n) {
+    const out = new Uint8Array(n);
+    try {
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(out);
+      else for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
+    } catch (e) {
+      for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
+    }
+    return out;
+  }
+
+  function base64urlBytes(bytes) {
+    const arr = bytes instanceof Uint8Array ? Array.from(bytes) : bytes;
+    let b64 = btoa(String.fromCharCode.apply(null, arr));
+    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function sha256HexToBytes(hex) {
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  // 账号中心地址：优先原生切片提供的 authBase；其次 __QB_AUTH_BASE__ 测试覆盖；
+  // 否则按原生服务器地址（去端口）拼 /auth/，浏览器环境用 location.origin。
+  function computeAuthBase() {
+    if (typeof window.__QB_AUTH_BASE__ === 'string' && window.__QB_AUTH_BASE__) return window.__QB_AUTH_BASE__;
+    try {
+      if (QB.hasNative() && window.Native && Native.authBase) {
+        const parsed = JSON.parse(Native.authBase() || '{}');
+        if (parsed && parsed.url) return String(parsed.url);
+      }
+    } catch (e) {}
+    if (QB.hasNative()) {
+      const raw = nativeServerNow();
+      if (raw) {
+        try {
+          const u = new URL(raw);
+          return u.protocol + '//' + u.hostname + '/auth/';
+        } catch (e) {}
+      }
+    }
+    return location.origin + '/auth/';
+  }
+
+  const OAUTH_PENDING_KEY = 'qb.oauth.pending';
+
+  function readOauthPending() {
+    let p = null;
+    try { p = JSON.parse(sessionStorage.getItem(OAUTH_PENDING_KEY) || 'null'); } catch (e) {}
+    if (!p) { try { p = JSON.parse(localStorage.getItem(OAUTH_PENDING_KEY) || 'null'); } catch (e) {} }
+    return p;
+  }
+
+  function clearOauthPending() {
+    try { sessionStorage.removeItem(OAUTH_PENDING_KEY); } catch (e) {}
+    try { localStorage.removeItem(OAUTH_PENDING_KEY); } catch (e) {}
+  }
+
+  function parseCallbackUrl(url) {
+    let u;
+    try { u = new URL(url); } catch (e) {
+      const m = /[?#](.*)$/.exec(String(url || ''));
+      const sp = new URLSearchParams(m ? m[1] : '');
+      return { code: sp.get('code'), state: sp.get('state'), error: sp.get('error') };
+    }
+    const sp = new URLSearchParams(u.search);
+    const hp = new URLSearchParams((u.hash || '').replace(/^#/, ''));
+    return {
+      code: sp.get('code') || hp.get('code'),
+      state: sp.get('state') || hp.get('state'),
+      error: sp.get('error') || hp.get('error'),
+    };
+  }
+
+  let oauthInFlight = false;
+
+  async function startUnifiedLogin() {
+    let authBase = '';
+    try { authBase = computeAuthBase(); } catch (e) { authBase = ''; }
+    const redirectUri = 'quizbook://auth/callback';
+    const verifier = base64urlBytes(oauthRandomBytes(32));
+    const challenge = base64urlBytes(sha256HexToBytes(QB.sha256(verifier)));
+    const state = base64urlBytes(oauthRandomBytes(16));
+    const qs = new URLSearchParams({
+      client_id: 'quizbook',
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      state: state,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      scope: 'profile',
+    }).toString();
+    const pending = { state: state, verifier: verifier, redirectUri: redirectUri, authBase: authBase, ts: Date.now() };
+    try { sessionStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify(pending)); } catch (e) {}
+    try { localStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify(pending)); } catch (e) {}
+    const webUrl = authBase + 'authorize?' + qs;
+    const appLink = 'authcenter://authorize?' + qs;
+    try {
+      if (QB.hasNative() && window.Native && window.Native.startUnifiedAuth) {
+        const res = JSON.parse(window.Native.startUnifiedAuth(appLink, webUrl) || '{}');
+        if (res && res.ok) { toast('正在打开统一账号…'); return; }
+        toast((res && res.message) || '打不开统一账号');
+        return;
+      }
+      location.href = webUrl;
+    } catch (e) {
+      toast((e && e.message) || '统一登录发起失败');
+    }
+  }
+
+  async function handleUnifiedCallback(url) {
+    if (oauthInFlight) return;
+    oauthInFlight = true;
+    try {
+      const q = parseCallbackUrl(url);
+      const pending = readOauthPending();
+      if (!pending) { toast('没有待完成的统一登录'); return; }
+      if (q.error) { toast('已取消授权'); clearOauthPending(); return; }
+      if (!q.code) { toast('授权回调缺少 code'); return; }
+      if (q.state !== pending.state) { toast('登录状态校验失败，请重试'); clearOauthPending(); return; }
+      const r = await QB.api('/auth/exchange', {
+        method: 'POST',
+        body: { code: q.code, code_verifier: pending.verifier, redirect_uri: pending.redirectUri },
+      });
+      clearOauthPending();
+      await enterUser(r.token, r.user, false);
+      toast('已通过统一账号登录');
+      logLine('I', '统一账号登录成功');
+    } catch (e) {
+      toast((e && e.message) || '统一登录失败');
+    } finally {
+      oauthInFlight = false;
+    }
+  }
+
+  // Android 原生 WebView 回调入口
+  window.__qbUnifiedAuthCallback = function (url) { handleUnifiedCallback(url); };
+
+  // 浏览器/Web 回调：启动时地址栏里带 code/state 就直接处理
+  function checkWebCallback() {
+    const sp = new URLSearchParams(location.search);
+    const hp = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    const code = sp.get('code') || hp.get('code');
+    const state = sp.get('state') || hp.get('state');
+    if (!code || !state) return;
+    handleUnifiedCallback(location.href);
+  }
+
   // ── 本地存储 ─────────────────────────────────────────────
   function load(key) {
     let d = null;
@@ -1001,6 +1153,7 @@
           '<label class="auth-label">邀请码（服务器要求时才填）<input id="authInvite" class="text auth-input" autocapitalize="characters" placeholder="服务器没开邀请码就留空"></label>'
         : '') +
       '<button class="btn primary auth-submit" data-act="auth-submit">' + (register ? '注册并登录' : '登录') + '</button>' +
+      '<button class="btn secondary auth-unified" data-act="unified-login" id="btnUnifiedLogin">通过统一账号登录</button>' +
       '</div></div>';
     authScreen = true;
     document.body.classList.add('auth-mode');
@@ -1210,6 +1363,7 @@
     if (newPw === oldPw) { toast('新密码不能和当前密码一样'); return; }
     const btn = document.querySelector('[data-act="force-pw-submit"]');
     if (btn) { btn.disabled = true; btn.textContent = '正在保存…'; }
+    toast('正在保存…');
     try {
       const r = await QB.api('/auth/change-password', { method: 'POST', body: { oldPassword: oldPw, newPassword: newPw } });
       const user = r.user || Object.assign({}, currentUser, { mustChangePassword: false });
@@ -1576,6 +1730,32 @@ const data = JSON.parse(Native.logRead(800) || '{}');
     markTab('me');
   }
 
+  // 影子账号：本地密码未设置时，在账号设置里给一个设置入口
+  function shadowPasswordRow() {
+    if (!currentUser || !currentUser.isShadow || currentUser.localPasswordSet) return '';
+    return '<div class="setting-row shadow-pw-row"><div class="setting-main"><div class="setting-title">本地密码未设置</div>' +
+      '<div class="setting-value">这是通过统一账号自动绑定的影子账号，还没有本地密码；设置后可用账号 + 密码登录。</div></div>' +
+      '<div class="setting-side"><button class="btn small primary" data-act="shadow-set-pw">设置本地密码</button></div></div>';
+  }
+
+  async function shadowSetPassword() {
+    if (!isLoggedIn() || !currentUser || !currentUser.isShadow) return;
+    const input = prompt('请输入本地密码（至少 8 位，含字母和数字）：');
+    if (input == null) return;
+    const bad = passwordProblem(input);
+    if (bad) { toast(bad); return; }
+    try {
+      const r = await QB.api('/auth/set-local-password', { method: 'POST', body: { newPassword: input } });
+      if (r.user) currentUser = r.user;
+      currentUser.localPasswordSet = true;
+      saveAuth();
+      toast('本地密码已设置，以后可用密码登录');
+      renderAccountSettings();
+    } catch (e) {
+      toast((e && e.message) || '设置失败');
+    }
+  }
+
   function renderAccountSettings() {
     const logged = isLoggedIn();
     const saved = savedAccounts();
@@ -1589,6 +1769,7 @@ const data = JSON.parse(Native.logRead(800) || '{}');
         '<div class="setting-value">' + esc(sub) + '</div></div><div class="setting-side">' + avatar + '</div></div>' +
         meRow('user', '用户名', '', 'open-change-name', name) +
         meRow('settings', '修改密码', '', 'open-change-password', '') +
+        shadowPasswordRow() +
         meRow('swap', '切换账号', '', 'open-account-switch', saved.length > 1 ? (saved.length + ' 个') : '添加');
     } else {
       rows +=
@@ -1886,6 +2067,7 @@ const data = JSON.parse(Native.logRead(800) || '{}');
     if (newPw === oldPw) { toast('新密码不能和当前密码一样'); return; }
     const btn = document.querySelector('[data-act="change-pw-submit"]');
     if (btn) btn.disabled = true;
+    toast('正在修改…');
     try {
       const r = await QB.api('/auth/change-password', { method: 'POST', body: { oldPassword: oldPw, newPassword: newPw } });
       if (r.user) currentUser = r.user;
@@ -5403,6 +5585,8 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
     }
 
     if (act === 'auth-submit') { submitAuth(); return; }
+    if (act === 'unified-login') { startUnifiedLogin(); return; }
+    if (act === 'shadow-set-pw') { shadowSetPassword(); return; }
     if (act === 'auth-mode') { switchAuthMode(b.getAttribute('data-mode')); return; }
     if (act === 'auth-back' || act === 'auth-back-switch') { authBack(); return; }
     if (act === 'auth-skip') { skipAuth(); return; }
@@ -7793,6 +7977,8 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
 
   async function boot() {
     initLogCapture();
+    // Web 回调：地址栏带回 code/state 时先完成统一登录，再决定是否进入已有会话
+    checkWebCallback();
     try {
       if (QB.hasNative() && window.Native.ready) Native.ready();
     } catch (e) {}

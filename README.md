@@ -84,6 +84,20 @@ $env:QUIZBOOK_HOST='0.0.0.0'; node server/server.js
 
 打开 `http://127.0.0.1:8730/`（或反代后的地址）默认就是本机模式，不会强制注册；要同步时在「我的 → 头像 → 账号设置 → 登录或注册」里先填服务器地址（IP:端口），点「注册」创建账号（账号 3–20 位、字母开头，密码至少 8 位并同时含字母和数字）。**注册默认要邀请码，第一个账号也一样**，邀请码在服务器控制台启动时打印。打开这个页面不会自动连服务器，点了登录/注册才连。
 
+### 独立账号中心（可选）
+
+账号、登录、会话管理由独立的 `auth-center` 服务负责。本地/测试时 `node server/server.js` 会在进程内自动起一个随机端口的账号中心，共用同一个数据目录，无需单独启动。独立部署时可以把账号中心拆成单独进程：
+
+```powershell
+# 1) 先起账号中心（默认 127.0.0.1:18731，数据目录用 AUTH_DATA）
+$env:AUTH_PORT='18731'; $env:AUTH_DATA='./data'; node auth-center/server.mjs
+
+# 2) 再起 QuizBook，通过 QUIZBOOK_AUTH_URL 指向上面的账号中心
+$env:QUIZBOOK_AUTH_URL='http://127.0.0.1:18731'; node server/server.js
+```
+
+账号中心的网页入口是 `/auth/`（登录/注册、我的设备会话、管理员账号与角色管理）；Caddy 配置已把 `/auth/*` 反代到本机 `127.0.0.1:18731`。
+
 ### 没有域名：Tailscale Serve 给一个受信任 HTTPS
 
 不需要买域名、不需要公网 IP、不用开路由器端口，Tailscale 的 Serve 会用 `*.ts.net` 给你发一张受信任证书。Tailscale 只装在操作系统上，**不用往每个 App 里塞 SDK**。
