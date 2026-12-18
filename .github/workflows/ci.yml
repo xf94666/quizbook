@@ -50,7 +50,9 @@ jobs:
             'feedback-test.mjs',
             'feedback-cli-test.mjs',
             'health-test.mjs',
-            'version-consistency-test.mjs'
+            'version-consistency-test.mjs',
+            'desktop-update-test.mjs',
+            'lan-test.mjs'
           )
           foreach ($t in $tests) {
             Write-Host "=== $t ==="
@@ -67,7 +69,8 @@ jobs:
             'account-ui-test.mjs',
             'account-switch-ui-test.mjs',
             'desktop-remote-test.mjs',
-            'plan-b-ui-test.mjs'
+            'plan-b-ui-test.mjs',
+            'sync-ui-test.mjs'
           )
           foreach ($t in $tests) {
             Write-Host "=== $t ==="

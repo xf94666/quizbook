@@ -9,7 +9,29 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8736;
 const APP = 'http://127.0.0.1:' + PORT + '/';
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+function findChrome() {
+  const candidates = [];
+  for (const key of ['CHROME_PATH', 'CHROME']) {
+    const v = process.env[key];
+    if (v && v.trim()) candidates.push(v.trim());
+  }
+  const localAppData = process.env.LOCALAPPDATA;
+  candidates.push(
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    localAppData ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+  );
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    const p = path.join(dir, 'chrome.exe');
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error('找不到 Chrome：请设置 CHROME_PATH 环境变量指向 chrome.exe，或在常见安装路径/PATH 中安装 Chrome。');
+}
+
+const CHROME = findChrome();
 const outDir = path.dirname(fileURLToPath(import.meta.url));
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-sync-ui-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
