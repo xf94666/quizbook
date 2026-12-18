@@ -67,7 +67,8 @@ jobs:
             'account-ui-test.mjs',
             'account-switch-ui-test.mjs',
             'desktop-remote-test.mjs',
-            'plan-b-ui-test.mjs'
+            'plan-b-ui-test.mjs',
+            'preview-mobile-test.mjs'
           )
           foreach ($t in $tests) {
             Write-Host "=== $t ==="
