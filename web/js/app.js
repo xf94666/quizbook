@@ -117,7 +117,9 @@
     back: '<path d="M19 12H6M11 6l-6 6 6 6"/>',
     right: '<path d="m9 5 7 7-7 7"/>',
     more: '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/>',
-    device: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'
+    device: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+    server: '<rect x="4" y="4" width="16" height="6.5" rx="2"/><rect x="4" y="13.5" width="16" height="6.5" rx="2"/><path d="M8 7.2h.01M8 16.8h.01"/>',
+    shield: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6l-7-3z"/><path d="m9 12 2 2 4-4"/>'
   };
 
   function icon(name, cls) {
@@ -1267,6 +1269,8 @@
 
   function showTab(name) {
     tab = name;
+    dragDepth = 0;
+    setDropOverlay(false);
     recordsOpen = false;
     adminOpen = false;
     accountSettingsOpen = false;
@@ -1475,9 +1479,66 @@ const data = JSON.parse(Native.logRead(800) || '{}');
     return { records: records, files: files, cats: cats, total: records + files + cats };
   }
 
+  function serverStatusRow() {
+    return meRow('server', '服务器状态', '检查连接速度、版本和运行时间', 'open-server-status', '查看');
+  }
+
+  function fmtUptime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    if (s < 60) return s + ' 秒';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' 分钟';
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + ' 小时 ' + (m % 60) + ' 分钟';
+    return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
+  }
+
+  function fmtServerTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '未知';
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function openSoonModal(desc) {
+    openModal('<h3>功能暂未实现</h3>' +
+      '<div class="sub">' + esc(desc) + '</div>' +
+      '<div class="hint">这里先保留了入口，具体功能还没有开放。</div>' +
+      '<div class="actions"><button class="btn primary" data-act="close-modal">知道了</button></div>');
+  }
+
+  async function openServerStatus() {
+    const started = performance.now();
+    let res = null;
+    let err = null;
+    try { res = await QB.api('/health'); } catch (e) { err = e; }
+    const ms = Math.max(1, Math.round(performance.now() - started));
+    const checkedAt = ((new Date().getMonth() + 1) + '/' + new Date().getDate() + ' ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
+    if (err) {
+      openModal('<h3>服务器状态</h3>' +
+        '<div class="sync-hero"><div class="sync-hero-top"><span class="sync-badge bad">离线</span>' +
+        '<span class="hint">' + esc(checkedAt) + ' 检查</span></div>' +
+        '<div class="sync-hero-text">' + esc((err && err.message) || '连接失败') + '</div></div>' +
+        '<div class="actions"><button class="btn" data-act="close-modal">关闭</button>' +
+        '<button class="btn primary" data-act="server-status-refresh">重新检查</button></div>');
+      return;
+    }
+    openModal('<h3>服务器状态</h3>' +
+      '<div class="sync-hero"><div class="sync-hero-top"><span class="sync-badge ok">在线</span>' +
+      '<span class="hint">' + esc(checkedAt) + ' 检查</span></div>' +
+      '<div class="server-status-grid">' +
+      '<div><span>响应耗时</span><b>' + ms + ' ms</b></div>' +
+      '<div><span>服务器版本</span><b>v' + esc(res.version || appVersion()) + '</b></div>' +
+      '<div><span>服务器时间</span><b>' + esc(fmtServerTime(res.time)) + '</b></div>' +
+      '<div><span>已运行</span><b>' + esc(fmtUptime(res.uptimeSec)) + '</b></div>' +
+      '</div></div>' +
+      '<div class="actions"><button class="btn" data-act="close-modal">关闭</button>' +
+      '<button class="btn primary" data-act="server-status-refresh">重新检查</button></div>');
+  }
+
   function syncCardHtml() {
     if (!isLoggedIn()) {
       return '<div class="settings-group">' +
+        serverStatusRow() +
         meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
         '</div>';
     }
@@ -1491,6 +1552,7 @@ const data = JSON.parse(Native.logRead(800) || '{}');
         '<div class="setting-value sync-value">' + esc(syncDetailText()) + '</div></div>' +
         '<div class="setting-side"><span class="sync-badge ' + b.cls + '">' + esc(b.label) + '</span>' +
         '<i class="lan-arrow">' + icon('right') + '</i></div></div>' +
+      serverStatusRow() +
       meRow('swap', '局域网同步', '同一 Wi-Fi 下配对后互传记录和资料，双方都要确认', 'open-lan', (lanDb.peers && lanDb.peers.length) ? (lanDb.peers.length + ' 台已配对') : '未配对') +
       meRow('device', '本机名称', esc(d.name) + ' · 用来区分多台设备', 'sync-rename-device', '修改') +
       (legacy.total ? meRow('archive', '并入本机数据',
@@ -1540,6 +1602,11 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       '<button class="btn ghost small switch-back" data-act="account-settings-back" aria-label="返回">' + icon('back') + '</button>' +
       '<h1>账号设置</h1><span class="switch-side"></span></div>' +
       '<div class="settings-group account-settings-group">' + rows + '</div>' +
+      (logged ? meSection('账号安全') +
+        '<div class="settings-group">' +
+        meRow('device', '登录设备', '查看当前账号登录过的设备和最近活跃时间', 'open-devices-placeholder', '', '<span class="soon-tag">开发中</span>') +
+        meRow('shield', '多步认证', '登录时增加第二重身份验证', 'open-mfa-placeholder', '', '<span class="soon-tag">开发中</span>') +
+        '</div>' : '') +
       (logged ? '<button class="account-logout-btn" data-act="logout">退出登录</button>' : '');
   }
 
@@ -3602,6 +3669,7 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
     }
 
     let html = '<div class="top"><h1>资料<span class="sub">' + db.filesCache.length + ' 份</span></h1>' +
+      '<button class="btn ghost small" data-act="open-board-placeholder">' + icon('palette') + '画板</button>' +
       '<button class="icon-btn" data-act="sync-files" title="刷新">' + icon('refresh') + '</button>' +
       '<button class="btn ghost small" data-act="manage-categories">' + icon('tag') + '分类管理</button></div>';
 
@@ -3619,7 +3687,8 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
 
     html += '<div class="explorer-toolbar"><label class="explorer-search">' + icon('search') +
       '<input id="fileSearch" class="text" placeholder="搜索资料" value="' + esc(fileQuery) + '"></label>' +
-      '</div>';
+      '</div>' +
+      (QB.hasNative() ? '' : '<div class="drop-hint">也可以把文件拖到这里导入</div>');
 
     if (!list.length) {
       const empty = db.filesCache.length ? '没有匹配的资料' : '还没有资料';
@@ -4913,6 +4982,7 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
     // 从「我的」页打开的弹窗关掉后，行里的数字要跟着刷新（日志大小、垃圾站数量等）
     if (tab === 'me') {
       if (adminOpen) renderAdminPanel();
+      else if (accountSettingsOpen) renderAccountSettings();
       else renderMe();
     }
   }
@@ -5318,6 +5388,10 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
     }
 
     if (act === 'open-lan') { openLanSync(); return; }
+    if (act === 'open-board-placeholder') { openSoonModal('画板模式：在画布上自由摆放文字、图片和资料卡片，后续版本开放。'); return; }
+    if (act === 'open-devices-placeholder') { openSoonModal('登录设备：查看当前账号登录过的设备和最近活跃时间，后续版本开放。'); return; }
+    if (act === 'open-mfa-placeholder') { openSoonModal('多步认证：登录时增加第二重身份验证，后续版本开放。'); return; }
+    if (act === 'open-server-status' || act === 'server-status-refresh') { openServerStatus(); return; }
     if (act.indexOf('lan-') === 0) {
       if (b.tagName === 'INPUT' && b.type === 'checkbox') {
         // 勾选框点完再交给动作处理，避免同一次点击被重绘吃掉
@@ -6053,6 +6127,28 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
       submitAuth();
     }
   });
+  async function importFileList(files) {
+    if (!files || !files.length) return;
+    let raw = false;
+    if (files.some(isImageUpload)) {
+      const opt = await askUploadMode(files);
+      if (!opt.ok) return;
+      raw = !!opt.raw;
+    }
+    let done = 0;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (files.length > 1) toast('正在上传 ' + (i + 1) + ' / ' + files.length + '：' + f.name);
+      const ok = await uploadFile(f, undefined, null, files.length > 1, raw && isImageUpload(f));
+      if (ok) done++;
+    }
+    if (files.length > 1) {
+      await syncFiles(true);
+      if (tab === 'files') renderFiles();
+      toast(done === files.length ? '已上传 ' + done + ' 个文件' : '上传完成 ' + done + ' / ' + files.length + '，失败的已提示');
+    }
+  }
+
   const anyInput = $('fileAny');
   if (anyInput) anyInput.addEventListener('change', async function () {
     const files = Array.from(this.files || []);
@@ -6067,18 +6163,51 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
       raw = !!opt.raw;
     }
     if (target) { uploadFile(files[0], target, undefined, false, raw && isImageUpload(files[0])); return; }
-    let done = 0;
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      if (files.length > 1) toast('正在上传 ' + (i + 1) + ' / ' + files.length + '：' + f.name);
-      const ok = await uploadFile(f, undefined, null, files.length > 1, raw && isImageUpload(f));
-      if (ok) done++;
-    }
-    if (files.length > 1) {
-      await syncFiles(true);
-      if (tab === 'files') renderFiles();
-      toast(done === files.length ? '已上传 ' + done + ' 个文件' : '上传完成 ' + done + ' / ' + files.length + '，失败的已提示');
-    }
+    await importFileList(files);
+  });
+
+  let dragDepth = 0;
+  function canDropFiles() {
+    return !QB.hasNative() && !authScreen && tab === 'files' && !fileTrashMode &&
+      modal.classList.contains('hidden') &&
+      (!picker || picker.classList.contains('hidden')) &&
+      (!viewer || viewer.classList.contains('hidden'));
+  }
+  function isFileDrag(e) {
+    const dt = e && e.dataTransfer;
+    if (!dt || !dt.types) return false;
+    for (let i = 0; i < dt.types.length; i++) if (String(dt.types[i]) === 'Files') return true;
+    return false;
+  }
+  function setDropOverlay(on) {
+    const el = $('dropOverlay');
+    if (!el) return;
+    el.classList.toggle('hidden', !on);
+    el.setAttribute('aria-hidden', on ? 'false' : 'true');
+  }
+  window.addEventListener('dragenter', function (e) {
+    if (!isFileDrag(e) || !canDropFiles()) return;
+    e.preventDefault();
+    dragDepth++;
+    setDropOverlay(true);
+  });
+  window.addEventListener('dragover', function (e) {
+    if (!isFileDrag(e) || !canDropFiles()) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  window.addEventListener('dragleave', function (e) {
+    if (!isFileDrag(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) setDropOverlay(false);
+  });
+  window.addEventListener('drop', function (e) {
+    if (!isFileDrag(e) || !canDropFiles()) return;
+    e.preventDefault();
+    dragDepth = 0;
+    setDropOverlay(false);
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    if (files.length) importFileList(files);
   });
 
   // ── 账户（单机）：账户名会出现在局域网里，让对面认得出是同一个账户 ─────────
