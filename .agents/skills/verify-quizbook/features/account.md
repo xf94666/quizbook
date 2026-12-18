@@ -32,7 +32,7 @@ Preconditions:
 ## Gotchas
 
 - Usernames must be 3–20 characters, start with a letter, and contain only letters, digits, `_`, or `-`; passwords need 8–64 characters with at least one letter and one digit.
-- The web build does not show a server-address field; the login request goes to the same origin, which is the disposable verification server. Android/Windows desktop builds do show `#authServer`; check that native field with [android.md](./android.md), not by observing its absence in the browser.
+- The address-entry UI differs by generation and shell. On the main build, native/desktop shells show `#authServer` on the login page; on the multi-server build the login page has no address field at all (server add/switch lives in 我的 → 服务器状态, see [server.md](./server.md)). The plain web build hides the address field on both generations. Identify the checked branch/shell before asserting: a missing `#authServer` on multi-server, or a missing `#serverNewUrl` on main, is expected, not a bug. Check native fields with [android.md](./android.md), not by observing their absence in the browser.
 - The invite code is required on a fresh data dir; use the run's `VERIFY123`.
 - Never log or copy the auth token into artifacts; the recipe records only whether `qb.auth` exists and the user name.
 - If the run is already logged in (for example after rerunning a drive), start a fresh run instead of clearing storage directly.

@@ -52,7 +52,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [Server status and server entry points](./server.md) covers 我的 → 服务器状态, refresh proof, and the boundary between browser and native server-address UI.
+- [Server status and server entry points](./server.md) covers 我的 → 服务器状态, refresh proof, and the boundary between browser and native server-address UI across both interface generations (main login-page `#authServer`; multi-server modal management entry `#serverNewUrl`).
 - [Android APK release check](./android.md) covers installing the exact packaged APK, checking version/signature, and driving native-only UI such as the login page server field.
 - [Files](./files.md) covers creating a text material, saving it, and confirming persistence after reload.
 - [Records](./records.md) covers creating a study record, saving it, and confirming persistence after reload.
