@@ -14,6 +14,7 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 3. 确认当前任务、分支和 worktree，`git status` 应干净；不要在用户正在使用的 checkout 上随意开始新任务。
 4. 不扩大范围；合并、发版必须得到用户明确授权。
 5. 当用户只要求“梳理、分析、评估、先出方案/样式”时，先交方案或原型并等待确认，不直接开分支或改代码；用户明确说“开始做/用方案 X”后再实施。
+6. **改动范围锁（强制）**：动手前先用 3–5 行写清「改什么 / 明确不改什么 / 验收路径 / 文件边界」。用户描述使用方式、解释流程或提出“为什么”不等于授权改交互；要移动、隐藏、重命名既有入口或改变登录/填写方式时，先用一句话确认，确认前保持现状，默认保留既有入口和操作方式。
 
 ## 分支与 worktree
 
@@ -54,6 +55,10 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 ## 测试与 CI
 
 - 改动后至少运行相关测试；前端/服务端改动先做 `node --check` 语法检查。
+- 测试从验收路径倒推，不从实现补：每条需求至少有一条真实用户路径检查；会被影响但未要求改的既有流程加“不变性断言”。不得为了让实现通过而悄悄改测试断言；确需改变既有行为时先取得用户确认，并在提交说明写明。
+- 验证分层：改动后先跑定向快速检查，提交前跑相关完整回归；用户路径可用 `.agents/skills/verify-quizbook/SKILL.md` 的真实 UI 驱动与证据目录（`drive server|files|records|account`）。
+- 涉及 Android 或发版时，必须用当前提交打出的正式签名 APK 安装到真机，按 `.agents/skills/verify-quizbook/features/android.md` 核对版本、签名并实测原生入口（如登录页「服务器地址」与服务器状态）；**不得用部署网页、无头 Chrome、或向 `localStorage` 注入 token 代替 APK 真机验证**。
+- 收工汇报按「需求 → 实际验证方式/结果」列证据；未跑或不可验证的项明确写「未验证」和原因，不把部分验证说成全部通过。
 - 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI（本机依赖见 `.local/dev-local.md`）；不要向 CI 加入依赖本机绝对路径的测试。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
