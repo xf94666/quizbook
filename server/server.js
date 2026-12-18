@@ -32,6 +32,15 @@ const desktopUpdater = process.env.QUIZBOOK_DESKTOP === '1'
   ? createDesktopUpdater({ root: ROOT })
   : null;
 
+// 健康检查用的版本号：以 android/version.txt 为准，文件缺失或为空时回退。
+function appVersion() {
+  try {
+    const v = fs.readFileSync(path.join(ROOT, 'android', 'version.txt'), 'utf8').trim();
+    if (v) return v;
+  } catch (e) {}
+  return '0.5.6';
+}
+
 function isLoopback(addr) {
   const a = String(addr || '');
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
@@ -158,6 +167,16 @@ async function api(req, res, pathname) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   const override = String(req.headers['x-http-method-override'] || '').toUpperCase();
   if (['PATCH', 'DELETE', 'PUT'].includes(override)) req.method = override;
+
+  // 健康检查：不需要登录，放在所有鉴权判断之前
+  if (pathname === '/api/v1/health' && req.method === 'GET') {
+    return json(res, 200, {
+      ok: true,
+      version: appVersion(),
+      time: new Date().toISOString(),
+      uptimeSec: Math.floor(process.uptime()),
+    });
+  }
 
   if (pathname === '/api/v1/auth/status' && req.method === 'GET') {
     return json(res, 200, { ok: true, ...accountStatus(DATA) });
