@@ -265,6 +265,8 @@ App 读 `https://api.github.com/repos/xf94666/test/releases/latest`，取 tag �
 
 Android 8 及以上，第一次更新前需要在「我的 → 安装更新权限」里允许安装未知应用，否则系统会拦下安装器。小米/红米在安装时还可能依次提示「未查询到 ICP 备案」和「未经安全检测」，按提示点继续并勾选“已了解”即可，这是系统侧载确认，App 不能跳过。
 
+Windows 桌面版也走 GitHub Releases 做应用内更新：启动后自动检查（可在「我的 → 版本与更新」手动检查），读取最新 release 的 tag，并选择名称含 Windows 的 `.zip` 资产（优先 `QuizBook-Windows.zip`，现有 `QuizBook-0.5.4-Windows.zip` 也兼容）。点击「立即更新」后由本地服务下载到 `%LOCALAPPDATA%\QuizBook\updates`，校验文件大小和 GitHub 提供的 SHA-256 digest，再调用 `tools/apply-update.ps1` 关闭旧本地服务与专用浏览器窗口、解压覆盖安装目录并重新启动。更新不会动 `%LOCALAPPDATA%\QuizBook\data` 和 `browser-profile`，资料与登录配置都会保留。桌面更新接口只在 `QUIZBOOK_DESKTOP=1` 的本机回环服务中启用，不需要登录。
+
 ## 分支与提交
 
 - 功能改动从 `main` 切 `feature/*` 或 `fix/*` 短分支，不基于未合并分支；一次只做一个目标，不碰无关文件。
@@ -298,6 +300,6 @@ quizbook-feedback pull --out feedback-inbox
 quizbook-feedback logout
 ```
 
-- Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。
+- Windows 桌面版用系统 Edge/Chrome 的 `--app` 模式打开，内置 Node 22 启动本地服务（端口 18733，数据目录 `%LOCALAPPDATA%\QuizBook\data`），独立浏览器配置目录 `%LOCALAPPDATA%\QuizBook\browser-profile`，登录态与 CLI 分开保存。构建安装脚本：`pwsh -File windows/build-install.ps1`，安装到 `%LOCALAPPDATA%\Programs\QuizBook`，压缩包输出 `dist/QuizBook-Windows.zip`。构建时会写入 `version.txt` 并打包 `tools/apply-update.ps1`，支持应用内从 GitHub Releases 检查、下载并覆盖更新；发版时将 Windows zip 上传到对应 Release 即可（CLI 不发布）。
 - Windows 桌面版「账号设置 → 登录或注册」可填远端服务器地址：本机服务只监听 `127.0.0.1`，把 `/api/v1/*` 转发到保存的远端地址并持久化到数据目录 `desktop-server.json`；留空则使用本机服务。远端为 HTTPS 自签证书时必须内置 `server-cert.cer` 才会信任，普通公网证书正常校验。桌面端远程账号数据按服务器隔离存储；界面测试：`node tests/desktop-remote-test.mjs`。
-- 测试：`node tests/feedback-test.mjs`、`node tests/feedback-cli-test.mjs`、`node tests/feedback-ui-test.mjs`。
+- 测试：`node tests/desktop-update-test.mjs`、`node tests/feedback-test.mjs`、`node tests/feedback-cli-test.mjs`、`node tests/feedback-ui-test.mjs`。
