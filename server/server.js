@@ -14,6 +14,7 @@ import { createFeedback, listFeedback, listFeedbackHistory, getFeedback, setFeed
 import { openDb, dbPathOf } from './lib/db.js';
 import { migrateIfNeeded } from './lib/migrate.js';
 import { createDesktopBridge } from './lib/desktop-bridge.js';
+import { createDesktopUpdater } from './lib/desktop-update.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -27,6 +28,9 @@ const AUTH_MAX_FAILS = 15;
 const ACCOUNT_MAX_FAILS = 10;
 const authFails = new Map();
 const accountFails = new Map();
+const desktopUpdater = process.env.QUIZBOOK_DESKTOP === '1'
+  ? createDesktopUpdater({ root: ROOT })
+  : null;
 
 function isLoopback(addr) {
   const a = String(addr || '');
@@ -157,6 +161,24 @@ async function api(req, res, pathname) {
 
   if (pathname === '/api/v1/auth/status' && req.method === 'GET') {
     return json(res, 200, { ok: true, ...accountStatus(DATA) });
+  }
+
+  // Windows 桌面版本地更新接口：只在本机回环、桌面模式下可用，不需要登录
+  if (desktopUpdater && pathname.startsWith('/api/v1/desktop/update/')) {
+    if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: '仅本机可用' });
+    if (pathname === '/api/v1/desktop/update/check' && req.method === 'GET') {
+      return json(res, 200, await desktopUpdater.check());
+    }
+    if (pathname === '/api/v1/desktop/update/start' && req.method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(await readBody(req)) || {}; } catch (e) { body = {}; }
+      const r = await desktopUpdater.start(body && body.tag);
+      return json(res, r.ok ? 200 : 400, r);
+    }
+    if (pathname === '/api/v1/desktop/update/status' && req.method === 'GET') {
+      return json(res, 200, desktopUpdater.status());
+    }
+    return json(res, 404, { ok: false, error: 'no route', path: pathname });
   }
 
   if (pathname === '/api/v1/auth/register' && req.method === 'POST') {
@@ -433,6 +455,7 @@ async function desktopApi(req, res, pathname) {
     }
     return true;
   }
+  if (pathname.startsWith('/api/v1/desktop/update/')) return false;
   if (pathname.startsWith('/api/v1/desktop/')) {
     json(res, 404, { ok: false, error: 'no route' });
     return true;
@@ -444,20 +467,32 @@ const handler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   try {
-    if (desktopBridge) {
+if (desktopBridge || desktopUpdater) {
       if (pathname === '/desktop-config.js') {
-        const cfg = JSON.stringify({ desktop: true, server: desktopBridge.getServer(), hasCert: desktopBridge.hasPinnedCert() });
+        const cfg = { desktop: true };
+        if (desktopBridge) {
+          cfg.server = desktopBridge.getServer();
+          cfg.hasCert = desktopBridge.hasPinnedCert();
+        }
+        if (desktopUpdater) {
+          const upd = desktopUpdater.config();
+          cfg.version = upd.version;
+          cfg.canUpdate = upd.canUpdate;
+        }
         res.writeHead(200, {
           'Content-Type': 'application/javascript; charset=utf-8',
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         });
-        res.end('window.__QB_DESKTOP = ' + cfg + ';');
+        res.end('window.__QB_DESKTOP = ' + JSON.stringify(cfg) + ';');
         return;
       }
-      if (await desktopApi(req, res, pathname)) return;
-      if (isLoopback(req.socket.remoteAddress) && pathname.startsWith('/api/') && desktopBridge.getServer()) {
-        if (desktopBridge.forward(req, res, url)) return;
+      if (desktopBridge) {
+        if (!pathname.startsWith('/api/v1/desktop/update/') && await desktopApi(req, res, pathname)) return;
+        if (isLoopback(req.socket.remoteAddress) && pathname.startsWith('/api/') &&
+            !pathname.startsWith('/api/v1/desktop/') && desktopBridge.getServer()) {
+          if (desktopBridge.forward(req, res, url)) return;
+        }
       }
     }
     if (pathname.startsWith('/api/')) return await api(req, res, pathname);
