@@ -12,8 +12,8 @@ The maintained feature recipes are in [features/README.md](./features/README.md)
 ## Surface boundary
 
 - **Web/desktop page (this helper):** serves `web/` from an isolated `server/server.js` data directory. By default it emulates a **390x844 phone viewport** at DPR 2, because the primary product target is a phone. It proves browser-visible flows only. Pass `--viewport desktop` (1280x900) only when the task is desktop-specific; never use desktop width to claim the phone UI works.
-- **Android packaged APK (separate artifact):** an installed APK loads bundled assets through the native shell and has native-only UI (for example the login page `服务器地址` field) and certificate pinning. Do not use this helper's headless Chrome result, a deployed web page, or a `localStorage` token injection to claim the APK works. Use [features/android.md](./features/android.md) with the exact APK built from the target commit.
-- If a requirement mentions an entry point that is hidden in the web build (such as the native server-address field), report the web path as unavailable and verify it on Android/Windows instead. Never swap in a different entry point and mark the requirement verified.
+- **Android packaged APK (separate artifact):** an installed APK loads bundled assets through the native shell and has native-only UI and certificate pinning. The native server entry differs by branch: main builds show a login-page `服务器地址` field (`#authServer`); multi-server builds move server add/switch into the 我的 → 服务器状态 modal (`#serverNewUrl` and related actions). Do not use this helper's headless Chrome result, a deployed web page, or a `localStorage` token injection to claim the APK works. Use [features/android.md](./features/android.md) with the exact APK built from the target commit.
+- If a requirement mentions an entry point that is hidden in the web build (such as the native server-address field), report the web path as unavailable and verify it on Android/Windows instead. Never swap in a different entry point and mark the requirement verified. When comparing against a native build, first identify its branch/generation so a generation-specific missing field is not misreported as a bug.
 
 ## Launch
 
@@ -78,7 +78,7 @@ node .agents/skills/verify-quizbook/scripts/verify.mjs drive records --run verif
 node .agents/skills/verify-quizbook/scripts/verify.mjs drive account --run verify-account-1
 ```
 
-Each recipe exercises real UI controls through CDP, checks the visible result and that the viewport stayed at its target, and fails on any failed check or uncaught page error. `server` opens 我的 → 服务器状态, checks online/version/actions, confirms 重新检查 sends a fresh `/api/v1/health` request, and closes the modal. `files` and `records` save and reload to prove persistence. `account` registers through the real login/register form. Android release verification is in [features/android.md](./features/android.md), not in this browser helper.
+Each recipe exercises real UI controls through CDP, checks the visible result and that the viewport stayed at its target, and fails on any failed check or uncaught page error. `server` opens 我的 → 服务器状态, checks online/version/actions, snapshots which interface generation renders (main native `#authServer`, multi-server modal management entry, or plain web shell), confirms 重新检查 sends a fresh `/api/v1/health` request, and closes the modal. `files` and `records` save and reload to prove persistence. `account` registers through the real login/register form. Android release verification is in [features/android.md](./features/android.md), not in this browser helper.
 
 For ad hoc diagnosis after `doctor` passes:
 

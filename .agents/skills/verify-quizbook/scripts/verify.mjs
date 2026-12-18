@@ -562,7 +562,33 @@ async function driveFeature(feature) {
         check('server status entry visible under 我的', await page.evalJs(`!!document.querySelector('[data-act="open-server-status"]')`));
         check('open server status modal', await page.click('[data-act="open-server-status"]') && await page.waitFor(`!document.getElementById('modal').classList.contains('hidden') && document.getElementById('modalBody').innerText.includes('服务器状态') && document.getElementById('modalBody').innerText.includes('在线')`, 10000));
         const firstModal = await page.evalJs(`document.getElementById('modalBody').innerText`);
+        // Detect which interface generation this shell renders. Two generations coexist:
+        // - main: native/desktop auth page has a legacy #authServer address field; the status
+        //   modal has no server-management block.
+        // - multi-server: the auth page has no address field; add/switch/connect/remove live
+        //   in this modal (#serverNewUrl, [data-act="server-add-connect"], server-switch/remove).
+        // Plain web builds hide both entry sets; absence here is expected, not a bug.
+        const snapshot = await page.evalJs(`(() => {
+          const modal = document.getElementById('modalBody');
+          const q = (sel) => !!modal && !!modal.querySelector(sel);
+          return {
+            authServerField: !!document.querySelector('#authServer'),
+            serverManage: q('.server-manage'),
+            serverNewUrl: q('#serverNewUrl'),
+            addConnectButton: q('[data-act="server-add-connect"]'),
+            serverSwitch: !!document.querySelector('[data-act="server-switch"]'),
+            serverRemove: !!document.querySelector('[data-act="server-remove"]'),
+            currentServerLine: !!modal && /当前服务器/.test(modal.innerText)
+          };
+        })()`);
+        const manageEntry = snapshot.serverManage || snapshot.serverNewUrl || snapshot.addConnectButton || snapshot.serverSwitch;
+        const interfaceKind = manageEntry ? 'multi-server' : (snapshot.authServerField ? 'main-native' : 'web-hidden');
         check('server status shows version and actions', /服务器版本/.test(firstModal) && /v\d/.test(firstModal) && /重新检查/.test(firstModal), firstModal);
+        if (interfaceKind === 'multi-server') {
+          check('multi-server server management entry renders in modal', snapshot.serverNewUrl && snapshot.addConnectButton, JSON.stringify(snapshot));
+        } else {
+          check('server-management block hidden by this shell (expected for interface)', !manageEntry, JSON.stringify(snapshot));
+        }
         result.screenshots.push(await page.shot('server-modal.png'));
         const beforeCalls = page.healthCalls();
         const refreshClicked = await page.click('[data-act="server-status-refresh"]');
@@ -581,7 +607,7 @@ async function driveFeature(feature) {
         check('refresh requests health again and stays online', refreshClicked && refreshOk, refreshed || ('healthCalls=' + page.healthCalls() + ' before=' + beforeCalls));
         result.screenshots.push(await page.shot('server-refreshed.png'));
         check('close server status modal', await page.click('#modal [data-act="close-modal"]') && await page.waitFor(`document.getElementById('modal').classList.contains('hidden')`, 5000));
-        result.detail = { modalText: refreshed || firstModal };
+        result.detail = { interface: interfaceKind, snapshot, modalText: refreshed || firstModal };
       } else if (feature === 'files') {
         await page.click('[data-tab="files"]');
         await page.waitFor(`!!document.querySelector('[data-act="new-paper"]') && document.getElementById('view').innerText.includes('资料')`);

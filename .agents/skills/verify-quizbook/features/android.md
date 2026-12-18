@@ -7,7 +7,7 @@ The Android app is a packaged WebView (`com.quizbook.local`) that loads bundled 
 - `apk-artifact-match` confirms the built APK version, signature certificate, and built-in server certificate match the target release.
 - `apk-install` installs the APK over the existing app without losing user data, or reports the signing mismatch instead of silently reinstalling.
 - `apk-launch` launches `com.quizbook.local/.MainActivity` and reaches the main tabs (`资料`/`记录`/`我的`).
-- `apk-server-entry` opens 我的 → 账号设置 → 登录或注册 and checks the native-only `服务器地址` field alongside `账号` and `密码`.
+- `apk-server-entry` opens 我的 → 账号设置 → 登录或注册 and checks the native server-address entry against the branch the APK was built from: main builds render the `服务器地址` field (`#authServer`) alongside `账号`/`密码`; multi-server builds have no address field on the login page and expose server add/switch in the 我的 → 服务器状态 modal (`#serverNewUrl`, 保存并连接, 连接/移除).
 - `apk-server-status` opens 我的 → 服务器状态 and observes online/offline status; do not make this check with a browser page instead.
 
 ## How to get to it (user POV)
@@ -29,7 +29,9 @@ Preconditions:
 - **Install and confirm version.** Run `adb install -r <apk>` and then `adb shell dumpsys package com.quizbook.local | Select-String versionName`. Installation succeeds; version matches `android/version.txt`. A signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, `-7`) means the wrong keystore was used—stop and report it.
 - **Launch.** Run `adb shell am start -n com.quizbook.local/.MainActivity`. Dump the UI with `adb shell uiautomator dump /sdcard/quizbook-ui.xml` and `adb pull /sdcard/quizbook-ui.xml .local/verify-artifacts/android/launch.xml`. The visible text includes `资料`, `记录`, `我的`.
 - **Open 我的 and 服务器状态.** Tap the center of the `我的` node found in the dump (do not hardcode coordinates; device resolution varies), then dump again. The page shows `服务器状态` and the account card. Tap `服务器状态`; the modal shows `服务器状态` with `在线` or `离线`, and `重新检查`/`关闭`.
-- **Check native server-address entry.** Return to `我的` → account card → `登录或注册`, then dump again. The XML contains the read-only prompt `服务器地址` field along with `账号`/`密码` inputs (IDs or text as rendered by the WebView). If only `账号`/`密码` appear, report the requirement failed; do not substitute a browser test.
+- **Check native server-address entry.** Return to `我的` → account card → `登录或注册`, then dump again. First confirm which branch this APK came from:
+  - **main build:** the XML contains the read-only prompt `服务器地址` field along with `账号`/`密码` inputs (IDs or text as rendered by the WebView). If only `账号`/`密码` appear on a main build, report the requirement failed; do not substitute a browser test.
+  - **multi-server build:** the login page has no address field; instead open 我的 → 服务器状态 and verify the management block renders: `添加服务器地址` input (`#serverNewUrl`), `保存并连接`, and saved-server `连接`/`移除` actions. Do not flag the missing login-page address field as a regression on this generation.
 - **Proof.** Save the APK SHA-256 and `apksigner` output, installation result, version line, UI dumps/screenshots, and the date/time under `.local/verify-artifacts/android/<run-id>/`. Do not save real account passwords or auth tokens.
 
 ## Gotchas
