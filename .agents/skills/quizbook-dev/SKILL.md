@@ -54,7 +54,8 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 ## 测试与 CI
 
 - 改动后至少运行相关测试；前端/服务端改动先做 `node --check` 语法检查。
-- 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
+- 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`、`preview-mobile-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
+- 本机手机预览：改网页界面或弹窗后运行 `node tools/preview-mobile.mjs`（本机服务 + Chrome/Edge 手机视口与触控，关闭窗口自动停服务），自检用 `node tests/preview-mobile-test.mjs`；它不包含 `window.Native` 原生桥接，原生能力仍需 Android 模拟器 `qb33` 或真机验证。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI；不要向 CI 加入依赖本机绝对路径的测试。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
 - GitHub Actions 必过检查名为 `verify`；`main` 受规则集保护，必须走 PR，不能直接 push 或本地直接合并。
