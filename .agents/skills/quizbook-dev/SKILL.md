@@ -13,6 +13,7 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 2. 涉及构建、签名、worktree 或发版时，必须阅读主仓库根目录的 `.local/dev-local.md`（或用户级 `quizbook-local-dev` 技能；新 worktree 不包含该忽略文件时，从主仓库路径读取）。
 3. 确认当前任务、分支和 worktree，`git status` 应干净；不要在用户正在使用的 checkout 上随意开始新任务。
 4. 不扩大范围；合并、发版必须得到用户明确授权。
+5. 当用户只要求“梳理、分析、评估、先出方案/样式”时，先交方案或原型并等待确认，不直接开分支或改代码；用户明确说“开始做/用方案 X”后再实施。
 
 ## 分支与 worktree
 
@@ -36,8 +37,12 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 必须使用 **PowerShell 7（`pwsh`）** 执行 `android/build.ps1`，不要用 Windows PowerShell 5.1（UTF-8 无 BOM 中文可能导致解析失败）。
 - 构建前按本机规范设置 `JAVA_HOME`、`ANDROID_HOME`。
 - **APK 签名 keystore 是发布身份，所有版本必须复用同一份原始 keystore**。本机唯一来源与证书指纹见主仓库 `.local/dev-local.md`。
-- 新建 worktree 的 `android/.build/` 默认是空的；此时直接运行 `build.ps1` 会自动生成新的 keystore，导致已安装旧版无法覆盖升级（`安装失败(-7)`，与已安装应用签名不同）。发版构建前必须确认使用的是原始 keystore，绝不能让构建脚本静默生成新 keystore。
-- 构建后核对：版本与 `android/version.txt` 一致；APK 包含 `assets/server-cert.cer`；用 `apksigner verify --print-certs` 核对签名证书 SHA-256 与本机规范一致。
+- 发布构建必须传入 keystore 路径和期望的证书指纹；脚本在缺失 keystore 或缺少期望指纹时会直接拒绝构建，签名后用 `apksigner` 自动校验 APK 签名证书：
+  ```powershell
+  pwsh -NoProfile -File android\build.ps1 -Keystore '<原始keystore路径>' -ExpectedCertSha256 '<证书SHA-256>'
+  ```
+  也可用环境变量 `QUIZBOOK_ANDROID_CERT_SHA256` 提供期望指纹。仅本地开发需要生成临时新密钥时，必须显式加 `-AllowGenerateKeystore`；这种 APK 不能覆盖安装旧版，禁止用于发版。
+- 构建后仍核对：版本与 `android/version.txt` 一致；APK 包含 `assets/server-cert.cer`；签名证书 SHA-256 与本机规范一致。
 - `android/server-cert.cer` 是内置的服务器 **TLS 公钥证书**（用于 HTTPS 证书固定），不是 APK 签名密钥。新 worktree 缺失时可从主仓库复制到 worktree 的 `android/server-cert.cer`，但不要提交它。
 
 ## Windows 构建与打包
@@ -49,14 +54,14 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 ## 测试与 CI
 
 - 改动后至少运行相关测试；前端/服务端改动先做 `node --check` 语法检查。
-- 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`ui-test-local.mjs`。
+- 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI；不要向 CI 加入依赖本机绝对路径的测试。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
 - GitHub Actions 必过检查名为 `verify`；`main` 受规则集保护，必须走 PR，不能直接 push 或本地直接合并。
 
 ## 发版
 
-1. 版本号按 SemVer（`MAJOR.MINOR.PATCH`）在发布时统一升级，日常修改不升版本号。发版时按改动类型选择一个新版本：修复/兼容性小改动升 PATCH（如 `0.5.6` → `0.5.7`），新增功能或明显行为变化升 MINOR（如 `0.5.7` → `0.6.0`），不兼容变更升 MAJOR；在 release 分支同步 `android/version.txt`、`README.md` 顶部版本、`web/js/app.js` 版本兜底值。
+1. 版本号按 SemVer（`MAJOR.MINOR.PATCH`）在发布时统一升级，日常修改不升版本号。发版时按改动类型选择一个新版本：修复/兼容性小改动升 PATCH（如 `0.6.0` → `0.6.1`），新增功能或明显行为变化升 MINOR（如 `0.6.0` → `0.7.0`），不兼容变更升 MAJOR；在 release 分支同步 `android/version.txt`、`README.md` 顶部版本、`server/server.js` 的 `appVersion()` 兜底值、`web/js/app.js` 的两个兜底值，并运行 `node tests/version-consistency-test.mjs` 验证一致。
 2. 从最新 `main` 准备 release 分支，测试和 CI 通过后，等待用户明确说“合并 / merge”再合并；PR 仅在用户明确要求时创建或更新。
 3. 构建 Android APK 与 Windows zip，核对版本、签名指纹、内置服务器证书和文件大小。
 4. 创建 tag `vX.Y.Z` 与 GitHub Release，上传 `quizbook.apk` 和 `QuizBook-Windows.zip`；不要复用旧提交的产物。
