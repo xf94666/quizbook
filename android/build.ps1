@@ -1,9 +1,14 @@
 # 把 web/ 打进极简 WebView 壳，产出可安装 APK。
 # 依赖：JDK 17（javac / keytool 在 PATH），Android SDK（aapt2 / d8 / zipalign / apksigner / android.jar）
+# 发布构建：pwsh -NoProfile -File android\build.ps1 -Keystore <原始keystore> -ExpectedCertSha256 <证书SHA-256>
+# 本地开发：pwsh -NoProfile -File android\build.ps1 -AllowGenerateKeystore
 
 param(
   [switch]$Install,
-  [string]$Serial = ''
+  [string]$Serial = '',
+  [string]$Keystore = '',
+  [string]$ExpectedCertSha256 = '',
+  [switch]$AllowGenerateKeystore
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +18,25 @@ $build = Join-Path $root '.build'
 $gen = Join-Path $build 'gen'
 $out = Join-Path $root 'dist'
 $web = Join-Path $proj 'web'
+
+function Normalize-Sha256([string]$value) {
+  return (($value -replace '[^0-9a-fA-F]', '').ToUpperInvariant())
+}
+
+$expectedCert = if ($ExpectedCertSha256) { $ExpectedCertSha256 } elseif ($env:QUIZBOOK_ANDROID_CERT_SHA256) { $env:QUIZBOOK_ANDROID_CERT_SHA256 } else { '' }
+if (-not $expectedCert -and -not $AllowGenerateKeystore) {
+  throw '缺少 -ExpectedCertSha256（或环境变量 QUIZBOOK_ANDROID_CERT_SHA256）：发布构建必须校验 APK 签名证书指纹。仅本地开发可显式传入 -AllowGenerateKeystore。'
+}
+$ks = if ($Keystore) { [System.IO.Path]::GetFullPath($Keystore) } else { Join-Path $build 'quizbook.keystore' }
+if (-not (Test-Path -LiteralPath $ks)) {
+  if (-not $AllowGenerateKeystore) {
+    throw "找不到 keystore：$ks。发布构建请用 -Keystore 指向原始发布 keystore；仅本地开发可加 -AllowGenerateKeystore 生成新密钥（新密钥签出的 APK 不能覆盖安装旧版）。"
+  }
+  New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath $ks -Parent) | Out-Null
+  & keytool -genkeypair -keystore $ks -alias quizbook -keyalg RSA -keysize 2048 -validity 10950 `
+    -storepass quizbook -keypass quizbook -dname "CN=QuizBook, O=Local, C=CN"
+  if ($LASTEXITCODE -ne 0) { throw 'keystore 生成失败' }
+}
 
 function Resolve-Sdk {
   $cands = @()
@@ -134,15 +158,30 @@ Write-Host '> zipalign'
 if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 
 Write-Host '> 签名'
-$ks = Join-Path $build 'quizbook.keystore'
-if (-not (Test-Path $ks)) {
-  & keytool -genkeypair -keystore $ks -alias quizbook -keyalg RSA -keysize 2048 -validity 10950 `
-    -storepass quizbook -keypass quizbook -dname "CN=QuizBook, O=Local, C=CN"
-  if ($LASTEXITCODE -ne 0) { throw 'keystore 生成失败' }
-}
 $apk = Join-Path $out 'quizbook.apk'
 & cmd /c "`"$apksigner`" sign --ks `"$ks`" --ks-key-alias quizbook --ks-pass pass:quizbook --key-pass pass:quizbook --out `"$apk`" `"$(Join-Path $gen 'aligned.apk')`""
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
+if ($expectedCert) {
+  $verifyOut = (& $apksigner verify --print-certs $apk 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0) {
+    Remove-Item -LiteralPath $apk -Force -ErrorAction SilentlyContinue
+    throw "签名校验失败：$verifyOut"
+  }
+  $digestMatch = [regex]::Match($verifyOut, 'certificate SHA-256 digest:\s*([0-9a-fA-F:]+)')
+  if (-not $digestMatch.Success) {
+    Remove-Item -LiteralPath $apk -Force -ErrorAction SilentlyContinue
+    throw '无法从 apksigner 输出读取签名证书 SHA-256'
+  }
+  $actualCert = Normalize-Sha256 $digestMatch.Groups[1].Value
+  $wantedCert = Normalize-Sha256 $expectedCert
+  if ($actualCert -ne $wantedCert) {
+    Remove-Item -LiteralPath $apk -Force -ErrorAction SilentlyContinue
+    throw "APK 签名证书指纹不匹配：期望 $wantedCert，实际 $actualCert"
+  }
+  Write-Host "> 已校验签名证书 SHA-256：$actualCert"
+} else {
+  Write-Warning '本地开发构建：未提供 -ExpectedCertSha256，跳过签名证书指纹校验'
+}
 
 $size = [math]::Round((Get-Item $apk).Length / 1KB)
 Write-Host "完成：$apk（$size KB，版本 $versionName / $verCode）"
