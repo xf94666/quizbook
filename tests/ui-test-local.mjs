@@ -1147,7 +1147,7 @@ async function addFilePaper(name, filePath) {
   await sleep(1300);
 }
 
-await addFilePaper('本机PDF卷', 'D:\\Code\\Project\\vibe\\test\\data\\library\\file_mx5mvkagp7zii\\original.pdf');
+await addFilePaper('本机PDF卷', 'D:\\Code\\Project\\vibe\\quizbook\\data\\library\\file_mx5mvkagp7zii\\original.pdf');
 text = await body();
 check('PDF 试卷保存到本机', text.includes('本机PDF卷'));
 let latest = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.slice(-1)[0] || {})`));
@@ -1158,7 +1158,7 @@ check('本机 PDF 可在应用内打开', pdfOpen.open && pdfOpen.pages > 0, JSO
 await click('[data-act="viewer-close"]');
 await sleep(250);
 
-await addFilePaper('本机Word卷', 'D:\\Code\\Project\\vibe\\test\\data\\library\\file_mx5ljj2mkfqvr\\original.docx');
+await addFilePaper('本机Word卷', 'D:\\Code\\Project\\vibe\\quizbook\\data\\library\\file_mx5ljj2mkfqvr\\original.docx');
 latest = JSON.parse(await evalJs(`JSON.stringify(JSON.parse(localStorage.getItem('qb.local.v1') || '{}').filesCache.slice(-1)[0] || {})`));
 await viewFileById(latest.id);
 await sleep(2600);
