@@ -1595,10 +1595,10 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.6.0';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.6.1';
       if (DESKTOP && DESKTOP.version) return DESKTOP.version;
     } catch (e) {}
-    return '0.6.0';
+    return '0.6.1';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -5409,7 +5409,7 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
     openModal('<h3>关于</h3><div class="about-version">QuizBook ' + esc(appVersion()) + '</div>' +
       '<div class="about-row"><div><b>检查更新</b><span>从 GitHub Releases 拉取最新版本</span></div>' +
       '<button class="btn small" data-act="check-update">' + icon('refresh') + '检查</button></div>' +
-      '<div class="about-row"><div><b>GitHub 下载</b><span>xf94666/test</span></div>' +
+      '<div class="about-row"><div><b>GitHub 下载</b><span>xf94666/quizbook</span></div>' +
       '<button class="btn small" data-act="open-github">' + icon('external') + '打开</button></div>' +
       '<div class="actions"><button class="btn" data-act="close-modal">' + icon('close') + '关闭</button></div>');
   }
@@ -5957,7 +5957,7 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
     if (act === 'download-update') { startUpdateDownload(); return; }
     if (act === 'open-about') { openAbout(); return; }
     if (act === 'open-github') {
-      const url = 'https://github.com/xf94666/test/releases/latest';
+      const url = 'https://github.com/xf94666/quizbook/releases/latest';
       try {
         if (QB.hasNative() && window.Native.openUrl) Native.openUrl(url);
         else window.open(url, '_blank');
