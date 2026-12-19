@@ -31,7 +31,7 @@ import java.net.URL;
 public class Updater {
 
     private static final String OWNER = "xf94666";
-    private static final String REPO = "test";
+    private static final String REPO = "quizbook";
     private static final String API =
             "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
 

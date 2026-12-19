@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = 'D:\\Code\\Project\\vibe\\test';
+const ROOT = 'D:\\Code\\Project\\vibe\\quizbook';
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const PA = 8860;
 const PB = 8861;

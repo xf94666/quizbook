@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ROOT = 'D:\\Code\\Project\\vibe\\test';
+const ROOT = 'D:\\Code\\Project\\vibe\\quizbook';
 const ADB = 'D:\\Code\\Develop\\AndroidSdk\\platform-tools\\adb.exe';
 const SERIAL = '6b12428';
 const PAD_CDP = 9222;
