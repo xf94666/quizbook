@@ -10,6 +10,7 @@ description: 用户消息只要出现“并行”就启用：只读尽量多开�
 - 对提出并行要求的当前消息生效；后续明确延续该要求时继续按并行规则执行。
 - 在可拆范围内尽量多开，不凑数硬拆。
 - 红线沿用 AGENTS.md / quizbook-dev；本 Skill 只补一条：子代理只改自己 worktree、只在自己分支提交，不得合并、推送、升版本。
+- 流程入口：用户报 bug/异常/冲突按 `troubleshoot`；新需求/新功能/改造按 `feature-delivery`；本 Skill 负责两个流程里的并行拆分、执行、止损与收尾。
 
 ## 工程阶段（先想清楚再并行实现）
 开发/改造任务按轻量阶段推进，不直接跳进实现；阶段进度写入进度 JSON 的粗步骤：
@@ -49,7 +50,7 @@ description: 用户消息只要出现“并行”就启用：只读尽量多开�
 
 ## 进度窗口（本机）
 - 窗口日常常开：先探活 http://127.0.0.1:18741/api/health，通则直接写文件；不通再按 agent-progress-monitor 技能启动。
-- 主代理/Organizer 是 tasks\<taskId>.json 的唯一写入者：开工写任务和 3–6 个粗步骤；派发写入子代理前先写好它的 2–5 条子步骤；收到汇报立即更新对应步骤。字段、时间与估时规则见 agent-progress-monitor（每个叶子步骤开工/拆分时必须写 `estimateMin`，并尽量写 `tags`；不用查代码）。
+- 主代理/Organizer 是 tasks\<taskId>.json 的唯一写入者：开工写任务和 3–6 个粗步骤；派发写入子代理前先写好它的 2–5 条子步骤；收到汇报立即更新对应步骤。字段、时间与估时规则见 agent-progress-monitor（步骤必须写 `tags` 和规模输入 `files`/`lines` 或 `scope`/`complexity`；不写 `estimateMin` 与任何时间字段，估时由服务端公式自动生成；不用查代码）。
 - 收工或无法继续时，必须在最终回复前更新最终 `status`、步骤状态、未完成原因和 `history`，不能只停在 `doing`；未验证不标完成。
 - 巡检直接读该 JSON（或 GET /api/state）的 updatedAt 与 steps[].status/note，不另建记录。
 
