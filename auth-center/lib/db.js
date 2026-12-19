@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_agent TEXT,
   ip TEXT,
   scope TEXT,
+  grant_source TEXT NOT NULL DEFAULT 'password',
   created_at TEXT,
   last_seen_at TEXT,
   expires_at TEXT,
@@ -229,6 +230,7 @@ export function openAuthDb(dataDir) {
   ensureColumn(db, 'users', 'disabled', 'disabled INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'users', 'web_login_enabled', 'web_login_enabled INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'apps', 'redirect_uris', 'redirect_uris TEXT');
+  ensureColumn(db, 'sessions', 'grant_source', "grant_source TEXT NOT NULL DEFAULT 'password'");
   seedApps(db);
   migrateFromLegacy(db, dataDir);
   cache.set(file, db);

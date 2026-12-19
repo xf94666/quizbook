@@ -132,6 +132,7 @@ export function exchangeToken(db, dataDir, body, meta = {}) {
 
   const session = createSession(db, user, {
     app: row.app_id,
+    source: 'oauth',
     deviceName: row.device_name,
     ip: meta.ip || row.ip,
     userAgent: meta.userAgent || row.user_agent,
@@ -163,7 +164,12 @@ export function revokeAuthorization(db, accountId, appId) {
   const row = db.prepare('SELECT * FROM app_authorizations WHERE account_id = ? AND app_id = ?')
     .get(accountId, appId);
   if (!row) fail(404, '没有这条授权记录', 'not_found');
+  const nowIso = new Date().toISOString();
   db.prepare('UPDATE app_authorizations SET revoked_at = ? WHERE account_id = ? AND app_id = ?')
-    .run(new Date().toISOString(), accountId, appId);
+    .run(nowIso, accountId, appId);
+  // 一并撤销该账号通过 OAuth 换出的本应用会话；密码登录会话（source=password）与账号中心会话不受影响。
+  db.prepare(`UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND app_id = ?
+      AND grant_source = 'oauth' AND revoked_at IS NULL`)
+    .run(nowIso, accountId, appId);
   return { ok: true };
 }

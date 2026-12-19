@@ -2011,3 +2011,17 @@ body.theme-dark .drop-box b { color: #7fd0a9; }
 @media (max-width: 380px) {
   .top .sub { display: none; }
 }
+
+/* ── 登录页服务器状态条 / 服务器配置列表 ── */
+.auth-server-status { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 10px; background: var(--green-soft); border-radius: 10px; }
+.auth-server-status-text { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.auth-server-status .btn { min-width: 32px; padding: 0 8px; }
+.server-list .server-item { display: flex; align-items: center; gap: 12px; padding: 14px; border-bottom: 1px solid #eef1f5; }
+.server-list .server-item:last-child { border-bottom: 0; }
+.server-item.current { background: var(--green-soft); }
+.server-main { flex: 1; min-width: 0; }
+.server-name { font-weight: 600; font-size: 14.5px; }
+.server-url { color: var(--muted); font-size: 12.5px; word-break: break-all; }
+.server-status { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.server-actions { display: flex; gap: 6px; flex: none; }
+body.theme-dark .server-item.current { background: #101a24; }

@@ -3,6 +3,7 @@
 
   const LS_BASE = 'qb.v1';
   const AUTH_KEY = 'qb.auth';
+  const SERVERS_KEY = 'qb.servers.v1';
   const ACCOUNTS_KEY = 'qb.accounts.v1';
   const $ = (id) => document.getElementById(id);
   const view = $('view');
@@ -20,6 +21,10 @@
   let accountSwitchReturnSettings = false; // 从账号设置进切换页，返回时回账号设置
   let accountSwitchOpen = false; // 切换账号是整页，不是弹窗
   let accountManage = false;     // 切换账号页右上角「管理」是否展开移除按钮
+  let accountDetailOpen = false; // 账号详情整页
+  let accountDetailReturnTo = 'switch'; // 详情页返回：switch / settings
+  let serverConfigOpen = false;  // 服务器配置整页
+  let serverConfigReturnTo = 'me'; // 配置页返回：auth / me / settings / switch
   let syncInfo = null;      // 当前账号的同步指针快照
   let adminInfo = null;     // 管理面板最后一次读到的账号/邀请码（只对管理员有值）
   let adminFeedback = null; // 管理员页读到的反馈列表
@@ -175,13 +180,20 @@
       }
     } catch (e) {}
     if (QB.hasNative()) {
-      const raw = nativeServerNow();
+      const raw = currentServerUrl();
       if (raw) {
         try {
           const u = new URL(raw);
           return u.protocol + '//' + u.hostname + '/auth/';
         } catch (e) {}
       }
+    }
+    const rawCur = currentServerUrl();
+    if (rawCur) {
+      try {
+        const u = new URL(rawCur);
+        return u.protocol + '//' + u.hostname + '/auth/';
+      } catch (e) {}
     }
     return location.origin + '/auth/';
   }
@@ -233,6 +245,7 @@
       code_challenge: challenge,
       code_challenge_method: 'S256',
       scope: 'profile',
+      server: authBase,
     }).toString();
     const pending = { state: state, verifier: verifier, redirectUri: redirectUri, authBase: authBase, ts: Date.now() };
     try { sessionStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify(pending)); } catch (e) {}
@@ -327,7 +340,7 @@
   }
 
   function savedAuth() {
-    try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; }
+    try { return JSON.parse(localStorage.getItem(authStorageKey()) || 'null'); } catch (e) { return null; }
   }
 
   function savedAccounts() {
@@ -1059,7 +1072,7 @@
   }
 
   function saveAuth() {
-    try { localStorage.setItem(AUTH_KEY, JSON.stringify({ token: authToken, user: currentUser })); } catch (e) {}
+    try { localStorage.setItem(authStorageKey(), JSON.stringify({ token: authToken, user: currentUser })); } catch (e) {}
     rememberCurrentAccount();
   }
   function clearAuth() {
@@ -1067,22 +1080,74 @@
     currentUser = null;
     syncInfo = null;
     QB.setToken('');
-    try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
+    try { localStorage.removeItem(authStorageKey()); } catch (e) {}
   }
   function isDesktopApp() { return !!(QB.isDesktop && QB.isDesktop()); }
 
-  // 桌面版远程服务器的账号数据按服务器隔离，避免不同服务器上的同 ID 账号串数据
-  function serverScopeKey() {
-    if (!isDesktopApp()) return '';
+  // 当前生效的服务器地址：Android 走原生桥，桌面走本机服务保存的远程配置，浏览器用同源地址
+  function currentServerUrl() {
     try {
-      const s = String(QB.desktopServer ? QB.desktopServer() : '').trim().replace(/\/+$/, '');
-      return s ? encodeURIComponent(s) : '';
+      if (QB.hasNative() && window.Native.server) return String(Native.server() || '');
+      if (isDesktopApp() && QB.desktopServer) return String(QB.desktopServer() || '');
+      return QB.serverBase ? QB.serverBase() : location.origin;
     } catch (e) { return ''; }
+  }
+  function nativeServerNow() { return currentServerUrl(); }
+
+  function serverHostName(url) {
+    try { const u = new URL(url); return u.hostname + (u.port ? ':' + u.port : ''); } catch (e) { return String(url || ''); }
+  }
+
+  // ── 多服务器配置（设备级 localStorage，按服务器隔离登录态/本地数据/同步）──
+  function readServers() {
+    try {
+      const d = JSON.parse(localStorage.getItem(SERVERS_KEY) || 'null');
+      if (d && Array.isArray(d.list)) {
+        const list = d.list.filter((x) => x && x.url);
+        return { currentId: String(d.currentId || ''), legacyUrl: String(d.legacyUrl || ''), list: list };
+      }
+    } catch (e) {}
+    const seed = currentServerUrl();
+    if (seed) {
+      // 首次初始化：把当前生效服务器固化成列表第一台（沿用旧存储键的“主服务器”）
+      const seeded = { currentId: '', legacyUrl: seed, list: [{ id: uid(), name: serverHostName(seed), url: seed }] };
+      seeded.currentId = seeded.list[0].id;
+      writeServers(seeded);
+      return seeded;
+    }
+    return { currentId: '', legacyUrl: '', list: [] };
+  }
+  function writeServers(servers) {
+    try {
+      localStorage.setItem(SERVERS_KEY, JSON.stringify({
+        currentId: servers.currentId || '',
+        legacyUrl: servers.legacyUrl || '',
+        list: servers.list || [],
+      }));
+    } catch (e) {}
+  }
+  function currentServerEntry() {
+    const s = readServers();
+    if (s.currentId) { const f = s.list.find((x) => x.id === s.currentId); if (f) return f; }
+    return s.list[0] || null;
+  }
+  // 存储键隔离：首次种子/主服务器沿用旧键；其余服务器按 url 加 scope 后缀。
+  // 桌面端在“未配置服务器”状态下首次添加的远端服务器没有旧键，也按 scope 隔离（与旧版桌面远端数据兼容）。
+  function serverScopeKey() {
+    const s = readServers();
+    const cur = currentServerUrl();
+    if (!cur) return '';
+    if (s.legacyUrl && s.legacyUrl === cur) return '';
+    return encodeURIComponent(cur);
   }
   function storageKeyFor(id) {
     const scope = serverScopeKey();
     if (scope) return LS_BASE + '@' + scope + ':' + id;
     return id === 'u1' ? LS_BASE : LS_BASE + ':' + id;
+  }
+  function authStorageKey() {
+    const scope = serverScopeKey();
+    return scope ? AUTH_KEY + '@' + scope : AUTH_KEY;
   }
   function accountScopeServer() { return nativeServerNow(); }
   function initials(name) { return String(name || '?').trim().slice(0, 1).toUpperCase(); }
@@ -1100,52 +1165,107 @@
     if (role) role.textContent = (user.groupName || '我的圈子') + (user.role === 'admin' ? ' · 管理员' : '');
   }
 
-  // 服务器地址：Android 走原生桥，Windows 桌面版走本机服务保存的远程配置
-  function nativeServerNow() {
-    try {
-      if (QB.hasNative() && window.Native.server) return String(Native.server() || '');
-      if (isDesktopApp() && QB.desktopServer) return String(QB.desktopServer() || '');
-    } catch (e) {}
-    return '';
-  }
-
-  function serverIsPlaceholder(v) {
-    return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(String(v || '').trim());
-  }
-
-  // 填 IP:端口 也能用：没写协议默认补 https（服务器默认带证书），没写端口补 8730
+  // 填 IP:端口 也能用：没写协议默认补 https；只有「裸 host（无端口、无路径）」才补默认端口 8730，
+  // 带端口或带子路径（如 https://host/quizbook）保持原样，不乱加端口。
   function normalizeServer(v) {
     let s = String(v || '').trim().replace(/\s+/g, '');
     if (!s) return '';
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && !/^https?:\/\//i.test(s)) throw new Error('服务器地址只支持 http 或 https');
     if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
-    if (/^https?:\/\/[^/]+$/i.test(s) && !/:\d+$/i.test(s)) s += ':8730';
+    const bare = /^https?:\/\/[^/:]+$/i.test(s);
+    if (bare && !/:\d+$/.test(s)) s += ':8730';
     return s.replace(/\/+$/, '');
+  }
+
+  // 服务器健康探测：返回 { status: online|offline|cert|unknown, ms }
+  // 当前服务器优先走应用内网络桥（native/desktop），其余地址在浏览器里直连探测。
+  const serverProbeCache = {};
+  async function probeServer(url) {
+    const target = String(url || '').replace(/\/+$/, '');
+    if (!target) return { status: 'offline', ms: 0 };
+    const isCurrent = target === currentServerUrl();
+    if (QB.hasNative() || isDesktopApp()) {
+      if (!isCurrent) return { status: 'offline', ms: 0, error: '仅当前服务器可探测' };
+      const started = performance.now();
+      try {
+        await QB.api('/health');
+        const ms = Math.max(1, Math.round(performance.now() - started));
+        const out = { status: 'online', ms: ms };
+        serverProbeCache[target] = out;
+        return out;
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        const cert = /证书|certificate|SSL|TLS|502/i.test(msg);
+        const out = { status: cert ? 'cert' : 'offline', ms: 0, error: msg };
+        serverProbeCache[target] = out;
+        return out;
+      }
+    }
+    const started = performance.now();
+    try {
+      const res = await fetch(target + '/api/v1/health', { method: 'GET', cache: 'no-store' });
+      const ms = Math.max(1, Math.round(performance.now() - started));
+      if (!res.ok) {
+        let body = '';
+        try { body = await res.text(); } catch (e) {}
+        const cert = res.status === 502 || /证书|certificate|SSL|TLS/i.test(body);
+        const out = { status: cert ? 'cert' : 'offline', ms: ms };
+        serverProbeCache[target] = out;
+        return out;
+      }
+      const out = { status: 'online', ms: ms };
+      serverProbeCache[target] = out;
+      return out;
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      const cert = /证书|certificate|SSL|TLS/i.test(msg);
+      const out = { status: cert ? 'cert' : 'offline', ms: 0, error: msg };
+      serverProbeCache[target] = out;
+      return out;
+    }
+  }
+  function probeStatusText(p) {
+    if (!p) return '未检测';
+    if (p.status === 'online') return '在线 · ' + p.ms + ' ms';
+    if (p.status === 'cert') return '证书错误';
+    return '离线';
+  }
+
+  // 进入「我的」页时探测一次当前服务器，回来后只就地刷新状态行文字（不重绘整页，避免再次触发探测）
+  let serverProbeBusy = false;
+  async function probeCurrentServer() {
+    const cur = currentServerUrl();
+    if (!cur || serverProbeBusy) return;
+    serverProbeBusy = true;
+    try { await probeServer(cur); } finally { serverProbeBusy = false; }
+    if (authScreen) return;
+    const spot = document.querySelector('[data-act="open-server-config"] .setting-side > span');
+    if (spot) spot.textContent = serverStatusText();
   }
 
   // 账号页：先填服务器地址，再登录或注册；打开页面本身不发任何请求
   let authDraft = { name: '', server: '' };
 
   function renderAuth() {
-    const native = QB.hasNative();
-    const desktop = isDesktopApp();
-    const editableServer = native || desktop;
-    const cur = editableServer ? nativeServerNow() : '';
-    const prefill = editableServer ? (desktop ? cur : (serverIsPlaceholder(cur) ? '' : cur)) : '';
     const register = authMode === 'register';
+    const cur = currentServerUrl();
+    const cached = serverProbeCache[cur];
+    const statusText = cached ? probeStatusText(cached) : '检测中…';
     if (view) view.innerHTML =
       '<div class="auth-wrap auth-single">' +
       '<div class="switch-top auth-top">' +
       '<button class="btn ghost small switch-back" data-act="auth-back" aria-label="返回">' + icon('back') + '</button>' +
       '<h1>登录或注册</h1><span class="switch-side"></span></div>' +
       '<div class="auth-card">' +
+      '<div class="auth-server-status" id="authServerStatus">' +
+        '<span class="auth-server-status-text">' + esc(statusText) + '</span>' +
+        '<button class="btn ghost small" data-act="auth-server-refresh" aria-label="刷新">' + icon('refresh') + '</button>' +
+        '<button class="btn ghost small" data-act="auth-server-switch" aria-label="切换服务器">' + icon('server') + '</button>' +
+      '</div>' +
       '<div class="auth-switch">' +
       '<button data-act="auth-mode" data-mode="login" class="' + (register ? '' : 'on') + '">登录</button>' +
       '<button data-act="auth-mode" data-mode="register" class="' + (register ? 'on' : '') + '">注册</button>' +
       '</div>' +
-      (editableServer
-        ? '<label class="auth-label">服务器地址<input id="authServer" class="text auth-input" autocomplete="off" spellcheck="false" value="' + esc(authDraft.server || prefill) + '" placeholder="' + (desktop ? '留空使用本机服务' : '例如 192.168.1.10:8730') + '"></label>'
-        : '') +
       '<label class="auth-label">账号<input id="authName" class="text auth-input" autocomplete="username" spellcheck="false" value="' + esc(authDraft.name || '') + '" placeholder="3–20 位，字母开头"></label>' +
       '<label class="auth-label">密码<input id="authPassword" class="text auth-input" type="password" autocomplete="' + (register ? 'new-password' : 'current-password') + '" placeholder="' + (register ? '至少 8 位，要含字母和数字' : '') + '"></label>' +
       (register
@@ -1162,13 +1282,23 @@
     if (tabs) tabs.classList.add('hidden');
     const viewerEl = $('viewer');
     if (viewerEl) viewerEl.classList.add('hidden');
+    refreshAuthServerStatus();
   }
 
-  // 切换登录/注册：保留已填的账号和服务器地址，密码不保留
+  // 登录页状态条：进入时自动探测一次当前服务器，刷新按钮重新探测
+  async function refreshAuthServerStatus() {
+    const cur = currentServerUrl();
+    const el = $('authServerStatus');
+    const text = el && el.querySelector('.auth-server-status-text');
+    if (text) text.textContent = '检测中…';
+    const p = await probeServer(cur);
+    if (text) text.textContent = probeStatusText(p);
+  }
+
+  // 切换登录/注册：保留已填的账号，密码不保留
   function switchAuthMode(mode) {
     const n = $('authName');
-    const s = $('authServer');
-    authDraft = { name: n ? n.value : authDraft.name, server: s ? s.value : authDraft.server };
+    authDraft = { name: n ? n.value : authDraft.name, server: authDraft.server };
     authMode = mode === 'register' ? 'register' : 'login';
     renderAuth();
   }
@@ -1188,20 +1318,6 @@
       if (password !== pw2) { toast('两次输入的密码不一致'); return; }
     } else if (!password) {
       toast('先填密码'); return;
-    }
-    const serverInput = $('authServer');
-    if (serverInput) {
-      let server = '';
-      try { server = normalizeServer(serverInput.value); }
-      catch (e) { toast((e && e.message) || '服务器地址格式不对'); serverInput.focus(); return; }
-      if (QB.hasNative() && !server) { toast('先填服务器地址，例如 192.168.1.10:8730'); serverInput.focus(); return; }
-      authDraft.server = server;
-      if (isDesktopApp()) {
-        try { await QB.desktopSetServer(server); }
-        catch (e) { toast((e && e.message) || '服务器地址保存失败'); serverInput.focus(); return; }
-      } else {
-        try { if (window.Native && Native.setServer) Native.setServer(server); } catch (e) {}
-      }
     }
     const btn = document.querySelector('[data-act="auth-submit"]');
     if (btn) { btn.disabled = true; btn.textContent = '正在连接服务器…'; }
@@ -1298,6 +1414,8 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    accountDetailOpen = false;
+    serverConfigOpen = false;
     ticketsOpen = false;
     myTickets = null;
     ticketsError = '';
@@ -1384,6 +1502,8 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    accountDetailOpen = false;
+    serverConfigOpen = false;
     ticketsOpen = false;
     myTickets = null;
     ticketsError = '';
@@ -1431,6 +1551,8 @@
     accountSwitchReturnSettings = false;
     accountSwitchOpen = false;
     accountManage = false;
+    accountDetailOpen = false;
+    serverConfigOpen = false;
     ticketsOpen = false;
     myTickets = null;
     ticketsError = '';
@@ -1441,7 +1563,9 @@
 
   function render() {
     if (authScreen) return;
-    if (accountSettingsOpen) renderAccountSettings();
+    if (serverConfigOpen) renderServerConfig();
+    else if (accountDetailOpen) renderAccountDetail();
+    else if (accountSettingsOpen) renderAccountSettings();
     else if (accountSwitchOpen) renderAccountSwitch();
     else if (ticketsOpen) renderTickets();
     else if (adminOpen && isAdminUser()) renderAdminPanel();
@@ -1634,23 +1758,13 @@ const data = JSON.parse(Native.logRead(800) || '{}');
   }
 
   function serverStatusRow() {
-    return meRow('server', '服务器状态', '检查连接速度、版本和运行时间', 'open-server-status', '查看');
+    return meRow('server', '服务器', '', 'open-server-config', serverStatusText());
   }
 
-  function fmtUptime(sec) {
-    const s = Math.max(0, Math.floor(Number(sec) || 0));
-    if (s < 60) return s + ' 秒';
-    const m = Math.floor(s / 60);
-    if (m < 60) return m + ' 分钟';
-    const h = Math.floor(m / 60);
-    if (h < 24) return h + ' 小时 ' + (m % 60) + ' 分钟';
-    return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
-  }
-
-  function fmtServerTime(iso) {
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return '未知';
-    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  // 我的页/登录页状态条：只展示是否连接 + 延迟，不展示版本号、服务器时间或已运行时长
+  function serverStatusText() {
+    const p = serverProbeCache[currentServerUrl()];
+    return probeStatusText(p);
   }
 
   function openSoonModal(desc) {
@@ -1658,35 +1772,6 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       '<div class="sub">' + esc(desc) + '</div>' +
       '<div class="hint">这里先保留了入口，具体功能还没有开放。</div>' +
       '<div class="actions"><button class="btn primary" data-act="close-modal">知道了</button></div>');
-  }
-
-  async function openServerStatus() {
-    const started = performance.now();
-    let res = null;
-    let err = null;
-    try { res = await QB.api('/health'); } catch (e) { err = e; }
-    const ms = Math.max(1, Math.round(performance.now() - started));
-    const checkedAt = ((new Date().getMonth() + 1) + '/' + new Date().getDate() + ' ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
-    if (err) {
-      openModal('<h3>服务器状态</h3>' +
-        '<div class="sync-hero"><div class="sync-hero-top"><span class="sync-badge bad">离线</span>' +
-        '<span class="hint">' + esc(checkedAt) + ' 检查</span></div>' +
-        '<div class="sync-hero-text">' + esc((err && err.message) || '连接失败') + '</div></div>' +
-        '<div class="actions"><button class="btn" data-act="close-modal">关闭</button>' +
-        '<button class="btn primary" data-act="server-status-refresh">重新检查</button></div>');
-      return;
-    }
-    openModal('<h3>服务器状态</h3>' +
-      '<div class="sync-hero"><div class="sync-hero-top"><span class="sync-badge ok">在线</span>' +
-      '<span class="hint">' + esc(checkedAt) + ' 检查</span></div>' +
-      '<div class="server-status-grid">' +
-      '<div><span>响应耗时</span><b>' + ms + ' ms</b></div>' +
-      '<div><span>服务器版本</span><b>v' + esc(res.version || appVersion()) + '</b></div>' +
-      '<div><span>服务器时间</span><b>' + esc(fmtServerTime(res.time)) + '</b></div>' +
-      '<div><span>已运行</span><b>' + esc(fmtUptime(res.uptimeSec)) + '</b></div>' +
-      '</div></div>' +
-      '<div class="actions"><button class="btn" data-act="close-modal">关闭</button>' +
-      '<button class="btn primary" data-act="server-status-refresh">重新检查</button></div>');
   }
 
   function syncCardHtml() {
@@ -1730,14 +1815,6 @@ const data = JSON.parse(Native.logRead(800) || '{}');
     markTab('me');
   }
 
-  // 影子账号：本地密码未设置时，在账号设置里给一个设置入口
-  function shadowPasswordRow() {
-    if (!currentUser || !currentUser.isShadow || currentUser.localPasswordSet) return '';
-    return '<div class="setting-row shadow-pw-row"><div class="setting-main"><div class="setting-title">本地密码未设置</div>' +
-      '<div class="setting-value">这是通过统一账号自动绑定的影子账号，还没有本地密码；设置后可用账号 + 密码登录。</div></div>' +
-      '<div class="setting-side"><button class="btn small primary" data-act="shadow-set-pw">设置本地密码</button></div></div>';
-  }
-
   async function shadowSetPassword() {
     if (!isLoggedIn() || !currentUser || !currentUser.isShadow) return;
     const input = prompt('请输入本地密码（至少 8 位，含字母和数字）：');
@@ -1750,51 +1827,33 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       currentUser.localPasswordSet = true;
       saveAuth();
       toast('本地密码已设置，以后可用密码登录');
-      renderAccountSettings();
+      renderAccountDetail();
     } catch (e) {
       toast((e && e.message) || '设置失败');
     }
   }
 
+  // 账号设置：只保留「用户名」和「切换账号」两行；改密/退出/影子账号设密码都收进账号详情页
   function renderAccountSettings() {
     const logged = isLoggedIn();
     const saved = savedAccounts();
     const name = logged ? (currentUser.name || '未命名账号') : (accountLabel() || '未命名账户');
-    const avatar = '<span class="account-avatar account-avatar-view">' + esc(initials(name)) + '</span>';
-    let rows = '';
-    if (logged) {
-      const sub = [currentUser.groupName || '我的圈子', isAdminUser() ? '管理员' : ''].filter(Boolean).join(' · ');
-      rows +=
-        '<div class="setting-row"><div class="setting-main"><div class="setting-title">头像</div>' +
-        '<div class="setting-value">' + esc(sub) + '</div></div><div class="setting-side">' + avatar + '</div></div>' +
-        meRow('user', '用户名', '', 'open-change-name', name) +
-        meRow('settings', '修改密码', '', 'open-change-password', '') +
-        shadowPasswordRow() +
-        meRow('swap', '切换账号', '', 'open-account-switch', saved.length > 1 ? (saved.length + ' 个') : '添加');
-    } else {
-      rows +=
-        '<div class="setting-row"><div class="setting-main"><div class="setting-title">头像</div>' +
-        '<div class="setting-value">本机账号</div></div><div class="setting-side">' + avatar + '</div></div>' +
-        meRow('user', '用户名', '', 'account-rename', name) +
-        meRow('user', '登录或注册', '', 'open-auth', '') +
-        (saved.length ? meRow('swap', '切换账号', '', 'open-account-switch', saved.length + ' 个') : '');
-    }
+    const switchValue = saved.length ? (saved.length + ' 个') : '添加';
+    const rows = logged
+      ? meRow('user', '用户名', '', 'open-change-name', name) +
+        meRow('swap', '切换账号', '', 'open-account-switch', switchValue)
+      : meRow('user', '用户名', '', 'account-rename', name) +
+        meRow('swap', '切换账号', '', 'open-account-switch', switchValue);
     view.innerHTML = '<div class="switch-top">' +
       '<button class="btn ghost small switch-back" data-act="account-settings-back" aria-label="返回">' + icon('back') + '</button>' +
       '<h1>账号设置</h1><span class="switch-side"></span></div>' +
-      '<div class="settings-group account-settings-group">' + rows + '</div>' +
-      (logged ? meSection('账号安全') +
-        '<div class="settings-group">' +
-        meRow('device', '登录设备', '查看当前账号登录过的设备和最近活跃时间', 'open-devices-placeholder', '', '<span class="soon-tag">开发中</span>') +
-        meRow('shield', '多步认证', '登录时增加第二重身份验证', 'open-mfa-placeholder', '', '<span class="soon-tag">开发中</span>') +
-        '</div>' : '') +
-      (logged ? '<button class="account-logout-btn" data-act="logout">退出登录</button>' : '');
+      '<div class="settings-group account-settings-group">' + rows + '</div>';
   }
 
   function openAccountSwitch() {
-    if (!isLoggedIn() && !savedAccounts().length) { startAuth(); return; }
     accountSwitchReturnSettings = !!accountSettingsOpen;
     accountManage = false;
+    accountSettingsOpen = false;
     accountSwitchOpen = true;
     renderAccountSwitch();
   }
@@ -1818,8 +1877,9 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       const isCur = a.id === curId && String(a.server || '') === curServer;
       const key = savedAccountKey(a);
       const sub = [u.groupName || '我的圈子', u.role === 'admin' ? '管理员' : ''].filter(Boolean).join(' · ');
+      const rowAct = isCur ? 'account-detail' : 'account-switch-pick';
       return '<div class="account-row' + (isCur ? ' current' : '') + '"' +
-        ((isCur || accountManage) ? '' : ' data-act="account-switch-pick" data-key="' + esc(key) + '"') + '>' +
+        ((isCur || accountManage) ? ' data-act="' + rowAct + '"' : ' data-act="account-switch-pick" data-key="' + esc(key) + '"') + '>' +
         '<span class="account-avatar">' + esc(initials(a.name || u.name)) + '</span>' +
         '<div class="account-main"><b>' + esc(a.name || u.name || '账号') + '</b>' +
         '<span>' + esc(sub) + '</span></div>' +
@@ -1838,9 +1898,159 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       '<div class="account-row add" data-act="account-switch-add">' +
       '<span class="account-avatar add">' + icon('plus') + '</span>' +
       '<div class="account-main"><b>添加或注册新账号</b>' +
-      '<span>' + ((QB.hasNative() || isDesktopApp()) ? '填好服务器地址后登录另一个账号' : '登录或注册另一个账号') + '</span></div>' +
+      '<span>' + '登录或注册另一个账号' + '</span></div>' +
       '</div></div>' +
       '<div class="hint account-switch-hint">切换后直接进入该账号，不用再输密码；每个账号在这台设备上的资料分开保存。</div>';
+  }
+
+  // ── 账号详情整页：改密 / 影子账号设本地密码 / 退出登录都收在这里 ──
+  function openAccountDetail() {
+    accountDetailReturnTo = accountSwitchOpen ? 'switch' : 'settings';
+    accountDetailOpen = true;
+    renderAccountDetail();
+  }
+  function closeAccountDetail() {
+    accountDetailOpen = false;
+    if (accountDetailReturnTo === 'settings') { accountSettingsOpen = true; renderAccountSettings(); return; }
+    accountSwitchOpen = true;
+    renderAccountSwitch();
+  }
+
+  function renderAccountDetail() {
+    const u = currentUser || {};
+    const server = accountScopeServer();
+    const shadow = !!(u.isShadow && !u.localPasswordSet);
+    const name = u.name || '未命名账号';
+    const rows =
+      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('user') + '账号</div>' +
+        '<div class="setting-value">' + esc(name) + '</div></div><div class="setting-side"></div></div>' +
+      '<div class="setting-row"><div class="setting-main"><div class="setting-title">' + icon('server') + '服务器</div>' +
+        '<div class="setting-value">' + esc(server || '本机') + '</div></div><div class="setting-side"></div></div>' +
+      meRow('settings', '修改密码', '', 'open-change-password', '') +
+      (shadow ? '<div class="setting-row shadow-pw-row"><div class="setting-main"><div class="setting-title">本地密码未设置</div>' +
+        '<div class="setting-value">这是通过统一账号自动绑定的影子账号，还没有本地密码；设置后可用账号 + 密码登录。</div></div>' +
+        '<div class="setting-side"><button class="btn small primary" data-act="shadow-set-pw">设置本地密码</button></div></div>' : '');
+    view.innerHTML = '<div class="switch-top">' +
+      '<button class="btn ghost small switch-back" data-act="account-detail-back" aria-label="返回">' + icon('back') + '</button>' +
+      '<h1>账号详情</h1><span class="switch-side"></span></div>' +
+      '<div class="settings-group account-settings-group">' + rows + '</div>' +
+      '<button class="account-logout-btn" data-act="logout">退出登录</button>';
+  }
+
+  // ── 服务器配置整页（全页，非弹窗）─────────────────────────
+  function openServerConfig() {
+    serverConfigReturnTo = authScreen ? 'auth' : (accountSettingsOpen ? 'settings' : (accountSwitchOpen ? 'switch' : 'me'));
+    serverConfigOpen = true;
+    renderServerConfig();
+  }
+  function closeServerConfig() {
+    serverConfigOpen = false;
+    const back = serverConfigReturnTo;
+    if (back === 'auth') { renderAuth(); return; }
+    if (back === 'settings') { accountSettingsOpen = true; renderAccountSettings(); return; }
+    if (back === 'switch') { accountSwitchOpen = true; renderAccountSwitch(); return; }
+    renderMe();
+  }
+
+  function renderServerConfig() {
+    const servers = readServers().list;
+    const current = currentServerEntry();
+    const rows = servers.map((s) => {
+      const cur = current && s.id === current.id;
+      const st = s.status || '未检测';
+      return '<div class="server-item' + (cur ? ' current' : '') + '" data-server-id="' + esc(s.id) + '">' +
+        '<div class="server-main"><div class="server-name">' + esc(s.name || serverHostName(s.url)) + '</div>' +
+        '<div class="server-url">' + esc(s.url) + '</div>' +
+        '<div class="server-status">' + esc(st) + '</div></div>' +
+        '<div class="server-actions">' +
+        '<button class="btn small" data-act="server-check" data-server-id="' + esc(s.id) + '">检测</button>' +
+        '<button class="btn small primary" data-act="server-select" data-server-id="' + esc(s.id) + '">' + (cur ? '当前' : '使用') + '</button>' +
+        '<button class="btn small danger" data-act="server-delete" data-server-id="' + esc(s.id) + '">删除</button>' +
+        '</div></div>';
+    }).join('');
+    view.innerHTML = '<div id="serverConfigPage" data-page="server-config">' +
+      '<div class="switch-top">' +
+      '<button class="btn ghost small switch-back" data-act="server-config-back" aria-label="返回">' + icon('back') + '</button>' +
+      '<h1>服务器配置</h1><span class="switch-side"></span></div>' +
+      '<div class="settings-group">' +
+        '<label class="auth-label">名称<input id="serverNameInput" class="text auth-input" autocomplete="off" placeholder="例如 家里的服务器"></label>' +
+        '<label class="auth-label">地址<input id="serverUrlInput" class="text auth-input" autocomplete="off" spellcheck="false" placeholder="https://host:8730 或 https://host/quizbook"></label>' +
+        '<button class="btn primary" data-act="server-add">添加服务器</button>' +
+      '</div>' +
+      '<div class="settings-group server-list">' + rows + '</div>' +
+      '</div>';
+  }
+
+  function saveServerEntry(entry) {
+    const s = readServers();
+    const idx = s.list.findIndex((x) => x.id === entry.id);
+    if (idx >= 0) s.list[idx] = entry; else s.list.push(entry);
+    writeServers(s);
+  }
+
+  async function serverAdd() {
+    const name = ($('serverNameInput') && $('serverNameInput').value || '').trim();
+    const rawUrl = ($('serverUrlInput') && $('serverUrlInput').value || '').trim();
+    let url = '';
+    try { url = normalizeServer(rawUrl); } catch (e) { toast((e && e.message) || '服务器地址格式不对'); return; }
+    if (!url) { toast('先填服务器地址'); return; }
+    const s = readServers();
+    if (s.list.some((x) => x.url === url)) { toast('这台服务器已经在列表里'); return; }
+    const entry = { id: uid(), name: name || serverHostName(url), url: url, status: '未检测' };
+    s.list.push(entry);
+    if (!s.currentId) s.currentId = entry.id;
+    writeServers(s);
+    renderServerConfig();
+    toast('已添加服务器');
+    serverCheck(entry.id);
+  }
+
+  async function serverCheck(id) {
+    const s = readServers();
+    const entry = s.list.find((x) => x.id === id);
+    if (!entry) return;
+    entry.status = '检测中…';
+    writeServers(s);
+    renderServerConfig();
+    const p = await probeServer(entry.url);
+    entry.status = probeStatusText(p);
+    saveServerEntry(entry);
+    renderServerConfig();
+  }
+
+  async function serverSelect(id) {
+    const s = readServers();
+    const entry = s.list.find((x) => x.id === id);
+    if (!entry) return;
+    const btn = document.querySelector('[data-act="server-select"][data-server-id="' + CSS.escape(id) + '"]');
+    if (btn) { btn.disabled = true; btn.textContent = '切换中…'; }
+    try {
+      if (QB.hasNative() && window.Native.setServer) Native.setServer(entry.url);
+      else if (isDesktopApp() && QB.desktopSetServer) await QB.desktopSetServer(entry.url);
+      s.currentId = entry.id;
+      writeServers(s);
+      toast('已切换到 ' + (entry.name || serverHostName(entry.url)));
+      location.reload();
+    } catch (e) {
+      toast((e && e.message) || '切换服务器失败');
+      if (btn) { btn.disabled = false; btn.textContent = '使用'; }
+    }
+  }
+
+  function serverDelete(id) {
+    const s = readServers();
+    const idx = s.list.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    if (s.list.length <= 1) { toast('至少保留一台服务器，不能删空'); return; }
+    const entry = s.list[idx];
+    const tip = '删除服务器「' + (entry.name || serverHostName(entry.url)) + '」？该服务器上的本机登录态会一并清除。';
+    if (!confirm(tip)) return;
+    s.list.splice(idx, 1);
+    if (s.legacyUrl && s.legacyUrl === entry.url) s.legacyUrl = '';
+    if (s.currentId === id) s.currentId = s.list[0].id;
+    writeServers(s);
+    renderServerConfig();
+    toast('已删除服务器');
   }
 
   function findSavedAccount(key) {
@@ -2700,6 +2910,7 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
       (nativeApp ? meRow('settings', '安装更新权限', installOk ? '已允许，可直接下载安装' : '未允许，更新包无法安装', 'open-install-permission', installOk ? '已允许' : '去开启') : '') +
       '</div>';
     view.innerHTML = html;
+    probeCurrentServer();
   }
 
   function fmtRecordTime(s) {
@@ -5494,6 +5705,8 @@ function stopDesktopUpdatePoll() {
     const vw = $('viewer');
     if (vw && !vw.classList.contains('hidden')) { closeViewer(); return true; }
     if (!modal.classList.contains('hidden')) { tryCloseModal(); return true; }
+    if (serverConfigOpen) { closeServerConfig(); return true; }
+    if (accountDetailOpen) { closeAccountDetail(); return true; }
     if (accountSwitchOpen) { closeAccountSwitch(); return true; }
     if (accountSettingsOpen) { closeAccountSettings(); return true; }
 if (ticketsOpen) { closeTicketsPage(); return true; }
@@ -5573,7 +5786,7 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
     if (act === 'open-board-placeholder') { openSoonModal('画板模式：在画布上自由摆放文字、图片和资料卡片，后续版本开放。'); return; }
     if (act === 'open-devices-placeholder') { openSoonModal('登录设备：查看当前账号登录过的设备和最近活跃时间，后续版本开放。'); return; }
     if (act === 'open-mfa-placeholder') { openSoonModal('多步认证：登录时增加第二重身份验证，后续版本开放。'); return; }
-    if (act === 'open-server-status' || act === 'server-status-refresh') { openServerStatus(); return; }
+    if (act === 'open-server-status' || act === 'open-server-config') { openServerConfig(); return; }
     if (act.indexOf('lan-') === 0) {
       if (b.tagName === 'INPUT' && b.type === 'checkbox') {
         // 勾选框点完再交给动作处理，避免同一次点击被重绘吃掉
@@ -5599,6 +5812,15 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
     if (act === 'account-switch-pick') { switchSavedAccount(b.getAttribute('data-key') || b.getAttribute('data-id') || ''); return; }
     if (act === 'account-switch-add') { openAddAccountFromSwitch(); return; }
     if (act === 'account-switch-remove') { removeSavedAccount(b.getAttribute('data-key') || b.getAttribute('data-id') || ''); return; }
+    if (act === 'account-detail') { openAccountDetail(); return; }
+    if (act === 'account-detail-back') { closeAccountDetail(); return; }
+    if (act === 'auth-server-refresh') { refreshAuthServerStatus(); return; }
+    if (act === 'auth-server-switch') { openServerConfig(); return; }
+    if (act === 'server-add') { serverAdd(); return; }
+    if (act === 'server-check') { serverCheck(b.getAttribute('data-server-id') || ''); return; }
+    if (act === 'server-select') { serverSelect(b.getAttribute('data-server-id') || ''); return; }
+    if (act === 'server-delete') { serverDelete(b.getAttribute('data-server-id') || ''); return; }
+    if (act === 'server-config-back') { closeServerConfig(); return; }
     if (act === 'open-sync') { openSyncPanel(); return; }
     if (act === 'sync-check') {
       checkSync(false).then(function () {

@@ -208,6 +208,19 @@ try {
   const st2 = await api(BASE, '/api/v1/oauth/status?client_id=quizbook', { token: aliceAuth });
   check('撤销后 status.authorized=false', st2.status === 200 && st2.json.authorized === false, JSON.stringify(st2.json));
 
+  // 撤销授权后：OAuth 换出的 token 立即失效；账号中心会话与密码登录会话不受影响。
+  const vQbRevoked = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: qbToken, app: 'quizbook' } });
+  const meQbRevoked = await api(BASE, '/api/v1/auth/me', { token: qbToken });
+  check('撤销授权后 OAuth token verify 401', vQbRevoked.status === 401, vQbRevoked.status + ' ' + vQbRevoked.text);
+  check('撤销授权后 OAuth token me 401', meQbRevoked.status === 401, meQbRevoked.status + ' ' + meQbRevoked.text);
+  const meAuthStill = await api(BASE, '/api/v1/auth/me', { token: aliceAuth });
+  check('撤销授权后账号中心 token 仍有效', meAuthStill.status === 200 && meAuthStill.json.user.id === 'u1', meAuthStill.status + ' ' + meAuthStill.text);
+  const loginPw = await api(BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'alice', password: 'alice12345', deviceName: 'pw-device' } });
+  const pwToken = loginPw.json && loginPw.json.token;
+  check('同账号密码登录 QuizBook 成功', loginPw.status === 200 && !!pwToken, loginPw.status + ' ' + loginPw.text);
+  const vPw = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: pwToken, app: 'quizbook' } });
+  check('密码登录产生的 QuizBook token 仍有效', vPw.status === 200, vPw.status + ' ' + vPw.text);
+
   const verifier3 = pkceVerifier();
   const consent3 = await api(BASE, '/api/v1/oauth/consent', {
     method: 'POST', token: aliceAuth,

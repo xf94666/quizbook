@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createAuthServer } from '../auth-center/server.mjs';
 import { openAuthDb, authDbPath } from '../auth-center/lib/db.js';
-import { setRoleByName, createAdminAccount } from '../auth-center/lib/auth.js';
+import { setRoleByName, createAdminAccount, listSessions } from '../auth-center/lib/auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-center-be-'));
@@ -160,6 +160,45 @@ try {
   check('quizbook 成员列表', members.status === 200 && members.json.members.length === 2, JSON.stringify(members.json));
   const addMember = await api('/api/v1/admin/apps/auth/members', { token: alice, method: 'POST', body: { accountId: 'u2', role: 'admin' } });
   check('给应用添加成员', addMember.status === 200 && addMember.json.role === 'admin', addMember.status + ' ' + addMember.text);
+
+  // ---- 账号中心页面式注册：issueToken:false 不产生设备会话 ----
+  const inviteNow = (await api('/api/v1/admin/invite', { token: alice })).json.invite.code;
+  const regNoToken = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: { name: 'nopeperson', password: 'nope1234567', invite: inviteNow, issueToken: false },
+  });
+  check('issueToken:false 注册成功且不返回 token', regNoToken.status === 200 && !regNoToken.json.token &&
+    regNoToken.json.user && regNoToken.json.user.name === 'nopeperson', regNoToken.status + ' ' + regNoToken.text);
+  const noPersonId = regNoToken.json.user.id;
+  const db0 = openAuthDb(DATA);
+  const noPersonSess = db0.prepare('SELECT COUNT(*) AS n FROM sessions WHERE account_id = ?').get(noPersonId);
+  check('issueToken:false 注册后会话数为 0', Number(noPersonSess.n) === 0, JSON.stringify(noPersonSess));
+
+  // 带 deviceName 的 QuizBook 注册：会话设备名非空。
+  const regDev = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: { name: 'deviceperson', password: 'device123456', invite: inviteNow, deviceName: 'QuizBook 手机' },
+  });
+  check('带设备名注册成功', regDev.status === 200 && !!regDev.json.token, regDev.status + ' ' + regDev.text);
+  const devRow = db0.prepare('SELECT device_name, grant_source FROM sessions WHERE account_id = ?').get(regDev.json.user.id);
+  check('带设备名注册会话设备名非空且来源 password', !!devRow && devRow.device_name && devRow.device_name.trim() !== '' &&
+    devRow.device_name !== '未知设备' && devRow.grant_source === 'password', JSON.stringify(devRow));
+
+  // 历史空 device_name 会话：输出时兜底“未知设备”。
+  const nowIso = new Date().toISOString();
+  const laterIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  db0.prepare(`INSERT INTO sessions(id, account_id, app_id, device_name, grant_source, created_at, last_seen_at, expires_at)
+      VALUES(?,?,?,?,?,?,?,?)`)
+    .run('legacy-empty-dev', 'u1', 'quizbook', '', 'password', nowIso, nowIso, laterIso);
+  const legacyView = listSessions(db0, 'u1').find((s) => s.id === 'legacy-empty-dev');
+  check('历史空设备名会话兜底为未知设备', !!legacyView && legacyView.deviceName === '未知设备', JSON.stringify(legacyView));
+
+  // ---- 健康检查 CORS ----
+  const hRes = await fetch(BASE + '/api/v1/health');
+  const corsOrigin = hRes.headers.get('access-control-allow-origin');
+  check('health 200 且带 Access-Control-Allow-Origin: *', hRes.status === 200 && corsOrigin === '*', 'cors=' + corsOrigin);
+  const optRes = await fetch(BASE + '/api/v1/health', { method: 'OPTIONS' });
+  check('health OPTIONS 预检通过', optRes.status === 204 || optRes.status === 200, 'status=' + optRes.status);
 
   // ---- web_login_enabled=0：拒绝 auth 前端登录，允许机器/API 登录 ----
   const db = openAuthDb(DATA);

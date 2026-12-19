@@ -131,17 +131,23 @@ try {
   const me = await (await fetch(APP.replace(/\/$/, '') + '/api/v1/auth/me', { headers: { Authorization: 'Bearer ' + reg.token } })).json();
   check('服务器端已清掉强制改密标记', me.ok && me.user.mustChangePassword === false, JSON.stringify(me.user));
 
-  // 「我的」头像进入账号设置，再改自己的密码和账号
+  // 「我的」头像进入账号设置；账号设置只保留用户名 + 切换账号，改密/退出在账号详情里
   await evalJs(`document.querySelector('#tabs [data-tab="me"]').click()`);
   await sleep(400);
   check('「我的」点头像可进账号设置', await evalJs(`!!document.querySelector('.me-card[data-act="open-account-settings"]')`));
   await evalJs(`document.querySelector('[data-act="open-account-settings"]').click()`);
   await sleep(300);
   let text = await evalJs('document.getElementById("view").innerText');
-  check('账号设置页有用户名、修改密码和切换账号入口',
-    text.includes('账号设置') && text.includes('用户名') && text.includes('修改密码') && text.includes('切换账号'),
+  check('账号设置页只有用户名和切换账号，无改密/退出/登录注册入口',
+    text.includes('账号设置') && text.includes('用户名') && text.includes('切换账号') &&
+    !text.includes('修改密码') && !text.includes('退出登录') && !text.includes('登录或注册'),
     text.slice(0, 320));
 
+  // 切换账号 → 当前账号详情 → 修改密码
+  await evalJs(`document.querySelector('[data-act="open-account-switch"]').click()`);
+  await waitFor('!!document.querySelector(".switch-top")');
+  await evalJs(`(() => { const row = document.querySelector('.account-row.current[data-act="account-detail"]'); if (!row) throw new Error('account detail row missing'); row.click(); return true; })()`);
+  check('进入当前账号详情页', await waitFor(`!!document.querySelector('[data-act="account-detail-back"]') && /账号详情/.test(document.body.innerText)`));
   await evalJs(`document.querySelector('[data-act="open-change-password"]').click()`);
   check('打开修改密码弹窗', await waitFor(`!!document.querySelector('#changePwOld')`));
   await evalJs(`document.getElementById('changePwOld').value='Admin12345'; document.getElementById('changePwNew').value='Admin67890'; document.getElementById('changePwNew2').value='Admin67890'; document.querySelector('[data-act="change-pw-submit"]').click()`);
@@ -152,6 +158,11 @@ try {
   })).json();
   check('新密码能登录', relogin.ok === true, JSON.stringify(relogin).slice(0, 100));
 
+  // 返回：详情 → 切换账号 → 账号设置，再改账号名
+  await evalJs(`document.querySelector('[data-act="account-detail-back"]').click()`);
+  await waitFor('!!document.querySelector(".switch-top")');
+  await evalJs(`document.querySelector('[data-act="account-switch-back"]').click()`);
+  await waitFor(`/账号设置/.test(document.getElementById('view').innerText)`);
   await evalJs(`document.querySelector('[data-act="open-change-name"]').click()`);
   check('打开修改账号弹窗', await waitFor(`!!document.querySelector('#changeNameInput')`));
   await evalJs(`document.getElementById('changeNameInput').value='adminboss'; document.getElementById('changeNamePassword').value='Admin67890'; document.querySelector('[data-act="change-name-submit"]').click()`);

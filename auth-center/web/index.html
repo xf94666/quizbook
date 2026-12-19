@@ -81,6 +81,13 @@
   <!-- 登录 / 注册 -->
   <section class="card" id="auth-view">
     <h1>账号中心</h1>
+    <div class="meta" style="margin-bottom:10px">
+      <div class="li-sub" id="server-status">检测中…</div>
+      <div class="toolbar" style="margin:0">
+        <button type="button" class="secondary" id="btn-server-refresh">刷新状态</button>
+        <button type="button" class="secondary" id="btn-server-switch">切换服务器</button>
+      </div>
+    </div>
     <p class="hint" id="oauth-login-prompt" hidden></p>
     <div class="tabs" role="tablist">
       <button type="button" id="tab-login" class="active">登录</button>
@@ -126,17 +133,54 @@
     </div>
   </section>
 
-  <!-- 主视图 -->
-  <div id="main-view" hidden>
+  <!-- 服务器配置（浏览器多服务器；原生壳走 NativeAuth 桥） -->
+  <section class="card" id="server-view" hidden>
+    <div class="meta">
+      <h2 style="margin:0">服务器配置</h2>
+      <button type="button" class="secondary" id="btn-srv-back">返回</button>
+    </div>
+    <div id="server-list"><div class="empty">加载中…</div></div>
+    <div class="section">
+      <h3>添加服务器</h3>
+      <div class="row">
+        <div>
+          <label for="srv-name">名称</label>
+          <input id="srv-name" type="text" placeholder="如 主力服务器">
+        </div>
+        <div>
+          <label for="srv-url">地址</label>
+          <input id="srv-url" type="text" placeholder="auth.example.com 或 https://host/auth/">
+        </div>
+      </div>
+      <div class="toolbar">
+        <button type="button" class="secondary" id="btn-srv-add">添加</button>
+      </div>
+      <p class="hint" id="srv-hint"></p>
+    </div>
+  </section>
 
-    <section class="card" id="account-card">
+  <!-- 共享顶栏：登录后两种界面共用，仅一个退出登录入口 -->
+  <header class="card" id="top-bar" hidden>
+    <div class="meta">
+      <div>
+        <h2 style="margin:0" id="top-me-name">—</h2>
+      </div>
+      <div class="toolbar" style="margin:0">
+        <button type="button" class="secondary danger" id="btn-logout">退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 普通用户界面 -->
+  <section id="user-view" hidden>
+    <section class="card">
       <div class="meta">
         <div>
           <h2 style="margin-bottom:4px" id="acc-name">—</h2>
           <div class="li-sub" id="acc-id">—</div>
         </div>
-        <div class="toolbar">
-          <button type="button" class="secondary danger" id="btn-logout">退出登录</button>
+        <div class="toolbar" style="align-items:flex-start">
+          <span class="badge" id="acc-status">正常</span>
         </div>
       </div>
       <div class="meta" style="margin-top:10px">
@@ -146,8 +190,17 @@
     </section>
 
     <section class="card">
-      <h2>我的设备会话</h2>
-      <div id="my-sessions"><div class="empty">加载中…</div></div>
+      <h2>修改密码</h2>
+      <form id="form-change-pw">
+        <label for="pw-old">当前密码</label>
+        <input id="pw-old" type="password" autocomplete="current-password">
+        <label for="pw-new">新密码</label>
+        <input id="pw-new" type="password" autocomplete="new-password">
+        <div class="toolbar">
+          <button type="submit" id="btn-change-pw">保存修改</button>
+        </div>
+        <p class="error" id="pw-error" hidden></p>
+      </form>
     </section>
 
     <section class="card" id="auth-apps-card">
@@ -155,9 +208,37 @@
       <div id="auth-apps"><div class="empty">加载中…</div></div>
     </section>
 
-    <section class="card" id="admin-card" hidden>
-      <h2>管理员区</h2>
+    <section class="card">
+      <h2>我的设备会话</h2>
+      <div id="my-sessions"><div class="empty">加载中…</div></div>
+    </section>
 
+    <section class="card">
+      <h2>我的账号动态</h2>
+      <div id="my-activity"><div class="empty">加载中…</div></div>
+    </section>
+  </section>
+
+  <!-- 管理员界面（与普通用户界面相互独立） -->
+  <section id="admin-view" hidden>
+    <section class="card" id="admin-server">
+      <div class="meta">
+        <div>
+          <h2 style="margin-bottom:4px"><span id="admin-me-name">—</span></h2>
+          <div class="li-sub" id="admin-server-url">—</div>
+        </div>
+        <div class="toolbar" style="align-items:flex-start">
+          <button type="button" class="secondary" id="btn-admin-switch-server">切换服务器</button>
+        </div>
+      </div>
+      <div class="meta" style="margin-top:10px">
+        <div><span class="k">服务器：</span><span id="admin-server-name">—</span></div>
+        <div><span class="k">状态：</span><span id="admin-server-status">检测中…</span></div>
+      </div>
+      <div class="li-sub" style="margin-top:8px">已关联应用：<span id="admin-server-apps">—</span></div>
+    </section>
+
+    <section class="card">
       <div class="section">
         <h3>全部账号</h3>
         <div id="admin-accounts"><div class="empty">加载中…</div></div>
@@ -198,14 +279,14 @@
         <div id="invite-panel"><div class="empty">加载中…</div></div>
       </div>
     </section>
-
-  </div>
+  </section>
 </div>
 
 <script>
 'use strict';
 
 var TOKEN_KEY = 'authcenter.token';
+var SRV_KEY = 'ac.servers.v1';
 var $ = function (id) { return document.getElementById(id); };
 
 var token = localStorage.getItem(TOKEN_KEY) || '';
@@ -242,6 +323,166 @@ function setBadge(el, text, cls) {
   el.textContent = text;
   el.className = 'badge' + (cls ? ' ' + cls : '');
 }
+
+function genId() {
+  return 'srv' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ---------- 多服务器 ---------- */
+
+function normalizeServerUrl(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  var u;
+  try { u = new URL(s); } catch (e) { return ''; }
+  var path = u.pathname.replace(/\/+$/, '');
+  if (!path || path === '/') path = '/auth';
+  else if (!/\/auth$/.test(path)) path = path + '/auth';
+  u.pathname = path + '/';
+  u.hash = '';
+  u.search = '';
+  return u.toString();
+}
+
+function defaultServerUrl() { return normalizeServerUrl(location.origin); }
+
+function friendlyName(url) {
+  try { return new URL(url).host; } catch (e) { return url || '服务器'; }
+}
+
+function base64urlEncode(str) {
+  return btoa(unescape(encodeURIComponent(str)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64urlDecode(str) {
+  var pad = str.length % 4;
+  if (pad) str += '='.repeat(4 - pad);
+  str = str.replace(/-/g, '+').replace(/_/g, '/');
+  return decodeURIComponent(atob(str).split('').map(function (c) {
+    return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+  }).join(''));
+}
+
+function readHashConfig() {
+  var m = /[#&]acservers=([^&]+)/.exec(location.hash || '');
+  if (!m) return null;
+  try {
+    var parsed = JSON.parse(base64urlDecode(m[1]));
+    if (parsed && Array.isArray(parsed.list)) return parsed;
+  } catch (e) {}
+  return null;
+}
+
+function persistServerConfig(cfg) {
+  try { localStorage.setItem(SRV_KEY, JSON.stringify(cfg)); } catch (e) {}
+  if (location.hash.indexOf('acservers=') >= 0) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+
+function mergeConfigs(stored, incoming) {
+  var list = stored.list.slice();
+  incoming.list.forEach(function (x) {
+    var i = list.findIndex(function (y) { return y.url === x.url; });
+    if (i >= 0) list[i] = { id: list[i].id, name: x.name || list[i].name, url: x.url };
+    else list.push({ id: x.id || genId(), name: x.name || friendlyName(x.url), url: x.url });
+  });
+  return { current: incoming.current || stored.current, list: list };
+}
+
+function loadServerConfig() {
+  var cfg = { current: defaultServerUrl(), list: [] };
+  try {
+    var raw = localStorage.getItem(SRV_KEY);
+    if (raw) { var p = JSON.parse(raw); if (p && Array.isArray(p.list)) cfg = p; }
+  } catch (e) {}
+  var hashCfg = readHashConfig();
+  if (hashCfg) cfg = mergeConfigs(cfg, hashCfg);
+  if (!cfg.current) cfg.current = defaultServerUrl();
+  var exists = cfg.list.some(function (x) { return x.url === cfg.current; });
+  if (!exists) cfg.list.unshift({ id: genId(), name: friendlyName(cfg.current), url: cfg.current });
+  persistServerConfig(cfg);
+  return cfg;
+}
+
+function nativeAuth() {
+  return (typeof window !== 'undefined' && window.NativeAuth) || null;
+}
+
+function parseNativeServer(raw) {
+  if (!raw) return null;
+  var o = typeof raw === 'string' ? (function () { try { return JSON.parse(raw); } catch (e) { return null; } })() : raw;
+  if (!o) return null;
+  var url = normalizeServerUrl(o.url || '');
+  return url ? { id: o.id || genId(), name: o.name || friendlyName(url), url: url } : null;
+}
+
+function currentNativeServer() {
+  var n = nativeAuth();
+  if (n && typeof n.getCurrentServer === 'function') {
+    var srv = parseNativeServer(n.getCurrentServer());
+    if (srv) return srv;
+  }
+  return '';
+}
+
+function nativeServerList() {
+  var n = nativeAuth();
+  if (n && typeof n.getServers === 'function') {
+    try {
+      var arr = JSON.parse(n.getServers() || '[]');
+      if (Array.isArray(arr)) {
+        return arr.map(function (e) {
+          var srv = parseNativeServer(e);
+          return srv || { id: genId(), name: friendlyName(e.url || ''), url: normalizeServerUrl(e.url || '') };
+        }).filter(function (s) { return s.url; });
+      }
+    } catch (e) {}
+  }
+  return [];
+}
+
+function openNativeConfig() {
+  var n = nativeAuth();
+  if (n && typeof n.openServerConfig === 'function') n.openServerConfig();
+}
+
+function probeServer(url) {
+  return new Promise(function (resolve) {
+    var t0 = Date.now();
+    var n = nativeAuth();
+    if (n && typeof n.checkServer === 'function' && serverCfg && url === serverCfg.current) {
+      try {
+        var nr = JSON.parse(n.checkServer() || '{}');
+        if (nr && nr.status === 'online') {
+          resolve({ status: 'online', latencyMs: Number(nr.latencyMs) || (Date.now() - t0) });
+        } else {
+          resolve({ status: 'offline', latencyMs: 0 });
+        }
+        return;
+      } catch (e) {}
+    }
+    fetch(url + 'api/v1/health', { cache: 'no-store' })
+      .then(function (r) { resolve({ status: r.ok ? 'online' : 'offline', latencyMs: Date.now() - t0 }); })
+      .catch(function () { resolve({ status: 'offline', latencyMs: Date.now() - t0 }); });
+  });
+}
+
+var serverCfg = loadServerConfig();
+// 原生壳：合并原生管理的服务器列表，当前服务器以原生为准。
+nativeServerList().forEach(function (n) {
+  if (!serverCfg.list.some(function (x) { return x.url === n.url; })) serverCfg.list.push(n);
+});
+var nativeServer = currentNativeServer();
+if (nativeServer) serverCfg.current = nativeServer.url;
+persistServerConfig(serverCfg);
+
+// 原生壳切换服务器后回调；WebView 随后加载新服务器页面，数据按 origin 隔离。
+window.__acServerChanged = function (url) {
+  if (url) { location.href = normalizeServerUrl(url); }
+};
 
 /* ---------- 接口 ---------- */
 
@@ -295,9 +536,9 @@ function hideAuthError() {
 }
 
 function setBusy(btn, busy) {
+  if (!btn.dataset.label) btn.dataset.label = btn.textContent || '';
   btn.disabled = busy;
-  btn.textContent = busy ? '请稍候…' : (btn.dataset.label || btn.textContent);
-  if (!busy && btn.dataset.label) btn.textContent = btn.dataset.label;
+  btn.textContent = busy ? '请稍候…' : (btn.dataset.label || '');
 }
 
 function sectionError(container, msg) {
@@ -314,6 +555,15 @@ function sectionEmpty(container, msg) {
   p.className = 'empty';
   p.textContent = msg;
   container.appendChild(p);
+}
+
+/* ---------- 视图切换 ---------- */
+
+var VIEW_IDS = ['auth-view', 'oauth-view', 'server-view', 'user-view', 'admin-view'];
+
+function showView(id) {
+  VIEW_IDS.forEach(function (v) { $(v).hidden = (v !== id); });
+  $('top-bar').hidden = true;
 }
 
 /* ---------- 登录 / 注册 ---------- */
@@ -378,9 +628,10 @@ $('form-register').addEventListener('submit', async function (ev) {
   var btn = $('btn-register');
   setBusy(btn, true);
   try {
+    // 账号中心页面注册：只建账号，不留下空设备名会话，注册成功后请用户登录。
     await api('api/v1/auth/register', {
       method: 'POST',
-      body: { name: name, password: password, invite: invite }
+      body: { name: name, password: password, invite: invite, issueToken: false }
     });
     $('auth-status').textContent = '注册成功，请登录。';
     $('reg-name').value = '';
@@ -395,21 +646,27 @@ $('form-register').addEventListener('submit', async function (ev) {
   }
 });
 
-$('btn-logout').addEventListener('click', async function () {
-  var btn = $('btn-logout');
-  setBusy(btn, true);
+async function doLogout() {
   try {
     await api('api/v1/auth/logout', { method: 'POST' });
   } catch (e) { /* 忽略退出接口错误，本地清除 */ }
   clearToken();
   location.reload();
-});
+}
+
+$('btn-logout').addEventListener('click', doLogout);
 
 /* ---------- 主视图 ---------- */
 
 function isAdmin(u) {
   if (!u) return false;
-  return u.globalRole === 'admin' || u.role === 'admin' || u.appRole === 'admin';
+  return u.globalRole === 'admin' || u.role === 'admin';
+}
+
+function statusText(u) {
+  if (u.disabled) return '已禁用';
+  if (u.mustChangePassword) return '需改密';
+  return '正常';
 }
 
 async function enterMain() {
@@ -418,21 +675,65 @@ async function enterMain() {
     me = (mr && mr.user) || mr;
   }
   renderAccount();
+  $('top-bar').hidden = false;
+  if (isAdmin(me)) {
+    $('admin-view').hidden = false;
+    $('user-view').hidden = true;
+    await loadAdminSection();
+  } else {
+    $('user-view').hidden = false;
+    $('admin-view').hidden = true;
+    await loadMySessions();
+    await loadAuthorizations();
+    await loadActivity();
+  }
   $('auth-view').hidden = true;
   $('oauth-view').hidden = true;
-  $('main-view').hidden = false;
-  await loadMySessions();
-  await loadAuthorizations();
-  await loadAdminSection();
 }
 
 function renderAccount() {
   var u = me || {};
-  $('acc-name').textContent = escapeText(u.name || '未命名');
+  var name = escapeText(u.name || '未命名');
+  $('acc-name').textContent = name;
   $('acc-id').textContent = 'ID：' + escapeText(u.id || '—');
   $('acc-global-role').textContent = escapeText(u.globalRole || 'user');
   $('acc-role').textContent = escapeText(u.role || u.appRole || '—');
+  $('acc-status').textContent = statusText(u);
+  $('top-me-name').textContent = name;
+  $('admin-me-name').textContent = name;
 }
+
+/* ---------- 修改密码 ---------- */
+
+function showPwError(msg) {
+  var el = $('pw-error');
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+$('form-change-pw').addEventListener('submit', async function (ev) {
+  ev.preventDefault();
+  var oldPw = $('pw-old').value;
+  var newPw = $('pw-new').value;
+  if (!oldPw || !newPw) { showPwError('请填写当前密码和新密码'); return; }
+  var btn = $('btn-change-pw');
+  setBusy(btn, true);
+  try {
+    var r = await api('api/v1/auth/change-password', {
+      method: 'POST',
+      body: { oldPassword: oldPw, newPassword: newPw }
+    });
+    me = (r && r.user) || me;
+    $('pw-old').value = '';
+    $('pw-new').value = '';
+    showPwError('');
+    renderAccount();
+  } catch (e) {
+    showPwError(e.message);
+  } finally {
+    setBusy(btn, false);
+  }
+});
 
 /* ---------- 我的会话 ---------- */
 
@@ -509,15 +810,46 @@ async function revokeSession(path, reload, btn) {
   }
 }
 
+/* ---------- 我的账号动态 ---------- */
+
+async function loadActivity() {
+  var box = $('my-activity');
+  box.innerHTML = '';
+  try {
+    var list = await api('api/v1/sessions');
+    list = Array.isArray(list) ? list : (list && list.sessions) || [];
+    if (!list.length) { sectionEmpty(box, '暂无活动记录'); return; }
+    var ul = document.createElement('ul');
+    ul.className = 'list';
+    list.slice(0, 5).forEach(function (s) {
+      var li = document.createElement('li');
+      var title = document.createElement('div');
+      title.className = 'li-title';
+      var revoked = !!(s.revoked || s.revokedAt || s.revoked_at);
+      title.textContent = sessionApp(s) + (revoked ? '（已撤销）' : '');
+      var sub = document.createElement('div');
+      sub.className = 'li-sub';
+      sub.textContent = '设备：' + sessionDevice(s) + '　最后活跃：' + fmtTime(s.lastSeenAt || s.last_seen_at);
+      li.appendChild(title);
+      li.appendChild(sub);
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  } catch (e) {
+    sectionError(box, e.message);
+  }
+}
+
 /* ---------- 管理员区 ---------- */
 
 async function loadAdminSection() {
-  if (!isAdmin(me)) {
-    $('admin-card').hidden = true;
-    return;
-  }
-  $('admin-card').hidden = false;
+  renderAdminServer();
   await Promise.all([loadAdminAccounts(), loadAdminSessions(), loadApps(), loadInvite()]);
+}
+
+function renderAdminServer() {
+  $('admin-server-name').textContent = friendlyName(serverCfg.current);
+  $('admin-server-url').textContent = serverCfg.current;
 }
 
 function appRolesText(acc) {
@@ -582,6 +914,7 @@ async function loadAdminAccounts() {
             method: 'POST',
             body: { role: sel.value }
           });
+          sel.disabled = false;
         } catch (e) {
           alert(e.message);
           sel.value = acc.globalRole === 'admin' ? 'admin' : 'user';
@@ -681,6 +1014,7 @@ function roleOptionsFor(appId) {
 
 async function loadApps() {
   var box = $('admin-apps');
+  var serverApps = $('admin-server-apps');
   try {
     var list = await api('api/v1/admin/apps');
     list = Array.isArray(list) ? list : (list && list.apps) || [];
@@ -693,6 +1027,7 @@ async function loadApps() {
       o.textContent = '（暂无应用）';
       sel.appendChild(o);
       box.textContent = '';
+      serverApps.textContent = '—';
       return;
     }
     list.forEach(function (a) {
@@ -706,7 +1041,9 @@ async function loadApps() {
       sel.value = prev;
     }
     currentApp = sel.value;
-    box.textContent = '应用：' + list.map(function (a) { return (a.name || a.id || a.app); }).join('、');
+    var names = list.map(function (a) { return (a.name || a.id || a.app); });
+    box.textContent = '应用：' + names.join('、');
+    serverApps.textContent = names.join('、');
     await loadMembers();
   } catch (e) {
     sectionError(box, e.message);
@@ -912,6 +1249,143 @@ function renderInvite() {
   box.appendChild(msg);
 }
 
+/* ---------- 服务器配置页 ---------- */
+
+function renderServerList() {
+  var box = $('server-list');
+  box.innerHTML = '';
+  if (!serverCfg.list.length) { sectionEmpty(box, '暂无服务器，请添加'); return; }
+  var ul = document.createElement('ul');
+  ul.className = 'list';
+  serverCfg.list.forEach(function (srv) {
+    var li = document.createElement('li');
+    li.className = 'server-item';
+
+    var title = document.createElement('div');
+    title.className = 'li-title server-name';
+    title.appendChild(document.createTextNode(srv.name || friendlyName(srv.url)));
+    if (srv.url === serverCfg.current) {
+      var b = document.createElement('span');
+      b.className = 'badge';
+      b.textContent = '当前';
+      title.appendChild(b);
+    }
+
+    var sub = document.createElement('div');
+    sub.className = 'li-sub server-url';
+    sub.textContent = srv.url;
+
+    var status = document.createElement('div');
+    status.className = 'li-sub server-status';
+    if (srv.status === 'checking') status.textContent = '检测中…';
+    else if (srv.status === 'online') status.textContent = '在线 · ' + (srv.latencyMs || 0) + ' ms';
+    else if (srv.status === 'offline') status.textContent = '离线';
+    else status.textContent = '未检测';
+
+    var row = document.createElement('div');
+    row.className = 'toolbar';
+    var btnSwitch = document.createElement('button');
+    btnSwitch.type = 'button';
+    btnSwitch.className = 'secondary';
+    btnSwitch.textContent = '切换';
+    btnSwitch.addEventListener('click', function () { switchToServer(srv.url); });
+    var btnProbe = document.createElement('button');
+    btnProbe.type = 'button';
+    btnProbe.className = 'secondary';
+    btnProbe.textContent = '检测';
+    btnProbe.addEventListener('click', function () { probeAndRender(srv); });
+    var btnDel = document.createElement('button');
+    btnDel.type = 'button';
+    btnDel.className = 'danger';
+    btnDel.textContent = '删除';
+    btnDel.addEventListener('click', function () { removeServer(srv.url); });
+    row.appendChild(btnSwitch);
+    row.appendChild(btnProbe);
+    row.appendChild(btnDel);
+
+    li.appendChild(title);
+    li.appendChild(sub);
+    li.appendChild(status);
+    li.appendChild(row);
+    ul.appendChild(li);
+  });
+  box.appendChild(ul);
+}
+
+async function probeAndRender(srv) {
+  var rec = serverCfg.list.find(function (x) { return x.id === srv.id; });
+  if (!rec) return;
+  rec.status = 'checking';
+  persistServerConfig(serverCfg);
+  renderServerList();
+  var r = await probeServer(rec.url);
+  rec.status = r.status;
+  rec.latencyMs = r.latencyMs;
+  persistServerConfig(serverCfg);
+  renderServerList();
+}
+
+function removeServer(url) {
+  if (!confirm('确认删除该服务器？')) return;
+  serverCfg.list = serverCfg.list.filter(function (x) { return x.url !== url; });
+  if (serverCfg.current === url) {
+    serverCfg.current = (serverCfg.list[0] && serverCfg.list[0].url) || defaultServerUrl();
+  }
+  persistServerConfig(serverCfg);
+  renderServerList();
+}
+
+function switchToServer(url) {
+  if (nativeAuth()) { openNativeConfig(); return; }
+  var norm = normalizeServerUrl(url);
+  if (!norm) return;
+  serverCfg.current = norm;
+  persistServerConfig(serverCfg);
+  var payload = base64urlEncode(JSON.stringify({ current: norm, list: serverCfg.list }));
+  location.href = norm + '#acservers=' + payload;
+}
+
+function openServerView() {
+  showView('server-view');
+  renderServerList();
+}
+
+async function probeCurrentServer() {
+  var el = $('server-status');
+  if (el) el.textContent = '检测中…';
+  var r = await probeServer(serverCfg.current);
+  if (el) el.textContent = r.status === 'online' ? ('在线 · ' + r.latencyMs + ' ms') : '离线';
+  var adm = $('admin-server-status');
+  if (adm) adm.textContent = r.status === 'online' ? ('在线 · ' + r.latencyMs + ' ms') : '离线';
+  return r;
+}
+
+$('btn-server-refresh').addEventListener('click', probeCurrentServer);
+$('btn-server-switch').addEventListener('click', function () {
+  if (nativeAuth()) openNativeConfig(); else openServerView();
+});
+$('btn-admin-switch-server').addEventListener('click', function () {
+  if (nativeAuth()) openNativeConfig(); else openServerView();
+});
+$('btn-srv-back').addEventListener('click', function () {
+  if (token) enterMain(); else showView('auth-view');
+});
+
+$('btn-srv-add').addEventListener('click', async function () {
+  var name = $('srv-name').value.trim();
+  var url = normalizeServerUrl($('srv-url').value);
+  var hint = $('srv-hint');
+  if (!url) { hint.textContent = '地址格式不正确'; return; }
+  if (serverCfg.list.some(function (x) { return x.url === url; })) { hint.textContent = '该服务器已在列表中'; return; }
+  var rec = { id: genId(), name: name || friendlyName(url), url: url };
+  serverCfg.list.push(rec);
+  persistServerConfig(serverCfg);
+  $('srv-name').value = '';
+  $('srv-url').value = '';
+  hint.textContent = '';
+  await probeAndRender(rec);
+});
+
 /* ---------- OAuth 授权模式 ---------- */
 
 function parseOauthParams() {
@@ -929,9 +1403,7 @@ function parseOauthParams() {
 }
 
 function showOauthError(msg) {
-  $('main-view').hidden = true;
-  $('auth-view').hidden = true;
-  $('oauth-view').hidden = false;
+  showView('oauth-view');
   $('oauth-prompt').textContent = '';
   $('oauth-account').textContent = '';
   $('oauth-scope-note').textContent = '';
@@ -941,18 +1413,14 @@ function showOauthError(msg) {
 }
 
 function showOauthLogin() {
-  $('main-view').hidden = true;
-  $('oauth-view').hidden = true;
-  $('auth-view').hidden = false;
+  showView('auth-view');
   var prompt = $('oauth-login-prompt');
   prompt.hidden = false;
   prompt.textContent = oauthInfo ? ('登录后授权给 ' + oauthInfo.client.name) : '登录后继续授权流程';
 }
 
 function showOauthConsent(st) {
-  $('auth-view').hidden = true;
-  $('main-view').hidden = true;
-  $('oauth-view').hidden = false;
+  showView('oauth-view');
   $('oauth-error').hidden = true;
   var appName = (oauthInfo && oauthInfo.client.name) || st.user.name || '';
   if (st.authorized) {
@@ -1022,7 +1490,7 @@ $('btn-oauth-cancel').addEventListener('click', function () {
   }
 });
 
-/* ---------- 已授权应用（主视图） ---------- */
+/* ---------- 已授权应用（普通用户视图） ---------- */
 
 async function loadAuthorizations() {
   var box = $('auth-apps');
@@ -1077,11 +1545,13 @@ async function revokeAuthorization(app, btn) {
 (async function init() {
   oauthParams = parseOauthParams();
   oauthMode = !!oauthParams;
+  renderAdminServer();
   await loadStatus();
   if (oauthMode) {
     await runOauthFlow();
     return;
   }
+  await probeCurrentServer();
   if (token) {
     try {
       var restore = await api('api/v1/auth/me');
@@ -1091,6 +1561,8 @@ async function revokeAuthorization(app, btn) {
       clearToken();
       showAuthError(e.message);
     }
+  } else {
+    showView('auth-view');
   }
 })();
 </script>
