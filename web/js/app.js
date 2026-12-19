@@ -1595,10 +1595,10 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.6.1';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.7.0';
       if (DESKTOP && DESKTOP.version) return DESKTOP.version;
     } catch (e) {}
-    return '0.6.1';
+    return '0.7.0';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
