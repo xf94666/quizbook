@@ -144,11 +144,34 @@ export async function createAuthServer({ dataDir, host = '127.0.0.1', port = 0 }
     const pathname = url.pathname;
     try {
       if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
-      if (req.method === 'OPTIONS') { securityHeaders(res, 'text/plain'); return res.end(''); }
 
-      // 健康检查：不需要登录
-      if (pathname === '/api/v1/health' && req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, service: 'auth-center' });
+      // 健康检查：不需要登录；允许跨域探测（浏览器/多服务器状态检测），处理 OPTIONS 预检。
+      if (pathname === '/api/v1/health') {
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204, {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type',
+            'Cache-Control': 'no-store',
+          });
+          return res.end('');
+        }
+        if (req.method === 'GET') {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY',
+            'Referrer-Policy': 'no-referrer',
+          });
+          return res.end(JSON.stringify({ ok: true, service: 'auth-center' }));
+        }
+      }
+
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, { 'Access-Control-Allow-Origin': '*' });
+        return res.end('');
       }
 
       if (pathname === '/api/v1/auth/status' && req.method === 'GET') {
@@ -432,7 +455,8 @@ export async function createAuthServer({ dataDir, host = '127.0.0.1', port = 0 }
       accountName: account ? account.name : '',
       app: s.app_id,
       appName: app ? app.name : s.app_id,
-      deviceName: s.device_name || '',
+      deviceName: (s.device_name && s.device_name.trim()) ? s.device_name.trim() : '未知设备',
+      grantSource: s.grant_source || 'password',
       ip: s.ip || '',
       online,
       revoked: !!s.revoked_at,

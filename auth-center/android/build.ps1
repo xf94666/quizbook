@@ -76,6 +76,11 @@ if (Test-Path $certSrc) {
 } else {
   Write-Warning '未找到 server-cert.cer：证书固定将不可用'
 }
+$offlineSrc = Join-Path $root 'assets\offline.html'
+if (Test-Path $offlineSrc) {
+  Copy-Item $offlineSrc (Join-Path $gen 'assets\offline.html') -Force
+  Write-Host '> 已内置离线状态页'
+}
 
 Write-Host '> aapt2 compile'
 & $aapt2 compile --dir (Join-Path $root 'res') -o (Join-Path $gen 'res.zip')

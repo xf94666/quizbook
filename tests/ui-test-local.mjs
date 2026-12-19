@@ -778,7 +778,7 @@ check('我的页保留局域网同步且没有单独的局域网名称设置', g
 await click('[data-act="open-account-settings"]');
 await sleep(300);
 text = await body();
-check('账号设置页有用户名和登录入口', text.includes('账号设置') && text.includes('用户名') && text.includes('登录或注册'), text.slice(0, 300));
+check('账号设置页只有用户名和切换账号', text.includes('账号设置') && text.includes('用户名') && text.includes('切换账号') && !text.includes('登录或注册'), text.slice(0, 300));
 // 账号设置页的登录入口：页面先要服务器地址，点了登录才连服务器
 // 模拟安卓壳（浏览器版没有服务器地址输入）
 await evalJs(`(() => {
@@ -795,24 +795,27 @@ await evalJs(`(() => {
   };
   return true;
 })()`);
-await click('[data-act="open-auth"]');
+// 账号设置 → 切换账号 → 添加或注册新账号，进入登录页
+await click('[data-act="open-account-switch"]');
+await sleep(300);
+await click('[data-act="account-switch-add"]');
 const authPage = await evalJs(`(() => ({
   server: !!document.getElementById('authServer'),
-  placeholder: (document.getElementById('authServer') || {}).placeholder || '',
-  calls: window.__apiCalls.length,
+  statusBar: !!document.getElementById('authServerStatus'),
+  calls: window.__apiCalls.filter(function (p) { return !/\\/health$/.test(p); }).length,
   topBack: !!document.querySelector('[data-act="auth-back"]'),
   noBrand: !document.querySelector('.auth-brand'),
   text: document.body.innerText
 }))()`);
-check('账号页先要服务器地址，不自动连接',
-  authPage.server && authPage.placeholder.includes('192.168') && authPage.calls === 0 && authPage.text.includes('密码'),
-  JSON.stringify({ server: authPage.server, calls: authPage.calls }));
+check('登录页无服务器地址框，不自动连接',
+  !authPage.server && authPage.statusBar && authPage.calls === 0 && authPage.text.includes('密码'),
+  JSON.stringify({ hasInput: authPage.server, calls: authPage.calls }));
 check('登录页只留返回和表单，不带品牌介绍和只读地址',
   authPage.topBack && authPage.noBrand && !authPage.text.includes('服务器只记最新指纹') &&
   !authPage.text.includes('先不登录') && !authPage.text.includes('127.0.0.1'),
   authPage.text.slice(0, 160));
+
 await evalJs(`(() => {
-  document.getElementById('authServer').value = '192.168.1.10:8730';
   document.getElementById('authName').value = '小林';
   document.getElementById('authPassword').value = 'abc12345';
   return true;
@@ -827,8 +830,8 @@ const authFailed = await evalJs(`(() => ({
   toast: (document.getElementById('toast') || {}).innerText || '',
   still: !!document.querySelector('.auth-wrap')
 }))()`);
-check('地址补全协议后保存', authFailed.saved === 'https://192.168.1.10:8730', authFailed.saved);
-check('连不上时提示并停在账号页', authFailed.calls.length === 1 && authFailed.toast.length > 0 && authFailed.still,
+const authFailedNonHealth = (authFailed.calls || []).filter((p) => !/\/health$/.test(p));
+check('连不上时提示并停在账号页', authFailedNonHealth.length === 1 && authFailed.toast.length > 0 && authFailed.still,
   JSON.stringify({ toast: authFailed.toast, calls: authFailed.calls }));
 // 账号页切后台再回来（安卓壳会调 __qbResume），不能把账号页盖成“我的”却留下隐藏的底部标签
 await evalJs(`window.__qbResume && window.__qbResume()`);
@@ -839,33 +842,61 @@ const afterResume = await evalJs(`(() => ({
   tabsHidden: document.getElementById('tabs').classList.contains('hidden')
 }))()`);
 check('账号页回到前台不会被“我的”页盖掉', afterResume.stillAuth && !afterResume.viewMy && afterResume.tabsHidden, JSON.stringify(afterResume));
+// 返回栈：登录页 → 切换账号 → 账号设置 → 我的
 const backHandled = await evalJs(`window.__qbBack()`);
 await sleep(500);
 const backState = await evalJs(`(() => ({
   auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
-  tabsHidden: document.getElementById('tabs').classList.contains('hidden'),
-  inSettings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+  switchPage: document.body.innerText.includes('切换账号') && !!document.querySelector('.switch-top')
 }))()`);
-check('账号页按系统返回键回到来源页并恢复底部标签', backHandled === true && !backState.auth && !backState.tabsHidden && backState.inSettings, JSON.stringify(backState) + ' handled=' + backHandled);
-const backAgain = await evalJs(`window.__qbBack()`);
+check('登录页按系统返回键回到切换账号页', backHandled === true && !backState.auth && backState.switchPage, JSON.stringify(backState) + ' handled=' + backHandled);
+const backToSettings = await evalJs(`window.__qbBack()`);
 await sleep(400);
 const backState2 = await evalJs(`(() => ({
-  auth: !!document.querySelector('.auth-wrap') || document.body.classList.contains('auth-mode'),
+  switchPage: (document.querySelector('.switch-top h1') || {}).textContent === '切换账号',
+  settings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+}))()`);
+check('切换账号页返回账号设置', backToSettings === true && !backState2.switchPage && backState2.settings, JSON.stringify(backState2));
+const backToMe = await evalJs(`window.__qbBack()`);
+await sleep(400);
+const backState3 = await evalJs(`(() => ({
+  settings: !!document.querySelector('[data-act="account-settings-back"]'),
   title: document.querySelector('#view .top h1') ? document.querySelector('#view .top h1').textContent : ''
 }))()`);
-check('账号设置页再按系统返回键回到原页面', backAgain === true && !backState2.auth && backState2.title === '我的', JSON.stringify(backState2));
+check('账号设置页再按系统返回键回到我的', backToMe === true && !backState3.settings && backState3.title === '我的', JSON.stringify(backState3));
+// 账号设置 → 切换账号 → 添加新账号，登录页左上角返回回到切换账号
 await click('[data-act="open-account-settings"]');
 await sleep(250);
-await click('[data-act="open-auth"]');
+await click('[data-act="open-account-switch"]');
+await sleep(250);
+await click('[data-act="account-switch-add"]');
 await sleep(250);
 await click('[data-act="auth-back"]');
 await sleep(300);
 const afterAuthBack = await evalJs(`(() => ({
   auth: !!document.querySelector('.auth-wrap'),
-  settings: document.body.innerText.includes('账号设置') && !!document.querySelector('[data-act="account-settings-back"]')
+  switchPage: document.body.innerText.includes('切换账号') && !!document.querySelector('.switch-top')
 }))()`);
-check('登录页左上角返回账号设置', !afterAuthBack.auth && afterAuthBack.settings, JSON.stringify(afterAuthBack));
+check('登录页左上角返回切换账号页', !afterAuthBack.auth && afterAuthBack.switchPage, JSON.stringify(afterAuthBack));
+await click('[data-act="account-switch-back"]');
+await sleep(250);
 await click('[data-act="account-settings-back"]');
+await sleep(250);
+// 服务器地址在配置页补全协议后保存（本机 Native 桥模式，入口在「我的」页服务器行）
+await click('#tabs button[data-tab="me"]');
+await sleep(250);
+await click('[data-act="open-server-config"]');
+await sleep(250);
+await evalJs(`(() => {
+  document.getElementById('serverNameInput').value = '测试服务器';
+  document.getElementById('serverUrlInput').value = '192.168.1.10:8730';
+  document.querySelector('[data-act="server-add"]').click();
+  return true;
+})()`);
+await sleep(300);
+const savedServer = await evalJs(`(() => { const s = JSON.parse(localStorage.getItem('qb.servers.v1') || '{}'); const it = (s.list || []).find((x) => x.url.includes('192.168.1.10')); return it ? it.url : ''; })()`);
+check('地址补全协议后保存到服务器列表', savedServer === 'https://192.168.1.10:8730', savedServer);
+await click('[data-act="server-config-back"]');
 await sleep(250);
 await evalJs(`(() => { try { delete window.Native; } catch (e) {} return !window.Native; })()`);
 

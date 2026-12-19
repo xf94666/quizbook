@@ -215,7 +215,11 @@ export function register(dataDir, body = {}) {
     .run(id, 'quizbook', 'member', 'active', now);
   const app = String(body.app || 'quizbook');
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-  const session = createSession(db, row, { app, deviceName: body.deviceName, ip: body.ip, userAgent: body.userAgent });
+  // issueToken === false：仅建账号，不创建设备会话、不签发 token（账号中心页面注册即此模式）。
+  if (body.issueToken === false) {
+    return { user: publicUser(db, row, app) };
+  }
+  const session = createSession(db, row, { app, source: 'password', deviceName: body.deviceName, ip: body.ip, userAgent: body.userAgent });
   const token = signToken(dataDir, { uid: id, name, sid: session.id, app, exp: Date.now() + TOKEN_TTL });
   return { token, user: publicUser(db, row, app) };
 }
@@ -244,6 +248,7 @@ export function login(dataDir, body = {}, meta = {}) {
   }
   const session = createSession(db, row, {
     app,
+    source: 'password',
     deviceName: body.deviceName || meta.deviceName,
     ip: meta.ip,
     userAgent: meta.userAgent,
@@ -252,15 +257,19 @@ export function login(dataDir, body = {}, meta = {}) {
   return { token, user: publicUser(db, row, app) };
 }
 
-function createSession(db, row, { app, deviceName, ip, userAgent }) {
+function createSession(db, row, { app, source, deviceName, ip, userAgent }) {
   const sid = crypto.randomBytes(16).toString('hex');
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
-  db.prepare(`INSERT INTO sessions(id, account_id, app_id, device_name, user_agent, ip, scope,
+  // 空设备名兜底为“未知设备”，避免会话列表出现空白设备名。
+  const name = String(deviceName || '').trim();
+  const deviceNameStored = name ? name.slice(0, 80) : '未知设备';
+  db.prepare(`INSERT INTO sessions(id, account_id, app_id, device_name, user_agent, ip, scope, grant_source,
       created_at, last_seen_at, expires_at, revoked_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,NULL)`)
-    .run(sid, row.id, app, String(deviceName || '').slice(0, 80), String(userAgent || '').slice(0, 200),
-      String(ip || '').slice(0, 80), null, nowIso, nowIso, new Date(now + SESSION_IDLE).toISOString());
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)`)
+    .run(sid, row.id, app, deviceNameStored, String(userAgent || '').slice(0, 200),
+      String(ip || '').slice(0, 80), null, source || 'password',
+      nowIso, nowIso, new Date(now + SESSION_IDLE).toISOString());
   return { id: sid };
 }
 
@@ -417,7 +426,8 @@ function sessionView(db, s) {
     accountName: account ? account.name : '',
     app: s.app_id,
     appName: app ? app.name : s.app_id,
-    deviceName: s.device_name || '',
+    deviceName: (s.device_name && s.device_name.trim()) ? s.device_name.trim() : '未知设备',
+    grantSource: s.grant_source || 'password',
     ip: s.ip || '',
     online,
     revoked: !!s.revoked_at,

@@ -796,16 +796,35 @@ public class MainActivity extends Activity {
             return o.toString();
         }
 
-        /** 统一账号服务地址（与主服务器同一 TLS 证书），供前端拼接 authorize 地址。 */
+        /** 统一账号服务地址：跟随当前服务器（scheme://host[:port]/auth/），供前端拼接 authorize 地址。 */
         @JavascriptInterface
         public String authBase() {
             JSONObject o = new JSONObject();
             try {
                 o.put("ok", true);
-                o.put("url", "https://106.15.195.54/auth/");
+                o.put("url", deriveAuthBase(server()));
             } catch (Exception ignored) {
             }
             return o.toString();
+        }
+
+        /** 从当前服务器地址推导统一账号基地址：忽略路径前缀；解析失败/为空时回退内置默认地址。 */
+        private String deriveAuthBase(String raw) {
+            final String fallback = "https://106.15.195.54/auth/";
+            if (raw == null || raw.trim().isEmpty()) return fallback;
+            try {
+                Uri u = Uri.parse(raw.trim());
+                String scheme = u.getScheme();
+                String host = u.getHost();
+                if (scheme == null || host == null) return fallback;
+                int port = u.getPort();
+                StringBuilder sb = new StringBuilder(scheme).append("://").append(host);
+                if (port != -1) sb.append(':').append(port);
+                sb.append("/auth/");
+                return sb.toString();
+            } catch (Exception e) {
+                return fallback;
+            }
         }
 
         @JavascriptInterface
