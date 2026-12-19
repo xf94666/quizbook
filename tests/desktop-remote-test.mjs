@@ -260,58 +260,58 @@ try {
   page = await openChrome(LOCAL);
   await page.click('[data-tab="me"]');
   await sleep(500);
+
+  // 我的页服务器状态行：只显示在线/离线 + 延迟，入口进服务器配置页
+  check('我的页服务器状态行进入配置页', await page.evalJs(`!!document.querySelector('[data-act="open-server-config"]')`));
+
+  // 进入登录页：无服务器地址输入框，只显示状态条（在线 · 延迟 / 离线）
   await page.click('[data-act="open-account-settings"]');
   await sleep(300);
-  await page.click('[data-act="open-auth"]');
-  check('桌面版登录页不再有服务器地址输入框', await page.waitFor(`!!document.getElementById('authName') && !document.getElementById('authServer')`));
+  await page.click('[data-act="open-account-switch"]');
+  await page.waitFor('!!document.querySelector(".switch-top")');
+  await page.click('[data-act="account-switch-add"]');
+  await page.waitFor('!!document.getElementById("authName")');
   const authInfo = await page.evalJs(`(() => ({
     topBack: !!document.querySelector('[data-act="auth-back"]'),
     noBrand: !document.querySelector('.auth-brand'),
-    serverLine: (document.querySelector('.auth-server-line') || {}).innerText || '',
+    noAddressInput: !document.getElementById('authServer'),
+    statusBar: !!document.getElementById('authServerStatus'),
+    refresh: !!document.querySelector('[data-act="auth-server-refresh"]'),
+    switch: !!document.querySelector('[data-act="auth-server-switch"]'),
     text: document.body.innerText
   }))()`);
-  check('桌面版登录页只留返回、当前服务器和账号密码表单', authInfo.topBack && authInfo.noBrand &&
-    !authInfo.text.includes('服务器只记最新指纹') && !authInfo.text.includes('先不登录') &&
-    authInfo.text.includes('登录或注册'), authInfo.text.slice(0, 200));
-  check('桌面版本机模式登录页显示当前服务器为本机服务', authInfo.serverLine.includes('本机服务'), authInfo.serverLine);
+  check('桌面版登录页无地址输入框，带状态条/刷新/切换', authInfo.topBack && authInfo.noBrand && authInfo.noAddressInput && authInfo.statusBar && authInfo.refresh && authInfo.switch, authInfo.text.slice(0, 200));
+  check('登录页不展示版本/服务器时间/已运行时长', !/服务器版本|服务器时间|已运行/.test(authInfo.text));
+  await sleep(700);
+  const statusText = await page.evalJs(`(document.querySelector('#authServerStatus .auth-server-status-text') || {}).innerText || ''`);
+  check('登录页状态条显示在线 + 延迟 或 离线', /在线 · \d+ ms|离线/.test(statusText), statusText);
   await page.shot('desktop-remote-login.png');
 
-  await page.click('[data-act="auth-back"]');
-  await sleep(300);
-  check('桌面版登录页左上角返回账号设置', await page.evalJs(`!document.querySelector('.auth-wrap') && !!document.querySelector('[data-act="account-settings-back"]')`));
-  await page.click('[data-act="account-settings-back"]');
-  await sleep(300);
+  // 进入服务器配置页，添加远端服务器并选中（选中后重载到远端对应登录态）
+  await page.click('[data-act="auth-server-switch"]');
+  await page.waitFor(`!!document.querySelector('.server-list')`);
+  await page.evalJs(`(() => {
+    document.getElementById('serverNameInput').value = '远端';
+    document.getElementById('serverUrlInput').value = ${JSON.stringify(REMOTE)};
+    document.querySelector('[data-act="server-add"]').click();
+    return true;
+  })()`);
+  await page.waitFor(`!!document.querySelector('.server-item[data-server-id]')`);
+  await sleep(800);
+  const remoteItemId = await page.evalJs(`(() => { const it = Array.from(document.querySelectorAll('.server-item')).find((x) => { const u = x.querySelector('.server-url'); return u && u.innerText.includes('127.0.0.1:${REMOTE_PORT}'); }); return it ? it.getAttribute('data-server-id') : ''; })()`);
+  check('列表里出现远端服务器条目', !!remoteItemId, remoteItemId);
+  await page.evalJs(`(() => { document.querySelector('[data-act="server-select"][data-server-id="${remoteItemId}"]').click(); return true; })()`);
+  await page.waitFor(`window.__QB_DESKTOP && window.__QB_DESKTOP.server === '${REMOTE}'`, 12000);
 
-  // 在「我的 → 服务器状态」中添加并连接远端服务器
-  await page.click('[data-act="open-server-status"]');
-  check('桌面版服务器状态弹窗可添加服务器', await page.waitFor(`!document.getElementById('modal').classList.contains('hidden') && !!document.getElementById('serverNewUrl')`), await page.evalJs('document.getElementById("modal").innerText.slice(0,300)'));
-  await page.evalJs(`(() => { document.getElementById('serverNewUrl').value = '127.0.0.1:${REMOTE_PORT}'; return true; })()`);
-  await page.click('#modal [data-act="server-add-connect"]');
-  const connected = await page.waitFor(`(() => {
-    try {
-      const d = window.__QB_DESKTOP || {};
-      const stored = JSON.parse(localStorage.getItem('qb.servers.v1') || '[]');
-      const modal = document.getElementById('modal');
-      const text = modal ? modal.innerText : '';
-      return d.server === ${JSON.stringify(REMOTE)} && stored.some((x) => x.url === ${JSON.stringify(REMOTE)}) && text.includes(${JSON.stringify(REMOTE)}) && text.includes('当前');
-    } catch (e) { return false; }
-  })()`, 9000);
-  const serverState = await page.evalJs(`(() => ({
-    cfg: window.__QB_DESKTOP ? window.__QB_DESKTOP.server : '',
-    modal: document.getElementById('modal') ? document.getElementById('modal').innerText : '',
-    stored: JSON.parse(localStorage.getItem('qb.servers.v1') || '[]')
-  }))()`);
-  check('桌面版通过服务器状态保存并连接远端服务器', connected && serverState.cfg === REMOTE &&
-    serverState.stored.some((x) => x.url === REMOTE) && serverState.modal.includes(REMOTE) && serverState.modal.includes('当前'),
-    JSON.stringify({ cfg: serverState.cfg, urls: serverState.stored.map((x) => x.url) }));
-  await page.click('#modal [data-act="close-modal"]');
+  // 选中远端后回到登录页注册 deskone
+  await page.click('[data-tab="me"]');
   await sleep(300);
-
   await page.click('[data-act="open-account-settings"]');
   await sleep(300);
-  await page.click('[data-act="open-auth"]');
-  check('连接远端后登录页仍只填账号密码', await page.waitFor(`!!document.getElementById('authName') && !document.getElementById('authServer') && (document.querySelector('.auth-server-line') || {}).innerText.includes('127.0.0.1:${REMOTE_PORT}')`), await page.evalJs('document.body.innerText.slice(0,200)'));
-
+  await page.click('[data-act="open-account-switch"]');
+  await page.waitFor('!!document.querySelector(".switch-top")');
+  await page.click('[data-act="account-switch-add"]');
+  await page.waitFor('!!document.getElementById("authName")');
   await page.evalJs(`(() => {
     document.querySelector('[data-act="auth-mode"][data-mode="register"]').click();
     const n = document.getElementById('authName'); n.value = 'deskone';
@@ -322,15 +322,14 @@ try {
     return true;
   })()`);
   const entered = await page.waitFor(`!document.body.classList.contains('auth-mode') && document.getElementById('sideUserName').innerText === 'deskone'`, 15000);
-  check('桌面版连接远端服务器后注册并进入应用', entered, await page.evalJs('document.body.innerText.slice(0,200)'));
+  check('切到远端后注册并进入应用', entered, await page.evalJs('document.body.innerText.slice(0,200)'));
+  const scope = encodeURIComponent(REMOTE);
   const state = await page.evalJs(`(() => ({
     cfg: window.__QB_DESKTOP ? window.__QB_DESKTOP.server : '',
-    servers: JSON.parse(localStorage.getItem('qb.servers.v1') || '[]'),
     accounts: JSON.parse(localStorage.getItem('qb.accounts.v1') || '[]'),
-    token: (() => { try { return JSON.parse(localStorage.getItem('qb.auth') || 'null').token || ''; } catch (e) { return ''; } })()
+    token: (() => { try { const a = JSON.parse(localStorage.getItem('qb.auth') || 'null'); if (a && a.token) return a.token; const k = 'qb.auth@' + ${JSON.stringify(scope)}; return (JSON.parse(localStorage.getItem(k) || 'null') || {}).token || ''; } catch (e) { return ''; } })()
   }))()`);
   check('桌面版保存远端地址到配置', state.cfg === REMOTE, state.cfg);
-  check('桌面版服务器列表保留远端地址', state.servers.some((x) => x.url === REMOTE), JSON.stringify(state.servers.map((x) => x.url)));
   check('桌面版保存的账号记录带远端地址', state.accounts.some((a) => a.name === 'deskone' && a.server === REMOTE), JSON.stringify(state.accounts.map((a) => ({ name: a.name, server: a.server }))));
   // 写一条记录，检查账号数据确实写到按远端服务器隔离的键里
   await page.click('[data-tab="records"]');

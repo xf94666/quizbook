@@ -116,12 +116,14 @@ try {
     })()`);
   };
 
-  // 注册第一个账号 acc1
+  // 注册第一个账号 acc1：我的 → 账号设置 → 切换账号 → 添加或注册新账号
   await click('#tabs [data-tab="me"]');
   await sleep(300);
   await click('[data-act="open-account-settings"]');
   await sleep(300);
-  await click('[data-act="open-auth"]');
+  await click('[data-act="open-account-switch"]');
+  await waitFor('!!document.querySelector(".switch-top")');
+  await click('[data-act="account-switch-add"]');
   await waitFor('!!document.getElementById("authName")');
   await uiRegister('acc1');
   check('注册 acc1 后进入主界面', await waitFor(`!document.body.classList.contains('auth-mode') && !!document.querySelector('[data-tab="files"]')`));
@@ -188,10 +190,10 @@ try {
   const left = await evalJs(`JSON.parse(localStorage.getItem('qb.accounts.v1') || '[]').map(x => x.name)`);
   check('移除 acc2 后只保留 acc1', Array.isArray(left) && left.length === 1 && left[0] === 'acc1', JSON.stringify(left));
 
-  // 从切换页返回账号设置，退出登录会移除当前账号凭据
-  await click('[data-act="account-switch-back"]');
+  // 当前账号详情页退出登录，会移除当前账号凭据
+  await evalJs(`(() => { const row = document.querySelector('.account-row.current[data-act="account-detail"]'); if (!row) throw new Error('account detail row missing'); row.click(); return true; })()`);
   await waitFor('!!document.querySelector("[data-act=\\"logout\\"]")');
-  check('切换页返回账号设置页', (await body()).includes('账号设置') && await evalJs(`!!document.querySelector('.switch-top')`));
+  check('进入当前账号详情页', (await body()).includes('账号详情') && await evalJs(`!!document.querySelector('[data-act="account-detail-back"]')`));
   await click('[data-act="logout"]');
   await waitFor('!!document.querySelector("[data-act=\\"logout-confirm\\"]")');
   await click('[data-act="logout-confirm"]');

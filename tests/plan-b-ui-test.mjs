@@ -1,4 +1,4 @@
-// 方案 B 界面回归：画板占位入口、账号安全占位入口、服务器状态弹窗、拖入文件。
+// 方案 B 界面回归：画板占位入口、账号设置精简、服务器配置整页、拖入文件。
 // 跑法：node tests/plan-b-ui-test.mjs
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -139,29 +139,34 @@ try {
   check('拖入后悬浮层隐藏', await waitFor(`document.getElementById('dropOverlay').classList.contains('hidden')`));
   check('拖入的文件进入资料列表', await waitFor(`/拖入测试/.test(document.getElementById('view').innerText)`, 12000), (await evalJs('document.getElementById("view").innerText')).slice(0, 300));
 
-  // 3. 我的页：服务器状态
+  // 3. 我的页：服务器状态行 → 服务器配置整页
   await evalJs(`document.querySelector('#tabs [data-tab="me"]').click()`);
   await sleep(450);
-  check('我的页有服务器状态入口', await evalJs(`!!document.querySelector('[data-act="open-server-status"]')`));
-  await click('[data-act="open-server-status"]');
-  check('服务器状态显示在线', await waitFor(`!document.getElementById('modal').classList.contains('hidden') && /服务器状态/.test(document.getElementById('modal').innerText) && /在线/.test(document.getElementById('modal').innerText)`), await modalText());
-  await click('#modal [data-act="server-status-refresh"]');
-  check('重新检查仍显示在线', await waitFor(`/在线/.test(document.getElementById('modal').innerText) && /重新检查/.test(document.getElementById('modal').innerText)`), await modalText());
-  await click('#modal [data-act="close-modal"]');
-  check('关闭服务器状态弹窗', await waitFor(`document.getElementById('modal').classList.contains('hidden')`));
+  check('我的页有服务器入口', await evalJs(`!!document.querySelector('[data-act="open-server-config"]')`));
+  const serverRowText = await evalJs(`(() => { const r = document.querySelector('[data-act="open-server-config"]'); return r ? r.innerText : ''; })()`);
+  check('状态行只显示在线/离线 + 延迟，无版本/时间/运行时长',
+    /在线 · \d+ ms|离线/.test(serverRowText) && !/服务器版本|服务器时间|已运行/.test(serverRowText), serverRowText);
+  await click('[data-act="open-server-config"]');
+  check('进入服务器配置整页', await waitFor(`!!document.querySelector('#serverConfigPage[data-page="server-config"]')`));
+  await click('[data-act="server-config-back"]');
+  await waitFor(`!document.getElementById('serverConfigPage')`);
 
-  // 4. 账号设置：登录设备 / 多步认证占位入口
+  // 4. 账号设置：只剩用户名 + 切换账号；改密/退出在账号详情
   await click('.me-card[data-act="open-account-settings"]');
   await waitFor(`/账号设置/.test(document.getElementById('view').innerText)`);
-  check('账号设置有登录设备和多步认证入口',
-    await evalJs(`!!document.querySelector('[data-act="open-devices-placeholder"]') && !!document.querySelector('[data-act="open-mfa-placeholder"]') && /账号安全/.test(document.getElementById('view').innerText)`));
-  await click('[data-act="open-devices-placeholder"]');
-  check('点登录设备出现功能暂未实现', await waitFor(`!document.getElementById('modal').classList.contains('hidden') && /功能暂未实现/.test(document.getElementById('modal').innerText) && /登录设备/.test(document.getElementById('modal').innerText)`), await modalText());
-  await click('#modal [data-act="close-modal"]');
-  check('关闭后仍留在账号设置', await waitFor(`document.getElementById('modal').classList.contains('hidden') && /账号设置/.test(document.getElementById('view').innerText)`));
-  await click('[data-act="open-mfa-placeholder"]');
-  check('点多步认证出现功能暂未实现', await waitFor(`!document.getElementById('modal').classList.contains('hidden') && /功能暂未实现/.test(document.getElementById('modal').innerText) && /多步认证/.test(document.getElementById('modal').innerText)`), await modalText());
-  await click('#modal [data-act="close-modal"]');
+  const settingsText = await evalJs('document.getElementById("view").innerText');
+  check('账号设置只有用户名和切换账号，无改密/退出/登录注册/账号安全',
+    settingsText.includes('用户名') && settingsText.includes('切换账号') &&
+    !settingsText.includes('修改密码') && !settingsText.includes('退出登录') &&
+    !settingsText.includes('登录或注册') && !settingsText.includes('账号安全'), settingsText.slice(0, 240));
+  await click('[data-act="open-account-switch"]');
+  await waitFor('!!document.querySelector(".switch-top")');
+  await evalJs(`(() => { const row = document.querySelector('.account-row.current[data-act="account-detail"]'); if (!row) throw new Error('detail row missing'); row.click(); return true; })()`);
+  check('进入当前账号详情页', await waitFor(`/账号详情/.test(document.body.innerText) && !!document.querySelector('[data-act="account-detail-back"]')`));
+  const detailText = await evalJs('document.getElementById("view").innerText');
+  check('详情页有修改密码和退出登录入口',
+    detailText.includes('修改密码') && detailText.includes('退出登录') &&
+    await evalJs(`!!document.querySelector('[data-act="open-change-password"]') && !!document.querySelector('[data-act="logout"]')`));
 
   check('页面无运行时异常', errors.length === 0, errors.join(' | '));
   const failed = checks.filter((c) => !c[1]);
