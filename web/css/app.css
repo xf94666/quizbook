@@ -504,6 +504,7 @@ textarea.text:focus { border-color: var(--green); }
 .auth-label .text { margin-top: 6px; }
 .auth-input { height: 46px; font-size: 15px; }
 .auth-submit { width: 100%; height: 46px; margin-top: 16px; font-size: 15px; border-radius: 12px; }
+.auth-unified { width: 100%; height: 46px; margin-top: 10px; border-radius: 12px; font-size: 15px; font-weight: 500; }
 .auth-skip { width: 100%; height: 44px; margin-top: 10px; border-radius: 12px; font-size: 14px; }
 .auth-server {
   display: flex; justify-content: space-between; gap: 8px; align-items: center;
@@ -840,6 +841,7 @@ main#view { flex: 1; width: 100%; max-width: none; margin: 0; padding: 0 18px ca
 .auth-input { height: 44px; border-radius: 8px; border: 1px solid var(--line); font-size: 14.5px; }
 .auth-input:focus { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
 .auth-submit { width: 100%; height: 44px; margin-top: 22px; font-size: 14px; border-radius: 8px; }
+.auth-unified { width: 100%; height: 44px; margin-top: 10px; font-size: 14px; font-weight: 500; border-radius: 8px; }
 .auth-switch { background: #f4f7fb; border-radius: 8px; margin-bottom: 16px; }
 .auth-switch button { height: 34px; border-radius: 6px; font-size: 12.5px; }
 .auth-alert { border-radius: 8px; }
