@@ -11,6 +11,10 @@ param(
   [switch]$AllowGenerateKeystore
 )
 
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+  throw 'android\build.ps1 需要 PowerShell 7 (pwsh) 运行；不要用 Windows PowerShell 5.1。'
+}
+
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $proj = Split-Path $root -Parent

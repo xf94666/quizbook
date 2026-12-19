@@ -65,6 +65,7 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 收工前按 `verification-before-completion` 的证据标准自检：没有本次实际运行的新鲜输出，不宣称「已修复/已测试/全部通过」；汇报按「需求 → 实际验证方式/结果 → 未验证项及原因」列出证据，不把部分验证说成全部通过。
 - 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI（本机依赖见 `.local/dev-local.md`）；不要向 CI 加入依赖本机绝对路径的测试。
+- CI 的语法检查自动覆盖 `web/`（排除 `vendor/`）、`server/`、`tools/`、`tests/` 下的 JS/MJS；测试步骤自动发现 `tests/*-test.mjs`，只排除本机依赖测试（`ui-test-local.mjs`、`lan-ui-test.mjs`、`lanzhen-lan.mjs`、`sync-ui-test.mjs`）。新增可移植测试无需再手工加入清单。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
 - GitHub Actions 必过检查名为 `verify`；`main` 受规则集保护，必须走 PR，不能直接 push 或本地直接合并。
 
