@@ -17,6 +17,7 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
         </intent>
+        <package android:name="com.unified.authcenter" />
     </queries>
 
     <application
@@ -58,6 +59,13 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/markdown" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="quizbook" android:host="auth" android:pathPrefix="/callback" />
             </intent-filter>
 
             <intent-filter>

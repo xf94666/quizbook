@@ -28,8 +28,9 @@ jobs:
       - name: Syntax check
         shell: pwsh
         run: |
-          $files = @('web/js/app.js', 'web/js/net.js', 'server/server.js')
-          $files += Get-ChildItem 'server/lib' -Filter '*.js' | ForEach-Object { $_.FullName }
+          $files = @()
+          $files += Get-ChildItem 'web' -Recurse -Filter '*.js' | Where-Object { $_.FullName -notmatch '\\vendor\\' } | ForEach-Object { $_.FullName }
+          $files += Get-ChildItem 'server' -Recurse -Filter '*.js' | ForEach-Object { $_.FullName }
           $files += Get-ChildItem 'tools' -Filter '*.mjs' | ForEach-Object { $_.FullName }
           $files += Get-ChildItem 'tests' -Filter '*.mjs' | ForEach-Object { $_.FullName }
           foreach ($f in $files) {
@@ -41,36 +42,26 @@ jobs:
       - name: Server tests
         shell: pwsh
         run: |
-          $tests = @(
-            'auth-restore-test.mjs',
-            'account-password-test.mjs',
-            'admin-test.mjs',
-            'security-test.mjs',
-            'sync-test.mjs',
-            'feedback-test.mjs',
-            'feedback-cli-test.mjs',
-            'health-test.mjs',
-            'version-consistency-test.mjs'
-          )
+          # 依赖本机路径/ADB/固定 Chrome 配置的测试不进入 CI；其余 tests/*-test.mjs 自动发现。
+          $localOnly = @('ui-test-local.mjs', 'lan-ui-test.mjs', 'lanzhen-lan.mjs', 'sync-ui-test.mjs')
+          $tests = Get-ChildItem 'tests' -Filter '*-test.mjs' |
+            Where-Object { $localOnly -notcontains $_.Name -and $_.Name -notmatch '-ui-test\.mjs$' -and $_.Name -ne 'desktop-remote-test.mjs' } |
+            Sort-Object Name
           foreach ($t in $tests) {
-            Write-Host "=== $t ==="
-            node "tests/$t"
+            Write-Host "=== $($t.Name) ==="
+            node $t.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
 
       - name: UI tests
         shell: pwsh
         run: |
-          $tests = @(
-            'feedback-ui-test.mjs',
-            'admin-ui-test.mjs',
-            'account-ui-test.mjs',
-            'account-switch-ui-test.mjs',
-            'desktop-remote-test.mjs',
-            'plan-b-ui-test.mjs'
-          )
+          $localOnly = @('ui-test-local.mjs', 'lan-ui-test.mjs', 'lanzhen-lan.mjs', 'sync-ui-test.mjs')
+          $tests = Get-ChildItem 'tests' -Filter '*-test.mjs' |
+            Where-Object { $localOnly -notcontains $_.Name -and ($_.Name -match '-ui-test\.mjs$' -or $_.Name -eq 'desktop-remote-test.mjs') } |
+            Sort-Object Name
           foreach ($t in $tests) {
-            Write-Host "=== $t ==="
-            node "tests/$t"
+            Write-Host "=== $($t.Name) ==="
+            node $t.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }

@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
     private Updater updater;
     private View mask;
     private ValueCallback<Uri[]> fileCallback;
+    private String pendingAuthCallback;
+    private boolean pageReady = false;
     private LanServer lanServer;
     private LanDiscovery lanDiscovery;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -239,6 +241,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 hideMask();
+                pageReady = true;
+                flushPendingAuthCallback();
             }
 
             @Override
@@ -455,6 +459,18 @@ public class MainActivity extends Activity {
         if (intent == null) return;
         String action = intent.getAction();
         if (action == null) return;
+
+        // 统一登录回跳深链：quizbook://auth/callback?... 优先交给登录桥接，不当成分享文件导入。
+        if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
+            Uri d = intent.getData();
+            if ("quizbook".equals(d.getScheme()) && "auth".equals(d.getHost())) {
+                String p = d.getPath();
+                if (p != null && p.startsWith("/callback")) {
+                    deliverAuthCallback(d.toString());
+                    return;
+                }
+            }
+        }
         if (!Intent.ACTION_SEND.equals(action)
                 && !Intent.ACTION_SEND_MULTIPLE.equals(action)
                 && !Intent.ACTION_VIEW.equals(action)) {
@@ -504,6 +520,25 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** 统一登录回跳：保存回调 URL，页面就绪后注入前端；未就绪则等 onPageFinished 中补发。 */
+    private void deliverAuthCallback(String url) {
+        pendingAuthCallback = url;
+        if (web != null && pageReady) flushPendingAuthCallback();
+    }
+
+    private void flushPendingAuthCallback() {
+        if (pendingAuthCallback == null || web == null) return;
+        final String url = pendingAuthCallback;
+        pendingAuthCallback = null;
+        try {
+            String js = "window.__qbUnifiedAuthCallback && window.__qbUnifiedAuthCallback("
+                    + JSONObject.quote(url) + ")";
+            web.evaluateJavascript(js, null);
+        } catch (Exception e) {
+            Log.w(TAG, "auth callback inject failed: " + e.getMessage());
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -683,6 +718,114 @@ public class MainActivity extends Activity {
 
     // ── 与网页的桥 ──────────────────────────────────────────
     private class Bridge {
+
+        /** 是否已安装「统一账号」独立 App。 */
+        @JavascriptInterface
+        public String hasAuthCenterApp() {
+            JSONObject o = new JSONObject();
+            try {
+                boolean installed;
+                try {
+                    getPackageManager().getPackageInfo("com.unified.authcenter", 0);
+                    installed = true;
+                } catch (PackageManager.NameNotFoundException e) {
+                    installed = false;
+                }
+                o.put("ok", true);
+                o.put("installed", installed);
+            } catch (Exception e) {
+                try {
+                    o.put("ok", false);
+                    o.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+                } catch (Exception ignored) {
+                }
+            }
+            return o.toString();
+        }
+
+        /** 打开统一登录：优先独立 App，未安装或启动失败则回退系统浏览器。 */
+        @JavascriptInterface
+        public String startUnifiedAuth(String appUrl, String browserUrl) {
+            JSONObject o = new JSONObject();
+            boolean appInstalled;
+            try {
+                getPackageManager().getPackageInfo("com.unified.authcenter", 0);
+                appInstalled = true;
+            } catch (Exception e) {
+                appInstalled = false;
+            }
+
+            if (appInstalled && appUrl != null && !appUrl.trim().isEmpty()) {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(appUrl.trim()));
+                    i.setPackage("com.unified.authcenter");
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    o.put("ok", true);
+                    o.put("via", "app");
+                    return o.toString();
+                } catch (Exception e) {
+                    Log.w(TAG, "start auth app failed: " + e.getMessage());
+                }
+            }
+
+            if (browserUrl != null && !browserUrl.trim().isEmpty()) {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(browserUrl.trim()));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    o.put("ok", true);
+                    o.put("via", "browser");
+                    return o.toString();
+                } catch (Exception e) {
+                    Log.w(TAG, "open auth browser failed: " + e.getMessage());
+                    try {
+                        o.put("ok", false);
+                        o.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+                    } catch (Exception ignored) {
+                    }
+                    return o.toString();
+                }
+            }
+
+            try {
+                o.put("ok", false);
+                o.put("error", "no url available");
+            } catch (Exception ignored) {
+            }
+            return o.toString();
+        }
+
+        /** 统一账号服务地址：跟随当前服务器（scheme://host[:port]/auth/），供前端拼接 authorize 地址。 */
+        @JavascriptInterface
+        public String authBase() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("ok", true);
+                o.put("url", deriveAuthBase(server()));
+            } catch (Exception ignored) {
+            }
+            return o.toString();
+        }
+
+        /** 从当前服务器地址推导统一账号基地址：忽略路径前缀；解析失败/为空时回退内置默认地址。 */
+        private String deriveAuthBase(String raw) {
+            final String fallback = "https://auth.example.com/auth/";
+            if (raw == null || raw.trim().isEmpty()) return fallback;
+            try {
+                Uri u = Uri.parse(raw.trim());
+                String scheme = u.getScheme();
+                String host = u.getHost();
+                if (scheme == null || host == null) return fallback;
+                int port = u.getPort();
+                StringBuilder sb = new StringBuilder(scheme).append("://").append(host);
+                if (port != -1) sb.append(':').append(port);
+                sb.append("/auth/");
+                return sb.toString();
+            } catch (Exception e) {
+                return fallback;
+            }
+        }
 
         @JavascriptInterface
         public String lanStart(int port) {
