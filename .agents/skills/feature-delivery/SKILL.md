@@ -15,7 +15,7 @@ description: 新需求、新功能、做一个东西、改造、改一下行为�
 
 ## 阶段 0：实时进度（agent-progress-monitor）
 
-1. 任务预计超过 30 秒即按 `agent-progress-monitor` 技能写进度文件 `C:\Users\lenovo\AppData\Local\Doubao\agent-monitor\tasks\<taskId>.json`；先探活进度服务，不通再按该技能拉起。
+1. 任务预计超过 30 秒即按 `agent-progress-monitor` 技能写进度文件 `D:\Code\Project\vibe\agent-monitor\tasks\<taskId>.json`；先探活进度服务，不通再按该技能拉起。
 2. 开工先写 3–6 个粗步骤，至少体现「需求分析 / 方案设计 / 并行实现 / 验收」；标题写用户能看懂的可验证动作，动词开头，一条一件事。
 3. 派发子代理之前，先把它负责的切片拆成 2–5 条子步骤写入（带 `parent`、`agent`、`pending`）；耗时较长的浏览器/设备/远端验收任务也要拆阶段步骤。
 4. 每个步骤必须带 `tags` 和规模输入：`files` / `lines` 数字，或 `scope`（tiny|small|medium|large|xlarge）与 `complexity`（0.5–3）。

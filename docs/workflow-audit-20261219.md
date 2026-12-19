@@ -16,7 +16,7 @@
 | 证据（修复前行号） | 事实 | 权威依据 |
 | --- | --- | --- |
 | `.agents/skills/fast-parallel/SKILL.md:52`（旧） | 要求「每个叶子步骤开工/拆分时必须写 `estimateMin`」 | `.agents/skills/agent-progress-monitor/SKILL.md:37,59`：不要凭感觉写 `estimateMin`，由 `tags` + 规模输入经 `estimate.mjs` 公式生成 |
-| `.agents/skills/agent-progress-monitor/SKILL.md:42`（旧） | 「进行中环中心=剩余 ETA，已完成环中心=实际用时」 | `C:\Users\lenovo\AppData\Local\Doubao\agent-monitor\index.html:690-695`：环心固定为「总进度 XX%」，四段进度环（已完成/正在做/阻塞/待做）；`706-707` 环下显示 已完成/共/剩余 分钟 |
+| `.agents/skills/agent-progress-monitor/SKILL.md:42`（旧） | 「进行中环中心=剩余 ETA，已完成环中心=实际用时」 | `D:\Code\Project\vibe\agent-monitor\index.html:690-695`：环心固定为「总进度 XX%」，四段进度环（已完成/正在做/阻塞/待做）；`706-707` 环下显示 已完成/共/剩余 分钟 |
 | `.agents/skills/agent-progress-monitor/SKILL.md:45`（旧） | 「页面环中心显示剩余 ETA」 | `monitor.mjs:711-717`：`currentEstimateMin = 已用 + 剩余`，`remainingMin` 为剩余关键路径估计；环心展示进度百分比 |
 | `.agents/skills/quizbook-dev/SKILL.md:23`（旧） | 触发词只写「全速并行 / 极速模式 / 开满子代理」 | `AGENTS.md:16` 与 `fast-parallel/SKILL.md:9`：用户消息只要出现「并行」两个字就启用 |
 | `.local/dev-local.md:12-15`（旧） | 触发词同样只写「全速并行」；第 23 行进度字段写 `agent/percent/details/updatedAt`、`peek_task_progress` | `agent-progress-monitor` 契约：`title/project/conversation/status/summary/steps[]/history[]`，不写时间字段与 `estimateMin` |

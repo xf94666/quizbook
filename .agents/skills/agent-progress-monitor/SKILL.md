@@ -6,7 +6,7 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 # Agent 实时进度窗口
 
 ## 固定位置与启动
-- 工具与数据：`C:\Users\lenovo\AppData\Local\Doubao\agent-monitor`（`monitor.mjs`、`index.html`、`tasks\`、`profile\`）。
+- 工具与数据：`D:\Code\Project\vibe\agent-monitor`（`monitor.mjs`、`index.html`、`tasks\`、`profile\`）。
 - 窗口是 Chrome/Edge `--app` 打开的 `http://127.0.0.1:18741/`，页面每 2 秒读 `/api/state`；服务端每次读取 `tasks\*.json`。写文件即显示，不需要操作窗口。
 - 窗口日常常开：先 GET `/api/health` 探活，通则直接写 JSON；不通则用守护脚本 `powershell -NoProfile -ExecutionPolicy Bypass -File D:\Code\Project\vibe\test\.local\monitor-guard.ps1`（不健康自动后台拉起；加 `-EnsureWindow` 在无窗口心跳时重新弹窗）。强制重启用 `.local\restart-monitor-window.ps1`（主代理统一执行）。不写 JSON 就不会显示。
 
@@ -42,7 +42,7 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 - 页面卡片不重复显示时间：每张卡只保留 开始 / 当前或完成时间 / 已用或实际用时 / 预估总时长 文字事实；总进度环只承担一个核心信息——按叶子步骤预估时间加权的四段进度（已完成绿 / 正在做蓝 / 阻塞红 / 待做黄），环心固定显示“总进度 XX%”，环下显示“已完成 / 共 / 剩余”分钟与图例；实际用时为空显示“实际未知”，低置信/补估/暂无预估/实际未知都是正常标注，不要改成 0 或留空。
 - 标题写用户能看懂的可验证动作，动词开头，一条只写一件事；不写百分比，页面自动算。
 - `history` 只记关键事件（写 `text` 即可，`time` 可省略），最新放最后，保留 5–8 条。任务顶层 `tags` 可省略：服务端会从步骤 tags 自动汇总推断（tasks[].tagsInferred=true），写了更好。
-- 估时/剩余口径（服务端计算，页面展示）：5 类 `dev 开发实现 / verify 测试验收 / docs 文档整理 / ops 运维执行 / investigate 排查清理`（+ `general` 兜底），每类参数是“实际用时基准 × 规模”的公式同口径估计，历史样本少时向先验收缩并标注 `estimateConfidence=low`；`initialEstimateMin` 是首次看到任务时的总估（不再改变，用于追溯拆步骤造成的跳动），`currentEstimateMin` = 已用 + 剩余，`remainingMin` = 未完成叶子步骤的校准估计关键路径 + 协调余量（不再用“总估 − 已用”）。页面环心显示“总进度 XX%”（按叶子步骤预估加权四段），剩余分钟显示在环下说明；低置信会标 `低置信`——不要对用户宣称估时很准。需要单独估一个步骤/任务时可调用 `node "C:\Users\lenovo\AppData\Local\Doubao\agent-monitor\estimate.mjs" --scope step --lines 80 --files 1 --tags browser`（或 `GET /api/estimate?...`）。
+- 估时/剩余口径（服务端计算，页面展示）：5 类 `dev 开发实现 / verify 测试验收 / docs 文档整理 / ops 运维执行 / investigate 排查清理`（+ `general` 兜底），每类参数是“实际用时基准 × 规模”的公式同口径估计，历史样本少时向先验收缩并标注 `estimateConfidence=low`；`initialEstimateMin` 是首次看到任务时的总估（不再改变，用于追溯拆步骤造成的跳动），`currentEstimateMin` = 已用 + 剩余，`remainingMin` = 未完成叶子步骤的校准估计关键路径 + 协调余量（不再用“总估 − 已用”）。页面环心显示“总进度 XX%”（按叶子步骤预估加权四段），剩余分钟显示在环下说明；低置信会标 `低置信`——不要对用户宣称估时很准。需要单独估一个步骤/任务时可调用 `node "D:\Code\Project\vibe\agent-monitor\estimate.mjs" --scope step --lines 80 --files 1 --tags browser`（或 `GET /api/estimate?...`）。
 - 节点必写（硬要求）：开工、拆分、开始/完成一步、卡住、收尾、无法继续时都必须立即写盘；不能只写初始计划后长期不更新，也不能等最后凭记忆补。
 - 不改别人的任务文件；不把本机路径、任务文件或截图提交进业务仓库；记录失败不阻塞开发。
 
