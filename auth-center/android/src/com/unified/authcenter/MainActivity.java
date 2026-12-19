@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.net.http.SslError;
@@ -486,10 +487,25 @@ public class MainActivity extends Activity {
 
             TextView status = new TextView(this);
             String st = e.status == null ? "" : e.status;
-            status.setText(st.isEmpty() ? "未检测" : st);
-            status.setTextColor(st.contains("离线") || st.contains("证书") ? 0xFFE07A5F : 0xFF7FC98B);
+            boolean online = st.endsWith(" ms") || st.startsWith("在线");
+            boolean bad = st.contains("离线") || st.contains("证书");
+            status.setText(st.isEmpty() ? "未检测" : (online && st.endsWith(" ms") ? "在线 · " + st : st));
+            status.setTextColor(bad ? 0xFFE07A5F : (online ? 0xFF7FC98B : 0xFF9DB2C4));
             status.setTextSize(12);
-            left.addView(status);
+
+            LinearLayout statusRow = new LinearLayout(this);
+            statusRow.setOrientation(LinearLayout.HORIZONTAL);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
+            View dot = new View(this);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(bad ? 0xFFEF4444 : (online ? 0xFF22C55E : 0xFF9CA3AF));
+            dot.setBackground(dotBg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+            dotLp.rightMargin = dp(6);
+            statusRow.addView(dot, dotLp);
+            statusRow.addView(status);
+            left.addView(statusRow);
 
             row.addView(left);
 
