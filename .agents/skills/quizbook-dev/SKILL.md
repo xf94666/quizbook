@@ -63,8 +63,9 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 验证分层：改动后先跑定向快速检查，提交前跑相关完整回归；用户路径可用 `.agents/skills/verify-quizbook/SKILL.md` 的真实 UI 驱动与证据目录（`drive server|files|records|account`）。没有对应配方时先用 `click`/`eval`/`shot` 驱动，再把该功能补成 `features/*.md` 和 `drive` 配方，不能只测最方便的一个入口。
 - 涉及 Android 或发版时，必须用当前提交打出的正式签名 APK 安装到真机，按 `.agents/skills/verify-quizbook/features/android.md` 核对版本、签名并实测原生入口（服务器入口随分支代际不同：main 原生壳在登录页 `#authServer`；multi-server 已移入「我的 → 服务器状态」弹窗 `#serverNewUrl` 及连接/移除动作，另有服务器状态弹窗）；**不得用部署网页、无头 Chrome、或向 `localStorage` 注入 token 代替 APK 真机验证**。
 - 收工前按 `verification-before-completion` 的证据标准自检：没有本次实际运行的新鲜输出，不宣称「已修复/已测试/全部通过」；汇报按「需求 → 实际验证方式/结果 → 未验证项及原因」列出证据，不把部分验证说成全部通过。
-- 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
+- 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`、`preview-mobile-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI（本机依赖见 `.local/dev-local.md`）；不要向 CI 加入依赖本机绝对路径的测试。
+- 本机手机预览：改网页界面或弹窗后运行 `node tools/preview-mobile.mjs`（本机服务 + Chrome/Edge 手机视口与触控，关闭窗口自动停服务），自检用 `node tests/preview-mobile-test.mjs`；它不包含 `window.Native` 原生桥接，原生能力仍需 Android 模拟器 `qb33` 或真机验证。
 - CI 的语法检查自动覆盖 `web/`（排除 `vendor/`）、`server/`、`tools/`、`tests/` 下的 JS/MJS；测试步骤自动发现 `tests/*-test.mjs`，只排除本机依赖测试（`ui-test-local.mjs`、`lan-ui-test.mjs`、`lanzhen-lan.mjs`、`sync-ui-test.mjs`）。新增可移植测试无需再手工加入清单。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
 - GitHub Actions 必过检查名为 `verify`；`main` 受规则集保护，必须走 PR，不能直接 push 或本地直接合并。
