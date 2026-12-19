@@ -5,7 +5,7 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 
 # QuizBook 开发规范
 
-适用于 `xf94666/test`（QuizBook / 资料与记录）。通用安全红线见用户级 `dev-change-workflow`；本机路径、keystore/证书指纹、构建命令与工具注意事项的唯一权威是主仓库根目录的 `.local/dev-local.md`（被 `.gitignore` 忽略，不提交 Git），本 Skill 不重复这些本机细节。
+适用于 `xf94666/quizbook`（QuizBook / 资料与记录）。通用安全红线见用户级 `dev-change-workflow`；本机路径、keystore/证书指纹、构建命令与工具注意事项的唯一权威是主仓库根目录的 `.local/dev-local.md`（被 `.gitignore` 忽略，不提交 Git），本 Skill 不重复这些本机细节。
 
 ## 开始前
 

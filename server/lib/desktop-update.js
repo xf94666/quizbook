@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const OWNER = 'xf94666';
-const REPO = 'test';
+const REPO = 'quizbook';
 const API_URL = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/releases/latest';
 const DOWNLOAD_PREFIX = 'https://github.com/' + OWNER + '/' + REPO + '/releases/download/';
 
