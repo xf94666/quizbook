@@ -8,7 +8,7 @@
 2. **定任务类型**：按改动文件路径查 §2.1（可多选），只跑对应行的必测项 + 收尾全量回归。
 3. **语法检查**：改了 JS/MJS 先 `node --check <文件>`（CI 检查范围见 §2.3）。
 4. **设备探测**：任何 UI / Android 任务先跑
-   `node .agents/skills/verify-quizbook/scripts/verify.mjs device`，按 `classification` 选路径（手机 > 平板仅功能/原生；平板不得冒充手机布局）。
+   `node .agents/skills/verify-quizbook/scripts/verify.mjs device`，按输出与 `device.json` 里的 `kind` / `isPhone` 选路径（手机 > 平板仅功能/原生；平板不得冒充手机布局；未连接设备时该命令会非零退出并说明原因，记录原因后按 390x844 Web 或手机 AVD 路径继续，不冒充真机）。
 5. **定向验证**：矩阵对应行的测试与 `verify.mjs drive <feature>`，全部使用**本次新跑出的输出**。
 6. **收尾回归**：提交前跑与改动相关的完整回归（§2.3 的 CI 等价套件或其子集），并逐条过 §3 中与任务类型相关的哨兵。
 7. **收尾动作**：`cleanup --run <id>`；`git status` 只含预期文件；按 §5 模板汇报。发现新问题/老问题复发 → 按 §4 回写。
@@ -51,7 +51,7 @@
 #### C. 服务端 / 账号 / 数据 / 同步 / 管理 / 反馈（`server/**`、`tools/**`）
 
 - **必跑**：`node --check server/server.js`，以及改动的 `server/lib/*.js`、`tools/*.mjs`。
-- **必跑**：`node tests/version-consistency-test.mjs` 以外的相关服务端测试择一或多跑（见 2.3 服务端列表），改动公共鉴权/存储时跑完整服务端列表。
+- **必跑**：按下面「按功能」映射到的所有相关服务端测试；改动公共鉴权/存储/同步时跑完整服务端列表（§2.3）。仅版本/构建配置变化时跑 `version-consistency-test.mjs`。
 - **按功能**：
   - 账号/登录/密码/切换：`auth-restore-test.mjs`、`account-password-test.mjs`、`security-test.mjs`；涉及界面再跑 `account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`。
   - 服务器状态/健康检查：`health-test.mjs` + `drive server`（确认重新检查发出新的 `/api/v1/health` 请求）。
@@ -109,7 +109,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-04 | 启动时 `/auth/me` 非 401 失败保留已登录账号，只有 401 才清登录态 | `node tests/auth-restore-test.mjs` | 账号 | 8d09c3b |
 | S-05 | 平板不是手机代理：按最短边 `<600dp` 判手机；只连平板时平板只做功能/原生验证，手机布局标「未验证」或用 390x844 Web/手机 AVD；临时 `wm size`/`wm density` 必须 `reset` | `verify.mjs device` + 汇报里的设备类型 | Android | 395bc3f |
 | S-06 | 不注入 `qb.auth`、`qb.local.v1` 或 token 冒充通过；不用部署网页/无头 Chrome 冒充 APK；不把真实凭据写进证据 | 审阅证据目录与命令记录 | 通用 | 验证 Skill 红线 |
-| S-07 | APK 签名指纹始终等于本机原始 keystore 指纹 `5A:C2:42:6F:5E:66:73:D4:C4:5E:F4:58:91:8A:9B:B9:73:03:C7:90:5C:0A:9C:59:EF:C9:6A:FC:BA:A3:55:6D`；新 worktree 不自动生成 keystore，不用 `-AllowGenerateKeystore` 发版 | `apksigner verify --print-certs` | Android/发版 | 规范长期事项 |
+| S-07 | APK 签名指纹始终等于本机 `.local/dev-local.md` 记录的原始 keystore 证书 SHA-256（仓库文档不复写指纹）；新 worktree 不自动生成 keystore，不用 `-AllowGenerateKeystore` 发版 | `apksigner verify --print-certs` 与本机规范比对 | Android/发版 | 规范长期事项 |
 | S-08 | Android 构建只用 PowerShell 7（`pwsh`），不用 5.1 | 构建命令记录 | Android/Windows | 规范长期事项 |
 | S-09 | 版本号五处一致：`android/version.txt`、`README.md` 顶部、`server/server.js` 的 `appVersion()` 兜底、`web/js/app.js` 两个兜底值 | `node tests/version-consistency-test.mjs` | 发版 | 规范长期事项 |
 | S-10 | 局域网同步配对/连接过程界面不卡死 | `node tests/lan-test.mjs`；本机 `lan-ui-test.mjs` | 同步 | 64e2502 |
