@@ -7,8 +7,31 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = 'D:\\Code\\Project\\vibe\\quizbook';
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function findChrome() {
+  const candidates = [];
+  for (const key of ['CHROME_PATH', 'CHROME']) {
+    const v = process.env[key];
+    if (v && v.trim()) candidates.push(v.trim());
+  }
+  const localAppData = process.env.LOCALAPPDATA;
+  candidates.push(
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    localAppData ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+  );
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    const p = path.join(dir, 'chrome.exe');
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error('找不到 Chrome：请设置 CHROME_PATH 环境变量指向 chrome.exe，或在常见安装路径/PATH 中安装 Chrome。');
+}
+
+const CHROME = findChrome();
 const PA = 8860;
 const PB = 8861;
 const CA = 9231;
