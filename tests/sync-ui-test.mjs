@@ -144,8 +144,10 @@ try {
   await A.click('[data-act="open-account-settings"]');
   await sleep(300);
   text = await A.body();
-  check('账号设置页有登录入口', text.includes('账号设置') && text.includes('登录或注册') && text.includes('用户名'), text.slice(0, 300));
-  await A.click('[data-act="open-auth"]');
+  check('账号设置页只有用户名和切换账号', text.includes('账号设置') && text.includes('用户名') && text.includes('切换账号') && !text.includes('登录或注册'), text.slice(0, 300));
+  await A.click('[data-act="open-account-switch"]');
+  await sleep(300);
+  await A.click('[data-act="account-switch-add"]');
   await sleep(700);
   text = await A.body();
   check('点入口后是登录页', text.includes('登录') && text.includes('密码') && await A.evalJs(`!!document.querySelector('[data-act="auth-back"]')`), text.slice(0, 160));
@@ -221,15 +223,19 @@ try {
   await sleep(500);
   await B.click('[data-act="open-account-settings"]');
   await sleep(300);
-  await B.click('[data-act="open-auth"]');
+  await B.click('[data-act="open-account-switch"]');
+  await sleep(300);
+  await B.click('[data-act="account-switch-add"]');
   await sleep(700);
   text = await B.body();
   check('第二台设备从入口打开登录页', text.includes('登录') && text.includes('密码'), text.slice(0, 160));
   await B.click('[data-act="auth-back"]');
   await sleep(700);
   text = await B.body();
-  check('登录页可以退回来源页', text.includes('账号设置') && text.includes('登录或注册') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
-  await B.click('[data-act="open-auth"]');
+  check('登录页可以退回切换账号页', text.includes('切换账号') && (await B.evalJs('!!document.querySelector(".auth-wrap")')) === false, text.slice(0, 200));
+  await B.click('[data-act="open-account-switch"]');
+  await sleep(300);
+  await B.click('[data-act="account-switch-add"]');
   await sleep(700);
   await B.evalJs(`(() => {
     const n = document.getElementById('authName'); n.value = 'jia'; n.dispatchEvent(new Event('input', { bubbles: true }));
