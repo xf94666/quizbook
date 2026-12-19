@@ -9,6 +9,10 @@ Use this skill to prove QuizBook user-facing behavior through the real UI, not t
 
 The maintained feature recipes are in [features/README.md](./features/README.md).
 
+## Auto-trigger and mandatory checklists
+
+This skill is **auto-triggered** for any QuizBook change; the user does not need to call it explicitly. After reading `AGENTS.md` / `quizbook-dev`, read [checklists.md](./checklists.md) first: identify the task type from the changed paths, run that type's fixed commands, check its regression sentinels, and write any new or recurring problem back into `checklists.md` / `features/` before committing. `SKILL.md` explains how to drive the real UI and device; `checklists.md` defines what each task type must test, which old issues must be re-checked, and how findings are written back.
+
 ## Surface boundary
 
 - **Web/desktop page (this helper):** serves `web/` from an isolated `server/server.js` data directory. By default it emulates a **390x844 phone viewport** at DPR 2, because the primary product target is a phone. It proves browser-visible flows only. Pass `--viewport desktop` (1280x900) only when the task is desktop-specific; never use desktop width to claim the phone UI works.

@@ -1,6 +1,6 @@
 # QuizBook verification map
 
-This directory is the maintained source for verifying the user-facing behavior of QuizBook. Read this index before driving the app, then use the matching feature file as the recipe.
+This directory is the maintained source for verifying the user-facing behavior of QuizBook. Read this index before driving the app, then use the matching feature file as the recipe. Task types, mandatory checks per task type, regression sentinels, and the write-back rules for newly found issues are in [../checklists.md](../checklists.md) — read it first on any QuizBook task.
 
 ## Baseline preconditions
 
