@@ -38,7 +38,7 @@ function appVersion() {
     const v = fs.readFileSync(path.join(ROOT, 'android', 'version.txt'), 'utf8').trim();
     if (v) return v;
   } catch (e) {}
-  return '0.6.0';
+  return '0.6.1';
 }
 
 function isLoopback(addr) {
