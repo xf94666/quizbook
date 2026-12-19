@@ -5088,6 +5088,7 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
     draft.key = '';
     draft.baseline = {};
     draft.restored = false;
+    serverStatusSeq++;
     modal.classList.add('hidden');
     modal.classList.remove('full');
     modalBody.innerHTML = '';
