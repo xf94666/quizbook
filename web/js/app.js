@@ -1240,7 +1240,11 @@
     try { await probeServer(cur); } finally { serverProbeBusy = false; }
     if (authScreen) return;
     const spot = document.querySelector('[data-act="open-server-config"] .setting-side > span');
-    if (spot) spot.textContent = serverStatusText();
+    if (spot) {
+      const st = serverStatusText();
+      spot.textContent = st;
+      spot.className = 'srv-state ' + statusTextClass(st);
+    }
   }
 
   // 账号页：先填服务器地址，再登录或注册；打开页面本身不发任何请求
@@ -1251,6 +1255,7 @@
     const cur = currentServerUrl();
     const cached = serverProbeCache[cur];
     const statusText = cached ? probeStatusText(cached) : '检测中…';
+    const statusCls = cached ? probeStatusClass(cached) : 'srv-state-wait';
     if (view) view.innerHTML =
       '<div class="auth-wrap auth-single">' +
       '<div class="switch-top auth-top">' +
@@ -1258,7 +1263,7 @@
       '<h1>登录或注册</h1><span class="switch-side"></span></div>' +
       '<div class="auth-card">' +
       '<div class="auth-server-status" id="authServerStatus">' +
-        '<span class="auth-server-status-text">' + esc(statusText) + '</span>' +
+        '<span class="auth-server-status-text srv-state ' + statusCls + '">' + esc(statusText) + '</span>' +
         '<button class="btn ghost small" data-act="auth-server-refresh" aria-label="刷新">' + icon('refresh') + '</button>' +
         '<button class="btn ghost small" data-act="auth-server-switch" aria-label="切换服务器">' + icon('server') + '</button>' +
       '</div>' +
@@ -1290,9 +1295,15 @@
     const cur = currentServerUrl();
     const el = $('authServerStatus');
     const text = el && el.querySelector('.auth-server-status-text');
-    if (text) text.textContent = '检测中…';
+    if (text) {
+      text.textContent = '检测中…';
+      text.className = 'auth-server-status-text srv-state srv-state-wait';
+    }
     const p = await probeServer(cur);
-    if (text) text.textContent = probeStatusText(p);
+    if (text) {
+      text.textContent = probeStatusText(p);
+      text.className = 'auth-server-status-text srv-state ' + probeStatusClass(p);
+    }
   }
 
   // 切换登录/注册：保留已填的账号，密码不保留
@@ -1679,11 +1690,11 @@
     } catch (e) { toast('登记失败：' + e.message); }
   }
 
-  function meRow(ic, title, sub, act, value, extra) {
+  function meRow(ic, title, sub, act, value, extra, valueCls) {
     return '<div class="setting-row"' + (act ? ' data-act="' + act + '"' : '') + '>' +
       '<div class="setting-main"><div class="setting-title">' + icon(ic) + title + '</div>' +
       (sub ? '<div class="setting-value">' + sub + '</div>' : '') + '</div>' +
-      '<div class="setting-side">' + (value != null && value !== '' ? '<span>' + esc(String(value)) + '</span>' : '') +
+      '<div class="setting-side">' + (value != null && value !== '' ? '<span' + (valueCls ? ' class="' + valueCls + '"' : '') + '>' + esc(String(value)) + '</span>' : '') +
       (extra || '') +
       (act ? '<i class="lan-arrow">' + icon('right') + '</i>' : '') + '</div></div>';
   }
@@ -1757,8 +1768,22 @@ const data = JSON.parse(Native.logRead(800) || '{}');
     return { records: records, files: files, cats: cats, total: records + files + cats };
   }
 
+  function probeStatusClass(p) {
+    if (!p) return 'srv-state-wait';
+    if (p.status === 'online') return 'srv-state-on';
+    if (p.status === 'cert') return 'srv-state-bad';
+    return 'srv-state-off';
+  }
+  function statusTextClass(text) {
+    const t = String(text || '');
+    if (t.indexOf('在线') === 0) return 'srv-state-on';
+    if (t.indexOf('离线') === 0) return 'srv-state-off';
+    if (t.indexOf('证书') >= 0) return 'srv-state-bad';
+    return 'srv-state-wait';
+  }
   function serverStatusRow() {
-    return meRow('server', '服务器', '', 'open-server-config', serverStatusText());
+    const text = serverStatusText();
+    return meRow('server', '服务器', '', 'open-server-config', text, '', 'srv-state ' + statusTextClass(text));
   }
 
   // 我的页/登录页状态条：只展示是否连接 + 延迟，不展示版本号、服务器时间或已运行时长
@@ -1961,7 +1986,7 @@ const data = JSON.parse(Native.logRead(800) || '{}');
       return '<div class="server-item' + (cur ? ' current' : '') + '" data-server-id="' + esc(s.id) + '">' +
         '<div class="server-main"><div class="server-name">' + esc(s.name || serverHostName(s.url)) + '</div>' +
         '<div class="server-url">' + esc(s.url) + '</div>' +
-        '<div class="server-status">' + esc(st) + '</div></div>' +
+        '<div class="server-status srv-state ' + statusTextClass(st) + '">' + esc(st) + '</div></div>' +
         '<div class="server-actions">' +
         '<button class="btn small" data-act="server-check" data-server-id="' + esc(s.id) + '">检测</button>' +
         '<button class="btn small primary" data-act="server-select" data-server-id="' + esc(s.id) + '">' + (cur ? '当前' : '使用') + '</button>' +

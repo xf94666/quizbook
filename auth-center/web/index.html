@@ -55,6 +55,11 @@
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
   .dot.on{background:var(--ok)}
   .dot.off{background:#9ca3af}
+  .srv-state{display:inline-flex;align-items:center;gap:6px}
+  .srv-state::before{content:'';width:7px;height:7px;border-radius:50%;flex:none;background:#9ca3af}
+  .srv-state-on::before{background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.16)}
+  .srv-state-off::before,.srv-state-bad::before{background:#ef4444;box-shadow:0 0 0 2px rgba(239,68,68,.14)}
+  .srv-state-wait::before{background:#9ca3af}
   ul.list{list-style:none;margin:0;padding:0}
   ul.list li{
     border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px;
@@ -82,7 +87,7 @@
   <section class="card" id="auth-view">
     <h1>账号中心</h1>
     <div class="meta" style="margin-bottom:10px">
-      <div class="li-sub" id="server-status">检测中…</div>
+      <div class="li-sub srv-state srv-state-wait" id="server-status">检测中…</div>
       <div class="toolbar" style="margin:0">
         <button type="button" class="secondary" id="btn-server-refresh">刷新状态</button>
         <button type="button" class="secondary" id="btn-server-switch">切换服务器</button>
@@ -233,7 +238,7 @@
       </div>
       <div class="meta" style="margin-top:10px">
         <div><span class="k">服务器：</span><span id="admin-server-name">—</span></div>
-        <div><span class="k">状态：</span><span id="admin-server-status">检测中…</span></div>
+        <div><span class="k">状态：</span><span class="srv-state srv-state-wait" id="admin-server-status">检测中…</span></div>
       </div>
       <div class="li-sub" style="margin-top:8px">已关联应用：<span id="admin-server-apps">—</span></div>
     </section>
@@ -1276,7 +1281,7 @@ function renderServerList() {
     sub.textContent = srv.url;
 
     var status = document.createElement('div');
-    status.className = 'li-sub server-status';
+    status.className = 'li-sub server-status srv-state ' + (srv.status === 'online' ? 'srv-state-on' : (srv.status === 'offline' ? 'srv-state-off' : 'srv-state-wait'));
     if (srv.status === 'checking') status.textContent = '检测中…';
     else if (srv.status === 'online') status.textContent = '在线 · ' + (srv.latencyMs || 0) + ' ms';
     else if (srv.status === 'offline') status.textContent = '离线';
@@ -1350,13 +1355,25 @@ function openServerView() {
   renderServerList();
 }
 
+function setCurrentServerStatus(el, r) {
+  if (!el) return;
+  el.textContent = r.status === 'online' ? ('在线 · ' + r.latencyMs + ' ms') : '离线';
+  el.classList.remove('srv-state-on', 'srv-state-off', 'srv-state-bad', 'srv-state-wait');
+  el.classList.add('srv-state', r.status === 'online' ? 'srv-state-on' : 'srv-state-off');
+}
+
 async function probeCurrentServer() {
   var el = $('server-status');
-  if (el) el.textContent = '检测中…';
-  var r = await probeServer(serverCfg.current);
-  if (el) el.textContent = r.status === 'online' ? ('在线 · ' + r.latencyMs + ' ms') : '离线';
   var adm = $('admin-server-status');
-  if (adm) adm.textContent = r.status === 'online' ? ('在线 · ' + r.latencyMs + ' ms') : '离线';
+  [el, adm].forEach(function (x) {
+    if (!x) return;
+    x.textContent = '检测中…';
+    x.classList.remove('srv-state-on', 'srv-state-off', 'srv-state-bad');
+    x.classList.add('srv-state', 'srv-state-wait');
+  });
+  var r = await probeServer(serverCfg.current);
+  setCurrentServerStatus(el, r);
+  setCurrentServerStatus(adm, r);
   return r;
 }
 
