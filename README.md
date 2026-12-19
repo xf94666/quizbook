@@ -235,11 +235,26 @@ node tools/lan-host.mjs          # 默认 8787，可传端口号
 ```
 web/               无框架前端：index.html / css / js
 android/           WebView 壳：MainActivity、LanServer、Manifest、build.ps1、version.txt、dist/quizbook.apk
-tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码
+tools/             lan-host.mjs：电脑端局域网同步服务（顺带托管 web/ 页面）；admin.mjs：改角色、开关邀请码；preview-mobile.mjs：本机手机预览
 tests/             ui-test-local.mjs（本机回归）、sync-test.mjs（账号/指针/私有资料）、sync-ui-test.mjs（双浏览器同账号）、admin-test.mjs / admin-ui-test.mjs（管理员权限、角色、邀请码与面板）、security-test.mjs（回环、安全头、URL token、账号锁定）、lan-test.mjs / lan-ui-test.mjs（局域网）
 server/            账号、同步指针与文件接口；node server/server.js
 data/              服务端运行数据（SQLite 数据库、密钥、邀请码、旧版 JSON），已被 .gitignore 排除
 ```
+
+## 本机手机预览
+
+改网页界面或弹窗时，不必每次都装 APK 到手机。直接在本机打开手机视口：
+
+```powershell
+node tools/preview-mobile.mjs
+```
+
+- 自动启动本机服务（默认端口 `8731`，被占用自动往后找）并打开 Chrome/Edge 独立窗口，视口 `390×844`、DPR 3、启用触控；关闭预览窗口或按 `Ctrl+C` 即停止服务。
+- 预览数据在 `.local/preview-data`，浏览器配置在 `.local/preview-browser-profile`，不会读写正式 `data/`；首次注册邀请码默认 `PREVIEW`（可用环境变量 `QUIZBOOK_INVITE` 覆盖）。
+- 常用参数：`--width 390 --height 844 --scale 3`、`--port 8731`、`--data <目录>`、`--fresh`（临时干净状态，退出后清理）、`--browser <Chrome/Edge 路径>`、`--no-open`（只启动服务并打印地址）。
+- 自检：`node tools/preview-mobile.mjs --check`（无窗口，检查本机服务、页面加载、手机视口、触控和界面切换）。
+
+局限：浏览器预览覆盖网页界面与弹窗交互，不包含 `window.Native` 原生桥接（版本号、原生服务器配置、文件选择/保存、APK 安装更新等）；这些仍用 Android 模拟器 `qb33`（`$env:ANDROID_HOME\emulator\emulator.exe -avd qb33`，`adb install -r android\dist\quizbook.apk`）或真机验证。
 
 ## 安卓打包
 
