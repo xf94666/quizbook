@@ -287,7 +287,15 @@ try {
   check('桌面版服务器状态弹窗可添加服务器', await page.waitFor(`!document.getElementById('modal').classList.contains('hidden') && !!document.getElementById('serverNewUrl')`), await page.evalJs('document.getElementById("modal").innerText.slice(0,300)'));
   await page.evalJs(`(() => { document.getElementById('serverNewUrl').value = '127.0.0.1:${REMOTE_PORT}'; return true; })()`);
   await page.click('#modal [data-act="server-add-connect"]');
-  const connected = await page.waitFor(`window.__QB_DESKTOP && window.__QB_DESKTOP.server === ${JSON.stringify(REMOTE)}`, 9000);
+  const connected = await page.waitFor(`(() => {
+    try {
+      const d = window.__QB_DESKTOP || {};
+      const stored = JSON.parse(localStorage.getItem('qb.servers.v1') || '[]');
+      const modal = document.getElementById('modal');
+      const text = modal ? modal.innerText : '';
+      return d.server === ${JSON.stringify(REMOTE)} && stored.some((x) => x.url === ${JSON.stringify(REMOTE)}) && text.includes(${JSON.stringify(REMOTE)}) && text.includes('当前');
+    } catch (e) { return false; }
+  })()`, 9000);
   const serverState = await page.evalJs(`(() => ({
     cfg: window.__QB_DESKTOP ? window.__QB_DESKTOP.server : '',
     modal: document.getElementById('modal') ? document.getElementById('modal').innerText : '',
