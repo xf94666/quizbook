@@ -26,7 +26,7 @@ const release = {
   body: '修复更新问题',
   assets: [
     { name: 'quizbook-0.5.5.apk', browser_download_url: 'https://example.invalid/app.apk', size: 100 },
-    { name: 'QuizBook-Windows.zip', browser_download_url: 'https://github.com/xf94666/test/releases/download/v0.5.5/QuizBook-Windows.zip', size: payload.length, digest: 'sha256:' + sha },
+    { name: 'QuizBook-Windows.zip', browser_download_url: 'https://github.com/xf94666/quizbook/releases/download/v0.5.5/QuizBook-Windows.zip', size: payload.length, digest: 'sha256:' + sha },
   ],
 };
 const fetchImpl = async (url) => {

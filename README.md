@@ -46,7 +46,7 @@
 
 - 显示当前版本。
 - **检查更新**：从 GitHub Releases 读取最新版本；安卓包启动时也会自动检查。
-- **GitHub 下载**：直接用系统浏览器打开 `https://github.com/xf94666/test/releases/latest`。
+- **GitHub 下载**：直接用系统浏览器打开 `https://github.com/xf94666/quizbook/releases/latest`。
 
 ## 数据存在哪里
 
@@ -255,7 +255,7 @@ android\build.ps1 -Install -Serial 6b12428
 
 ## 更新
 
-App 读 `https://api.github.com/repos/xf94666/test/releases/latest`，取 tag 作为版本号，下载 release 里的 `.apk`。发版时：
+App 读 `https://api.github.com/repos/xf94666/quizbook/releases/latest`，取 tag 作为版本号，下载 release 里的 `.apk`。发版时：
 
 1. 修改 `android\version.txt`（例如 `0.2.6`）；
 2. 构建 APK；
