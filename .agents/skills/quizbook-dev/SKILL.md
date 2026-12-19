@@ -14,13 +14,16 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 3. 确认当前任务、分支和 worktree，`git status` 应干净；不要在用户正在使用的 checkout 上随意开始新任务。
 4. 不扩大范围；合并、发版必须得到用户明确授权。
 5. 当用户只要求“梳理、分析、评估、先出方案/样式”时，先交方案或原型并等待确认，不直接开分支或改代码；用户明确说“开始做/用方案 X”后再实施。
+6. **改动范围锁（强制）**：动手前先用 3–5 行写清「改什么 / 明确不改什么 / 验收路径 / 文件边界」。用户描述使用方式、解释流程或提出“为什么”不等于授权改交互；要移动、隐藏、重命名既有入口或改变登录/填写方式时，先用一句话确认，确认前保持现状，默认保留既有入口和操作方式。
 
 ## 分支与 worktree
 
 - 新功能/文档改动从最新 `origin/main` 切 `feature/*`、`fix/*` 或 `docs/*`；不基于未合并分支。
 - 推荐使用仓库外的同级 worktree 目录（具体本机路径见主仓库 `.local/dev-local.md`）；一个 worktree 只做一个任务，同一时间只由一个代理写入。
 - 新建 worktree 不包含被 `.gitignore` 忽略的本机文件。构建前按本机规范补齐证书等文件，但不得把 keystore、私钥、证书、数据、日志、截图或构建产物提交。
-- **默认并行策略**：本项目的用户已授权默认自动拆分并行任务，无需每次询问。无依赖、修改文件范围不重叠的子任务应尽量拆分到独立 worktree（各自独立分支）并行执行；子代理只修改自己的 worktree，完成后各自跑测试。同一文件/模块、有前后依赖的任务、最终合并与发版必须串行。主代理负责拆分、汇总、整体测试和最终提交；PR 和合并等待用户明确指示，子代理不得自行合并或升版本。
+- **默认并行策略**：本项目已授权默认自动拆分并行任务，无需每次询问；角色、拆片粒度、递归拆分与监督阈值以 `.agents/skills/fast-parallel/SKILL.md` 的「角色模型」为唯一权威。无依赖、修改文件范围不重叠的子任务拆到独立 worktree（各自独立分支）并行；子代理只修改自己的 worktree 并自测。主代理只做需求分析与最终整理验收；规划者负责方案设计、拆解和协调执行子代理；独立监督者巡检止损；独立测试者负责验收；PR 和合并等待用户明确指示，子代理不得自行合并或升版本。
+- **并行触发词**：用户消息只要出现“并行”两个字，就先读取 `.agents/skills/fast-parallel/SKILL.md`，按角色模型、拆片粒度、同轮启动多个子代理与监督止损规则执行，不得只开一个子代理就默认串行。
+- **流程入口**：用户报 bug/异常/冲突时先读 `.agents/skills/troubleshoot/SKILL.md`；提出新需求/新功能/改造时先读 `.agents/skills/feature-delivery/SKILL.md`（角色与并行按 fast-parallel，进度与心跳按 agent-progress-monitor）。
 
 ## 项目结构
 
@@ -54,6 +57,12 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 ## 测试与 CI
 
 - 改动后至少运行相关测试；前端/服务端改动先做 `node --check` 语法检查。
+- **自动验证清单（默认生效，无需用户提醒）**：任何代码、构建或发版改动，开工即读 `.agents/skills/verify-quizbook/checklists.md`，按「任务类型 → 必测矩阵」执行该类型的固定命令、收尾回归与「回归哨兵」，收尾按该文件的汇报模板给证据。验证中发现的新问题、复发的老问题或验证路径的坑，必须按该文件「新问题回写规则」写回哨兵表 / 测试 / `features/*.md` 后再提交；只口头记住不算完成。
+- **先设计验证再改代码**：动手前从用户需求倒推一张最小验证清单，至少写清「入口 → 用户操作 → 预期结果」、要覆盖的正向路径、保存类功能的刷新持久化、界面提供的错误/空状态，以及 `390x844` 手机布局；改动影响到的既有邻近流程补一条不变性断言。测试不得跟随实现改断言；确需改变既有行为时先取得用户确认，并在提交说明写明。
+- **先探测设备再选验证路径**：涉及 UI 或 Android 时，先运行 `node .agents/skills/verify-quizbook/scripts/verify.mjs device`。检测到已授权手机会优先用当前提交打出的正式 APK 做真机验证；只检测到平板时，平板只能证明平板/原生功能，**不能冒充手机布局或手机真机通过**，手机布局用默认 `390x844` 的 Web 验证或 Pixel 类手机 AVD，并在汇报中写清设备类型。
+- 验证分层：改动后先跑定向快速检查，提交前跑相关完整回归；用户路径可用 `.agents/skills/verify-quizbook/SKILL.md` 的真实 UI 驱动与证据目录（`drive server|files|records|account`）。没有对应配方时先用 `click`/`eval`/`shot` 驱动，再把该功能补成 `features/*.md` 和 `drive` 配方，不能只测最方便的一个入口。
+- 涉及 Android 或发版时，必须用当前提交打出的正式签名 APK 安装到真机，按 `.agents/skills/verify-quizbook/features/android.md` 核对版本、签名并实测原生入口（服务器入口随分支代际不同：main 原生壳在登录页 `#authServer`；multi-server 已移入「我的 → 服务器状态」弹窗 `#serverNewUrl` 及连接/移除动作，另有服务器状态弹窗）；**不得用部署网页、无头 Chrome、或向 `localStorage` 注入 token 代替 APK 真机验证**。
+- 收工前按 `verification-before-completion` 的证据标准自检：没有本次实际运行的新鲜输出，不宣称「已修复/已测试/全部通过」；汇报按「需求 → 实际验证方式/结果 → 未验证项及原因」列出证据，不把部分验证说成全部通过。
 - 常用回归：`auth-restore-test.mjs`、`admin-ui-test.mjs`、`feedback-test.mjs`、`feedback-cli-test.mjs`、`feedback-ui-test.mjs`、`account-ui-test.mjs`、`account-switch-ui-test.mjs`、`desktop-remote-test.mjs`、`health-test.mjs`、`plan-b-ui-test.mjs`、`version-consistency-test.mjs`；它们已接入 `.github/workflows/ci.yml`（`ui-test-local.mjs`、`lan-ui-test.mjs` 除外）。
 - `ui-test-local.mjs` 和 `lan-ui-test.mjs` 依赖本机硬编码路径/ADB，当前不进入 GitHub CI（本机依赖见 `.local/dev-local.md`）；不要向 CI 加入依赖本机绝对路径的测试。
 - 测试若覆盖已跟踪截图（如 `tests/local-category-manager.png`），结束后用 `git restore` 恢复，不要提交测试副产物。
