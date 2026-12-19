@@ -7,14 +7,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureDir, listBanks, readBank, appendAttempts } from './lib/store.js';
-import { accountStatus, authenticate, changeName, changePassword, getInviteConfig, login, register } from './lib/auth.js';
+import { startAuthCenterOrConnect, authFetch, authenticate } from './lib/auth-client.js';
 import { checkSync, commitSync, getSyncState } from './lib/sync.js';
-import { adminOverview, setUserRole, updateInvite } from './lib/admin.js';
 import { createFeedback, listFeedback, listFeedbackHistory, getFeedback, setFeedbackStatus, listMyFeedback, getMyFeedback, addFeedbackUpdate } from './lib/feedback.js';
 import { openDb, dbPathOf } from './lib/db.js';
 import { migrateIfNeeded } from './lib/migrate.js';
 import { createDesktopBridge } from './lib/desktop-bridge.js';
 import { createDesktopUpdater } from './lib/desktop-update.js';
+import { ensureShadowAccount, findShadowAccount, markShadowPasswordSet } from './lib/shadow.js';
+import { getInviteConfig } from '../auth-center/lib/auth.js';
+import { openAuthDb } from '../auth-center/lib/db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -106,6 +108,9 @@ function noteAuthOk(req) {
 ensureDir(DATA);
 openDb(DATA);
 const migration = migrateIfNeeded(DATA);
+// 先把旧 data.json 用户落进 quizbook.db，供 auth-center 首次启动时迁入 auth.db。
+// 启动/连接账号中心（进程内随机端口，或 QUIZBOOK_AUTH_URL 指向外部实例）。
+const authCenter = await startAuthCenterOrConnect({ dataDir: DATA });
 const DESKTOP = process.env.QUIZBOOK_DESKTOP === '1';
 const desktopBridge = DESKTOP ? createDesktopBridge({
   dataDir: DATA,
@@ -179,7 +184,8 @@ async function api(req, res, pathname) {
   }
 
   if (pathname === '/api/v1/auth/status' && req.method === 'GET') {
-    return json(res, 200, { ok: true, ...accountStatus(DATA) });
+    const r = await authFetch('/api/v1/auth/status', { method: 'GET', ip: authIp(req) }, req);
+    return json(res, r.status, { ok: true, ...(r.json || {}) });
   }
 
   // Windows 桌面版本地更新接口：只在本机回环、桌面模式下可用，不需要登录
@@ -204,12 +210,13 @@ async function api(req, res, pathname) {
     if (authBlocked(req)) return json(res, 429, { ok: false, error: '尝试次数太多，请 10 分钟后再试' });
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    try {
-      const r = register(DATA, body || {});
+    const r = await authFetch('/api/v1/auth/register', { method: 'POST', body: body || {}, ip: authIp(req) }, req);
+    if (r.status === 200) {
       noteAuthOk(req);
-      return json(res, 200, { ok: true, ...r });
+      return json(res, 200, { ok: true, ...(r.json || {}) });
     }
-    catch (e) { noteAuthFail(req); return json(res, e.status || 400, { ok: false, error: String(e.message || e) }); }
+    noteAuthFail(req);
+    return json(res, r.status || 400, r.json || { ok: false, error: String(r.text || 'bad request') });
   }
 
   if (pathname === '/api/v1/auth/login' && req.method === 'POST') {
@@ -218,21 +225,50 @@ async function api(req, res, pathname) {
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
     const name = String((body && body.name) || '').trim();
     if (accountBlocked(name)) return json(res, 429, { ok: false, error: '尝试次数太多，请 10 分钟后再试' });
-    try {
-      const r = login(DATA, body || {});
+    const r = await authFetch('/api/v1/auth/login', { method: 'POST', body: body || {}, ip: authIp(req) }, req);
+    if (r.status === 200) {
       noteAuthOk(req);
       noteAccountOk(name);
-      return json(res, 200, { ok: true, ...r });
+      return json(res, 200, { ok: true, ...(r.json || {}) });
     }
-    catch (e) {
-      noteAuthFail(req);
-      noteAccountFail(name);
-      return json(res, e.status || 401, { ok: false, error: String(e.message || e) });
+    noteAuthFail(req);
+    noteAccountFail(name);
+    return json(res, r.status || 401, r.json || { ok: false, error: String(r.text || 'bad request') });
+  }
+
+  // 统一账号登录：前端用 PKCE 拿到授权码 code，这里换成 app=quizbook 的会话 token，
+  // 并在本地 quizbook.db 建/取影子账号映射。放在 authenticate 之前，属于公开路由。
+  if (pathname === '/api/v1/auth/exchange' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    const redirectUri = String(body.redirect_uri || 'quizbook://auth/callback');
+    const r = await authFetch('/api/v1/oauth/token', {
+      method: 'POST',
+      body: {
+        grant_type: 'authorization_code',
+        code: body.code,
+        client_id: 'quizbook',
+        redirect_uri: redirectUri,
+        code_verifier: body.code_verifier,
+      },
+      ip: authIp(req),
+    });
+    if (r.status !== 200 || !r.json || !r.json.ok) {
+      return json(res, r.status || 400, r.json || { ok: false, error: String(r.text || 'bad request') });
     }
+    const shadow = ensureShadowAccount(DATA, r.json.user || {});
+    const user = Object.assign({}, r.json.user, {
+      name: shadow.localName,
+      shadowId: shadow.localUid,
+      shadowName: shadow.localName,
+      isShadow: true,
+      localPasswordSet: !!shadow.localPasswordSet,
+    });
+    return json(res, 200, { ok: true, token: r.json.token, app: 'quizbook', user });
   }
 
   const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  const user = authenticate(DATA, authToken);
+  const user = await authenticate(authToken, authIp(req), req);
   if (!user) return json(res, 401, { ok: false, error: '请先登录' });
 
   // 初始密码账号：改密前只能看自己是谁、改密码、改账号名，其他接口一律挡住
@@ -244,29 +280,54 @@ async function api(req, res, pathname) {
   }
 
   if (pathname === '/api/v1/auth/me') {
-    return json(res, 200, { ok: true, user });
+    const r = await authFetch('/api/v1/auth/me', { method: 'GET', token: authToken, ip: authIp(req) }, req);
+    return json(res, r.status, r.json || { ok: false, error: String(r.text || 'no route') });
   }
 
   if (pathname === '/api/v1/auth/change-password' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    try {
-      const r = changePassword(DATA, user, body || {});
-      return json(res, 200, { ok: true, ...r });
-    } catch (e) {
-      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
-    }
+    const r = await authFetch('/api/v1/auth/change-password', { method: 'POST', body: body || {}, token: authToken, ip: authIp(req) }, req);
+    return json(res, r.status, r.json || { ok: false, error: String(r.text || 'bad request') });
   }
 
   if (pathname === '/api/v1/auth/change-name' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    try {
-      const r = changeName(DATA, user, body || {});
-      return json(res, 200, { ok: true, ...r });
-    } catch (e) {
-      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
+    const r = await authFetch('/api/v1/auth/change-name', { method: 'POST', body: body || {}, token: authToken, ip: authIp(req) }, req);
+    return json(res, r.status, r.json || { ok: false, error: String(r.text || 'bad request') });
+  }
+
+  // 影子账号设置本地密码：只有本地映射表里有的统一账号能调；成功后标记已设密码，
+  // 之后即可用「账号 + 本地密码」走普通 /auth/login 登录。
+  if (pathname === '/api/v1/auth/set-local-password' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
+    const shadow = findShadowAccount(DATA, user.id);
+    if (!shadow) return json(res, 403, { ok: false, error: '这不是统一账号绑定的影子账号' });
+    const r = await authFetch('/api/v1/auth/set-password', {
+      method: 'POST',
+      body: { newPassword: body.newPassword },
+      token: authToken,
+      ip: authIp(req),
+    });
+    if (r.status !== 200 || !r.json || !r.json.ok) {
+      return json(res, r.status || 400, r.json || { ok: false, error: String(r.text || 'bad request') });
     }
+    markShadowPasswordSet(DATA, user.id);
+    const merged = Object.assign({}, r.json.user || {}, {
+      name: shadow.localName,
+      shadowId: shadow.localUid,
+      shadowName: shadow.localName,
+      isShadow: true,
+      localPasswordSet: true,
+    });
+    return json(res, 200, { ok: true, user: merged });
+  }
+
+  if (pathname === '/api/v1/auth/logout' && req.method === 'POST') {
+    const r = await authFetch('/api/v1/auth/logout', { method: 'POST', body: {}, token: authToken, ip: authIp(req) }, req);
+    return json(res, r.status, r.json || { ok: false, error: String(r.text || 'bad request') });
   }
 
   if (pathname === '/api/v1/feedback' && req.method === 'POST') {
@@ -351,35 +412,39 @@ async function api(req, res, pathname) {
     }
   }
 
-  // 管理面板：只有 role=admin 的账号能用；判断在 lib/admin.js 里，改完角色下一次请求就生效。
+  // 管理面板：账号/角色/邀请码由 auth-center 判定；这里只合并本地题库数量与同步指针统计。
   if (pathname === '/api/v1/admin/state' && req.method === 'GET') {
-    try {
-      return json(res, 200, { ok: true, ...adminOverview(DATA, user) });
-    } catch (e) {
-      return json(res, e.status || 500, { ok: false, error: String(e.message || e) });
-    }
+    const r = await authFetch('/api/v1/admin/state', { method: 'GET', token: authToken, ip: authIp(req) }, req);
+    if (r.status !== 200) return json(res, r.status, r.json || { ok: false, error: String(r.text || 'no route') });
+    const st = r.json || {};
+    const local = openDb(DATA);
+    const banks = new Map(local.prepare('SELECT owner_id, COUNT(*) AS n FROM banks GROUP BY owner_id').all()
+      .map((x) => [x.owner_id, Number(x.n) || 0]));
+    const syncs = new Map(local.prepare('SELECT user_id, seq, latest_at FROM sync_state').all()
+      .map((x) => [x.user_id, x]));
+    const users = (st.users || []).map((u) => {
+      const s = syncs.get(u.id);
+      return Object.assign({}, u, {
+        banks: banks.get(u.id) || 0,
+        seq: s ? Number(s.seq) || 0 : 0,
+        lastSyncAt: (s && s.latest_at) || '',
+      });
+    });
+    return json(res, 200, { ok: true, me: st.me, users, admins: st.admins, invite: st.invite });
   }
 
   if (pathname === '/api/v1/admin/role' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    try {
-      const r = setUserRole(DATA, user, body && body.userId, body && body.role);
-      return json(res, 200, { ok: true, ...r });
-    } catch (e) {
-      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
-    }
+    const r = await authFetch('/api/v1/admin/role', { method: 'POST', body: body || {}, token: authToken, ip: authIp(req) }, req);
+    return json(res, r.status, r.json || { ok: false, error: String(r.text || 'bad request') });
   }
 
   if (pathname === '/api/v1/admin/invite' && req.method === 'POST') {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { ok: false, error: 'bad json' }); }
-    try {
-      const invite = updateInvite(DATA, user, body || {});
-      return json(res, 200, { ok: true, invite });
-    } catch (e) {
-      return json(res, e.status || 400, { ok: false, error: String(e.message || e) });
-    }
+    const r = await authFetch('/api/v1/admin/invite', { method: 'POST', body: body || {}, token: authToken, ip: authIp(req) }, req);
+    return json(res, r.status, r.json || { ok: false, error: String(r.text || 'bad request') });
   }
 
   if (pathname === '/api/v1/sync/state' && req.method === 'GET') {
@@ -562,9 +627,9 @@ server.listen(PORT, HOST, () => {
   console.log('  管理员: 注册一律是普通成员；还没有管理员时用 tools/admin.mjs role <账号> admin 提升，之后可在网页「我的 → 管理」里调整');
   // 老库升级上来的人全是 member：没有管理员时网页管理面板打不开，启动时直接提示一句
   try {
-    const db = openDb(DATA);
-    const total = Number(db.prepare('SELECT COUNT(*) AS n FROM users').get().n) || 0;
-    const admins = Number(db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n) || 0;
+    const authDb = openAuthDb(DATA);
+    const total = Number(authDb.prepare('SELECT COUNT(*) AS n FROM users').get().n) || 0;
+    const admins = Number(authDb.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n) || 0;
     if (total && !admins) {
       console.log('  注意: 现在还没有管理员，网页管理面板进不去；先设一个：');
       console.log('        node tools/admin.mjs role <账号> admin');

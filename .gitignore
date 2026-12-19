@@ -4,6 +4,13 @@ server/certs/
 android/server-cert.cer
 android/.build/
 android/dist/
+
+# 统一账号独立 App：构建产物、本机证书与密钥
+auth-center/android/.build/
+auth-center/android/dist/
+auth-center/android/server-cert.cer
+auth-center/android/**/*.keystore
+auth-center/android/**/*.jks
 *.log
 tests/local-test-data-*
 tests/chrome-local-*
@@ -30,3 +37,5 @@ feedback-inbox/
 
 # 本机专用开发说明（含本机路径与密钥位置，不提交）
 .local/
+android/server.local.txt
+auth-center/android/server.local.txt
