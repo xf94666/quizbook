@@ -1,20 +1,25 @@
-# 拾笺 8.0.0 · Flutter 版
+# 拾笺 8.2.0 · Flutter 版
 
-现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.0.0**。
+现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.2.0**。
 设计参考 `.local/mockups/shijian-v2`：浅蓝为主、白卡片、短按钮文案。
 
 ## 已有功能
 
 - 条目时间轴：资料、记录统一成「条目」，按更新时间分组（今天 / 昨天 / 日期）。
 - 置顶：任意条目都可以置顶，支持多条同时置顶；置顶后单独成组，取消后回到日期时间轴。
+- 日历：按月查看每天改动过的条目，点日期看当天列表，点条目进详情。
 - 搜索：标题、正文、分类、标签。
-- 筛选：分类单选/多选、标签多选；条件在列表上方回显。
+- 筛选：快捷分类按最近改动自动排序；更多筛选用图标入口，支持分类多选和标签多选。
 - 详情页：Markdown 渲染、分类和标签就地修改、编辑历史、删除。
 - 编辑页：标题、分类、标签、Markdown 正文；常用工具条 + 「更多」展开全部按钮。
 - Markdown：GFM（标题、列表、任务列表、表格、代码块、引用、链接、图片、分割线等）。
 - 预览：正文实时渲染，工具条隐藏。
 - 草稿：输入停顿约 0.7 秒自动保存；重开恢复，可一键清空；保存/丢弃后清除。
-- 分类管理：改名、删除；删除分类只清空条目的分类，不删除条目。
+- 分类和标签：「我的」里直接点加号快速新建，进入管理页可改名、删除；删除分类只清空条目的分类，删除标签只从条目移除标签，都不删除条目。
+- 导出：生成兼容旧版的 `data.json + docs/` ZIP，可备份或重新导入。
+- 附近设备：同一 Wi-Fi 下发现设备，双方确认连接；可一次选择多个文件发送，接收方确认后先进入「待导入」。
+- 待导入：分享或局域网接收的文件先缓存，用户选择分类后再加入资料库。
+- Android 分享接收：从浏览器、文件管理器或其他应用分享文件/文本到拾笺，先缓存不直接入库。
 - 回收站：删除先进垃圾站，30 天内可还原；到期在下次加载时自动清理。
 - 资料文件：从条目页右上角导入 PDF/Word/图片/文本，作为「资料」条目进入同一条时间轴；
   点开后用系统应用打开原件，不额外拆出「资料」页。
@@ -24,13 +29,14 @@
 - 同步指针：使用原有 `/api/v1/sync/state|check|commit` 接口，只比对数据指纹、时间、设备名，不搬运正文。
 - 本机名称：可在「我的」里修改，用于同步时区分设备。
 - 运行日志：「我的 → 运行日志」查看启动、账号操作和报错；不记录条目正文。
+- 应用内更新：自动读取 GitHub 最新正式版；Android 下载 APK 后交给系统安装器，Windows 下载压缩包并打开所在文件夹。
 - 主题：当前固定浅色（深色主题的配色框架在，页面细节尚未适配）。
 - 图标：`assets/icon.png`，已生成 Android 各密度和 Windows `.ico`。
 
 ## 验证状态
 
 - `flutter analyze`：0 issues。
-- `flutter test`：21 个单元/Widget 测试全部通过。
+- `flutter test`：32 个单元/Widget 测试全部通过。
 - Windows：`flutter build windows --release` 构建成功；`integration_test/windows_start_test.dart`
   在 Windows 桌面端实际启动并通过。
 - 账号联调：`integration_test/login_smoke_test.dart` 连接本机 HTTP 服务器，真实完成登录并显示账号。
@@ -55,15 +61,20 @@ lib/
   data/repositories/        条目/分类/标签读写
   data/repositories/file_repository.dart 资料元数据读写
   data/storage/             资料原件目录
+  data/backup/              导出兼容旧版的 ZIP
   data/legacy/              旧版 ZIP 解析与导入
-  state/                    EntriesController、SessionController、设置、草稿
+  state/                    EntriesController、SessionController、Inbox、设置、草稿
   features/entries/         列表、卡片、详情、筛选
   features/editor/          Markdown 编辑、工具条、插入逻辑
+  features/calendar/        按天查看改动
+  features/inbox/           待导入缓存
+  features/nearby/          局域网发现与文件投送
   features/categories/      分类管理
   features/legacy/          旧版数据导入
   features/trash/           垃圾站
   features/account/         登录、注册、账号与同步
   features/logs/            运行日志
+  features/update/          检查更新与下载安装包
   features/me/              我的
   features/shell/           底部导航
   widgets/                  Markdown 渲染
@@ -118,7 +129,11 @@ flutter test integration_test/login_smoke_test.dart -d windows `
 - `test/legacy_importer_test.dart`：旧版 ZIP 解析、记录/分类/资料原件导入和重复导入跳过。
 - `test/session_controller_test.dart`：同步指纹随置顶/垃圾站变化、本机名称保存与长度限制。
 - `test/api_client_test.dart`：服务器地址归一化、登录接口、错误文案、同步检查路径与字段。
-- `test/widget_test.dart`：新建条目 → 输入标题/正文 → 保存 → 列表出现。
+- `test/inbox_controller_test.dart`：待导入缓存写入、列出和删除。
+- `test/lan_controller_test.dart`：局域网连接、接收确认和文件落盘。
+- `test/widget_test.dart`：新建条目 → 保存 → 详情页浮动编辑按钮 → 日历页。
+- `test/update_controller_test.dart`：版本比较、Release 资产选择和更新检查。
+- `test/data_exporter_test.dart`：导出 ZIP 再导入，资料原件不丢失且不重复生成条目。
 - `integration_test/windows_start_test.dart`：Windows 桌面端启动并显示条目页。
 - `integration_test/login_smoke_test.dart`：真实服务器登录联调（需先启动服务器）。
 
@@ -130,7 +145,6 @@ flutter test integration_test/login_smoke_test.dart -d windows `
 - 局域网同步、电脑端同步服务。
 - 统一账号中心 PKCE（`/api/v1/auth/exchange`、`quizbook://auth/callback`）。
 - 运行日志的按天归档（目前是单文件 512 KB 上限）、问题反馈、管理员反馈面板、反馈 CLI。
-- 应用内更新、安装更新权限、版本检查。
 - 旧版 0.7.2 之前的 ZIP 格式兼容；当前只识别 0.7.2 的 `data.json + docs/`。
 - 深色主题下所有页面的细节配色；当前固定浅色。
 - 完整内容同步：服务器仍然只保存同步指针，不保存正文和文件（与旧版一致）。
@@ -138,5 +152,6 @@ flutter test integration_test/login_smoke_test.dart -d windows `
 ## 与旧版的关系
 
 旧版 `web/`、`android/`、`windows/`、`server/` 未删除，也未被本次修改。
-Flutter 版目前是独立工程，Android 包名 `com.quizbook.shijian`，不会覆盖旧版
-`com.quizbook.local`；等核心功能对齐并确认后再决定是否替换包名和发版流程。
+Flutter 版 Android 包名是 `com.quizbook.shijian`，与旧版 `com.quizbook.local` 不同，
+不能直接覆盖安装旧版；迁移时先在旧版导出 ZIP，再在新版「导入旧版数据」里导入。
+Flutter 版自己的更新检查使用 GitHub Release `v8.x`，不会影响旧版。
