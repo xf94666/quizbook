@@ -1,0 +1,218 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../db/app_database.dart';
+import '../models/entry.dart';
+
+abstract class EntryRepository {
+  Future<List<Entry>> listEntries();
+
+  Future<List<Entry>> listTrash();
+
+  Future<Entry?> getEntry(String id);
+
+  Future<void> saveEntry(Entry entry);
+
+  Future<void> deleteEntry(String id);
+
+  Future<void> trashEntry(String id);
+
+  Future<void> restoreEntry(String id);
+
+  Future<void> purgeExpiredTrash({Duration keep = const Duration(days: 30)});
+
+  Future<List<String>> listCategories();
+
+  Future<void> saveCategory(String name);
+
+  Future<List<String>> listTags();
+
+  Future<void> renameCategory(String from, String to);
+
+  Future<void> deleteCategory(String name);
+}
+
+class SqliteEntryRepository implements EntryRepository {
+  SqliteEntryRepository(this._database);
+
+  final AppDatabase _database;
+
+  Database get _db => _database.db;
+
+  @override
+  Future<List<Entry>> listEntries() async {
+    final rows = await _db.query(
+      'entries',
+      where: 'trashed_at IS NULL',
+      orderBy: 'pinned DESC, updated_at DESC',
+    );
+    return rows.map(Entry.fromDbMap).toList(growable: false);
+  }
+
+  @override
+  Future<List<Entry>> listTrash() async {
+    final rows = await _db.query(
+      'entries',
+      where: 'trashed_at IS NOT NULL',
+      orderBy: 'trashed_at DESC',
+    );
+    return rows.map(Entry.fromDbMap).toList(growable: false);
+  }
+
+  @override
+  Future<Entry?> getEntry(String id) async {
+    final rows = await _db.query(
+      'entries',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Entry.fromDbMap(rows.first);
+  }
+
+  @override
+  Future<void> saveEntry(Entry entry) async {
+    await _db.transaction((txn) async {
+      await txn.insert(
+        'entries',
+        entry.toDbMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      final category = entry.category.trim();
+      if (category.isNotEmpty) {
+        await txn.insert('categories', {
+          'name': category,
+          'created_at': DateTime.now().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+  }
+
+  @override
+  Future<void> deleteEntry(String id) async {
+    await _db.delete('entries', where: 'id = ?', whereArgs: [id]);
+  }
+
+  @override
+  Future<void> trashEntry(String id) async {
+    await _db.update(
+      'entries',
+      {'trashed_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  @override
+  Future<void> restoreEntry(String id) async {
+    await _db.update(
+      'entries',
+      {'trashed_at': null},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  @override
+  Future<void> purgeExpiredTrash({
+    Duration keep = const Duration(days: 30),
+  }) async {
+    final cutoff = DateTime.now().subtract(keep).toIso8601String();
+    await _db.delete(
+      'entries',
+      where: 'trashed_at IS NOT NULL AND trashed_at < ?',
+      whereArgs: [cutoff],
+    );
+  }
+
+  @override
+  Future<List<String>> listCategories() async {
+    final rows = await _db.rawQuery('''
+      SELECT name FROM categories
+      UNION
+      SELECT DISTINCT category AS name FROM entries WHERE TRIM(category) <> ''
+    ''');
+    final categories = rows
+        .map((row) => '${row['name'] ?? ''}'.trim())
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .toList();
+    categories.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return categories;
+  }
+
+  @override
+  Future<void> saveCategory(String name) async {
+    final value = name.trim();
+    if (value.isEmpty) return;
+    await _db.insert('categories', {
+      'name': value,
+      'created_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  @override
+  Future<void> renameCategory(String from, String to) async {
+    final source = from.trim();
+    final target = to.trim();
+    if (source.isEmpty || source == target) return;
+    await _db.transaction((txn) async {
+      await txn.update(
+        'entries',
+        {'category': target},
+        where: 'TRIM(category) = ?',
+        whereArgs: [source],
+      );
+      await txn.delete('categories', where: 'name = ?', whereArgs: [source]);
+      if (target.isNotEmpty) {
+        await txn.insert('categories', {
+          'name': target,
+          'created_at': DateTime.now().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+  }
+
+  @override
+  Future<void> deleteCategory(String name) async {
+    final target = name.trim();
+    if (target.isEmpty) return;
+    await _db.transaction((txn) async {
+      await txn.update(
+        'entries',
+        {'category': ''},
+        where: 'TRIM(category) = ?',
+        whereArgs: [target],
+      );
+      await txn.delete('categories', where: 'name = ?', whereArgs: [target]);
+    });
+  }
+
+  @override
+  Future<List<String>> listTags() async {
+    final rows = await _db.query(
+      'entries',
+      columns: ['tags'],
+      where: 'trashed_at IS NULL',
+    );
+    final tags = <String>{};
+    for (final row in rows) {
+      final raw = row['tags'];
+      if (raw is! String || raw.isEmpty) continue;
+      try {
+        final value = jsonDecode(raw);
+        if (value is List) {
+          for (final tag in value) {
+            final text = '$tag'.trim();
+            if (text.isNotEmpty) tags.add(text);
+          }
+        }
+      } catch (_) {}
+    }
+    final list = tags.toList();
+    list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+}
