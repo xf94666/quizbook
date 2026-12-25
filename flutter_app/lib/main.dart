@@ -9,6 +9,7 @@ import 'features/shell/app_shell.dart';
 import 'state/draft_store.dart';
 import 'state/session_controller.dart';
 import 'state/settings_controller.dart';
+import 'state/update_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +30,21 @@ Future<void> main() async {
     final settings = SettingsController(preferences);
     final drafts = DraftStore(preferences);
     final session = await SessionController.create(preferences);
-    runApp(ShijianApp(session: session, settings: settings, drafts: drafts));
+    const MethodChannel('shijian/share').setMethodCallHandler((call) async {
+      if (call.method == 'incoming') {
+        await session.inbox.load();
+      }
+    });
+    final updates = UpdateController(preferences);
+    await updates.init();
+    runApp(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
   } catch (error, stack) {
     await RunLog.instance.error('启动失败：$error');
     runApp(_StartupErrorApp(message: '$error', stack: '$stack'));
@@ -42,11 +57,13 @@ class ShijianApp extends StatelessWidget {
     required this.session,
     required this.settings,
     required this.drafts,
+    required this.updates,
   });
 
   final SessionController session;
   final SettingsController settings;
   final DraftStore drafts;
+  final UpdateController updates;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +71,7 @@ class ShijianApp extends StatelessWidget {
       session: session,
       settings: settings,
       drafts: drafts,
+      updates: updates,
       child: MaterialApp(
         title: '拾笺',
         debugShowCheckedModeBanner: false,

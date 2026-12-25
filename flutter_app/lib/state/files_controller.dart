@@ -42,7 +42,10 @@ class FilesController extends ChangeNotifier {
     }
   }
 
-  Future<List<LibraryFile>> importPaths(List<String> paths) async {
+  Future<List<LibraryFile>> importPaths(
+    List<String> paths, {
+    String category = '',
+  }) async {
     final imported = <LibraryFile>[];
     for (final path in paths) {
       try {
@@ -55,7 +58,7 @@ class FilesController extends ChangeNotifier {
         final file = LibraryFile(
           id: id,
           name: name,
-          category: '',
+          category: category,
           ext: p.extension(path).toLowerCase(),
           size: await source.length(),
           storedName: storedName,

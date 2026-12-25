@@ -1,0 +1,115 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shijian/data/backup/data_exporter.dart';
+import 'package:shijian/data/db/app_database.dart';
+import 'package:shijian/data/legacy/legacy_importer.dart';
+import 'package:shijian/data/models/entry.dart';
+import 'package:shijian/data/models/library_file.dart';
+import 'package:shijian/data/repositories/entry_repository.dart';
+import 'package:shijian/data/repositories/file_repository.dart';
+import 'package:shijian/data/storage/file_store.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('导出的 ZIP 能重新导入且不重复生成资料条目', () async {
+    final temp = await Directory.systemTemp.createTemp('shijian-export-');
+    final sourceDb = await AppDatabase.openInMemory();
+    final sourceEntries = SqliteEntryRepository(sourceDb);
+    final sourceFiles = SqliteFileRepository(sourceDb);
+    final store = FileStore(root: temp);
+    final now = DateTime(2026, 12, 25, 10);
+    final storedName = await store.writeBytes(
+      'f1_资料.txt',
+      Uint8List.fromList([1, 2, 3]),
+    );
+    await sourceFiles.saveFile(
+      LibraryFile(
+        id: 'f1',
+        name: '资料',
+        category: '数学',
+        ext: '.txt',
+        size: 3,
+        storedName: storedName,
+        tags: const [],
+        note: '备注',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await sourceEntries.saveCategory('数学');
+    await sourceEntries.saveEntry(
+      Entry(
+        id: 'r1',
+        title: '记录',
+        body: '正文',
+        category: '数学',
+        tags: const ['重点'],
+        linkedFileIds: const ['f1'],
+        kind: EntryKind.paper,
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await sourceEntries.saveEntry(
+      Entry(
+        id: 'file_f1',
+        title: '资料',
+        body: '',
+        category: '数学',
+        tags: const [],
+        linkedFileIds: const ['f1'],
+        kind: EntryKind.file,
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+
+    final bytes = await DataExporter(
+      entries: await sourceEntries.listEntries(),
+      files: await sourceFiles.listFiles(),
+      categories: await sourceEntries.listCategories(),
+      store: store,
+      accountName: '本机',
+    ).build();
+    final zip = File('${temp.path}/export.zip');
+    await zip.writeAsBytes(bytes);
+    await sourceDb.close();
+
+    final targetDb = await AppDatabase.openInMemory();
+    final targetEntries = SqliteEntryRepository(targetDb);
+    final targetFiles = SqliteFileRepository(targetDb);
+    final importer = LegacyImporter(
+      entries: targetEntries,
+      files: targetFiles,
+      store: store,
+      database: targetDb,
+    );
+
+    final report = await importer.import(zip);
+
+    expect(report.records, 1);
+    expect(report.files, 1);
+    expect(report.failed, 0);
+    final imported = await targetEntries.listEntries();
+    expect(imported.where((entry) => entry.id == 'r1'), hasLength(1));
+    expect(
+      imported.where((entry) => entry.kind == EntryKind.file),
+      hasLength(1),
+    );
+    expect(imported, hasLength(2));
+    final file = (await targetFiles.listFiles()).single;
+    expect(await (await store.fileFor(file.storedName)).readAsBytes(), [
+      1,
+      2,
+      3,
+    ]);
+
+    await targetDb.close();
+    await temp.delete(recursive: true);
+  });
+}

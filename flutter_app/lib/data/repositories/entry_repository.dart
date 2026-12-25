@@ -28,9 +28,15 @@ abstract class EntryRepository {
 
   Future<List<String>> listTags();
 
+  Future<void> saveTag(String name);
+
   Future<void> renameCategory(String from, String to);
 
   Future<void> deleteCategory(String name);
+
+  Future<void> renameTag(String from, String to);
+
+  Future<void> deleteTag(String name);
 }
 
 class SqliteEntryRepository implements EntryRepository {
@@ -192,27 +198,97 @@ class SqliteEntryRepository implements EntryRepository {
 
   @override
   Future<List<String>> listTags() async {
+    final tags = <String>{};
+    final stored = await _db.query('tags', columns: ['name']);
+    for (final row in stored) {
+      final text = '${row['name'] ?? ''}'.trim();
+      if (text.isNotEmpty) tags.add(text);
+    }
     final rows = await _db.query(
       'entries',
       columns: ['tags'],
       where: 'trashed_at IS NULL',
     );
-    final tags = <String>{};
     for (final row in rows) {
-      final raw = row['tags'];
-      if (raw is! String || raw.isEmpty) continue;
-      try {
-        final value = jsonDecode(raw);
-        if (value is List) {
-          for (final tag in value) {
-            final text = '$tag'.trim();
-            if (text.isNotEmpty) tags.add(text);
-          }
-        }
-      } catch (_) {}
+      tags.addAll(_decodeTags(row['tags']));
     }
     final list = tags.toList();
     list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return list;
+  }
+
+  @override
+  Future<void> saveTag(String name) async {
+    final value = name.trim();
+    if (value.isEmpty) return;
+    await _db.insert('tags', {
+      'name': value,
+      'created_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  @override
+  Future<void> renameTag(String from, String to) async {
+    final source = from.trim();
+    final target = to.trim();
+    if (source.isEmpty || target.isEmpty || source == target) return;
+    await _db.transaction((txn) async {
+      final rows = await txn.query('entries', columns: ['id', 'tags']);
+      for (final row in rows) {
+        final tags = _decodeTags(row['tags']);
+        if (!tags.contains(source)) continue;
+        final next = <String>[];
+        for (final tag in tags) {
+          final value = tag == source ? target : tag;
+          if (value.isNotEmpty && !next.contains(value)) next.add(value);
+        }
+        await txn.update(
+          'entries',
+          {'tags': jsonEncode(next)},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+      await txn.delete('tags', where: 'name = ?', whereArgs: [source]);
+      await txn.insert('tags', {
+        'name': target,
+        'created_at': DateTime.now().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    });
+  }
+
+  @override
+  Future<void> deleteTag(String name) async {
+    final target = name.trim();
+    if (target.isEmpty) return;
+    await _db.transaction((txn) async {
+      final rows = await txn.query('entries', columns: ['id', 'tags']);
+      for (final row in rows) {
+        final tags = _decodeTags(row['tags']);
+        if (!tags.contains(target)) continue;
+        final next = tags.where((tag) => tag != target).toList();
+        await txn.update(
+          'entries',
+          {'tags': jsonEncode(next)},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+      await txn.delete('tags', where: 'name = ?', whereArgs: [target]);
+    });
+  }
+}
+
+List<String> _decodeTags(Object? raw) {
+  if (raw is! String || raw.isEmpty) return const [];
+  try {
+    final value = jsonDecode(raw);
+    if (value is! List) return const [];
+    return value
+        .map((tag) => '$tag'.trim())
+        .where((tag) => tag.isNotEmpty)
+        .toList(growable: false);
+  } catch (_) {
+    return const [];
   }
 }

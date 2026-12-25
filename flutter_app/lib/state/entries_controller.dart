@@ -51,6 +51,31 @@ class EntriesController extends ChangeNotifier {
   bool get loading => _loading;
   String? get error => _error;
 
+  /// 快捷筛选优先展示最近有改动的分类，其余按名称排在后面。
+  List<String> get quickCategories {
+    final lastUsed = <String, DateTime>{};
+    for (final entry in _entries) {
+      final category = entry.category.trim();
+      if (category.isEmpty) continue;
+      final previous = lastUsed[category];
+      if (previous == null || entry.updatedAt.isAfter(previous)) {
+        lastUsed[category] = entry.updatedAt;
+      }
+    }
+    final sorted = [..._categories];
+    sorted.sort((a, b) {
+      final left = lastUsed[a];
+      final right = lastUsed[b];
+      if (left != null && right != null && left != right) {
+        return right.compareTo(left);
+      }
+      if (left != null) return -1;
+      if (right != null) return 1;
+      return a.toLowerCase().compareTo(b.toLowerCase());
+    });
+    return sorted;
+  }
+
   List<Entry> get visible {
     final query = _filter.query.trim().toLowerCase();
     return _entries
@@ -125,13 +150,64 @@ class EntriesController extends ChangeNotifier {
     await load();
   }
 
-  Future<void> renameCategory(String from, String to) async {
-    await _repository.renameCategory(from, to);
+  Future<bool> createCategory(String name) async {
+    final value = name.trim();
+    if (value.isEmpty) return false;
+    if (_categories.any(
+      (category) => category.toLowerCase() == value.toLowerCase(),
+    )) {
+      return false;
+    }
+    await _repository.saveCategory(value);
     await load();
+    return true;
+  }
+
+  Future<bool> renameCategory(String from, String to) async {
+    final target = to.trim();
+    if (target.isEmpty) return false;
+    if (_categories.any(
+      (category) =>
+          category != from && category.toLowerCase() == target.toLowerCase(),
+    )) {
+      return false;
+    }
+    await _repository.renameCategory(from, target);
+    await load();
+    return true;
   }
 
   Future<void> deleteCategory(String name) async {
     await _repository.deleteCategory(name);
+    await load();
+  }
+
+  Future<bool> createTag(String name) async {
+    final value = name.trim();
+    if (value.isEmpty) return false;
+    if (_tags.any((tag) => tag.toLowerCase() == value.toLowerCase())) {
+      return false;
+    }
+    await _repository.saveTag(value);
+    await load();
+    return true;
+  }
+
+  Future<bool> renameTag(String from, String to) async {
+    final target = to.trim();
+    if (target.isEmpty) return false;
+    if (_tags.any(
+      (tag) => tag != from && tag.toLowerCase() == target.toLowerCase(),
+    )) {
+      return false;
+    }
+    await _repository.renameTag(from, target);
+    await load();
+    return true;
+  }
+
+  Future<void> deleteTag(String name) async {
+    await _repository.deleteTag(name);
     await load();
   }
 

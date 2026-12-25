@@ -6,6 +6,7 @@ import 'state/entries_controller.dart';
 import 'state/files_controller.dart';
 import 'state/session_controller.dart';
 import 'state/settings_controller.dart';
+import 'state/update_controller.dart';
 
 class AppScope extends InheritedNotifier<SessionController> {
   const AppScope({
@@ -13,6 +14,7 @@ class AppScope extends InheritedNotifier<SessionController> {
     required SessionController session,
     required this.settings,
     required this.drafts,
+    required this.updates,
     required super.child,
   }) : super(notifier: session);
 
@@ -22,6 +24,7 @@ class AppScope extends InheritedNotifier<SessionController> {
   EntryRepository get repository => session.repository;
   final SettingsController settings;
   final DraftStore drafts;
+  final UpdateController updates;
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();

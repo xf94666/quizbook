@@ -1,0 +1,96 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shijian/state/update_controller.dart';
+
+void main() {
+  test('版本号按段比较，并去掉 v 前缀', () {
+    expect(compareVersions('v8.0.0', '8.0.0'), 0);
+    expect(compareVersions('8.1.0', '8.0.9'), greaterThan(0));
+    expect(compareVersions('8.0.0+80000', '8.0.0'), 0);
+    expect(compareVersions('v8.0.0', '8.0.1'), lessThan(0));
+  });
+
+  test('从 Release JSON 里选出 Android APK 和 Windows ZIP', () {
+    final release = AppRelease.fromJson({
+      'tag_name': 'v8.1.0',
+      'name': '拾笺 8.1.0',
+      'body': '更新说明',
+      'html_url': 'https://example.com/release',
+      'assets': [
+        {
+          'name': 'SHA256SUMS.txt',
+          'browser_download_url': 'https://example.com/sums',
+          'size': 10,
+        },
+        {
+          'name': 'QuizBook-8.1.0-Android.apk',
+          'browser_download_url': 'https://example.com/app.apk',
+          'size': 100,
+        },
+        {
+          'name': 'QuizBook-8.1.0-Windows-x64.zip',
+          'browser_download_url': 'https://example.com/app.zip',
+          'size': 200,
+        },
+      ],
+    });
+
+    expect(release, isNotNull);
+    expect(release!.version, '8.1.0');
+    expect(release.androidAsset!.name, endsWith('.apk'));
+    expect(release.windowsAsset!.name, contains('Windows'));
+  });
+
+  test('检查更新能识别新版本并保留更新说明', () async {
+    final client = MockClient((request) async {
+      expect(request.url.toString(), contains('/releases/latest'));
+      return http.Response(
+        jsonEncode({
+          'tag_name': 'v8.1.0',
+          'name': '拾笺 8.1.0',
+          'body': '- 新增日历\n- 修复筛选',
+          'html_url': 'https://example.com/release',
+          'assets': [
+            {
+              'name': 'QuizBook-8.1.0-Android.apk',
+              'browser_download_url': 'https://example.com/app.apk',
+              'size': 100,
+            },
+            {
+              'name': 'QuizBook-8.1.0-Windows-x64.zip',
+              'browser_download_url': 'https://example.com/app.zip',
+              'size': 200,
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final update = UpdateController(null, client: client);
+
+    final found = await update.check();
+
+    expect(found, isTrue);
+    expect(update.hasUpdate, isTrue);
+    expect(update.latest!.version, '8.1.0');
+    expect(update.latest!.notes, contains('新增日历'));
+    expect(update.error, isNull);
+    update.dispose();
+  });
+
+  test('同版本不提示更新', () async {
+    final client = MockClient(
+      (_) async =>
+          http.Response(jsonEncode({'tag_name': 'v8.0.0', 'assets': []}), 200),
+    );
+    final update = UpdateController(null, client: client);
+
+    expect(await update.check(), isFalse);
+    expect(update.hasUpdate, isFalse);
+    update.dispose();
+  });
+}
