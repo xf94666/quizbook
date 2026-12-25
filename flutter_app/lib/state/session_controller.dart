@@ -1,0 +1,421 @@
+// ignore_for_file: prefer_initializing_formals
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/logging/run_log.dart';
+import '../data/api/api_client.dart';
+import '../data/db/app_database.dart';
+import '../data/legacy/legacy_importer.dart';
+import '../data/models/account.dart';
+import '../data/models/entry.dart';
+import '../data/repositories/entry_repository.dart';
+import '../data/repositories/file_repository.dart';
+import '../data/storage/file_store.dart';
+import 'entries_controller.dart';
+import 'files_controller.dart';
+
+class SessionController extends ChangeNotifier {
+  SessionController._({
+    required SharedPreferences preferences,
+    required AppDatabase database,
+    required EntryRepository repository,
+    required EntriesController entries,
+    required FilesController files,
+  }) : _preferences = preferences,
+       _database = database,
+       _repository = repository,
+       _entries = entries,
+       _files = files;
+
+  SessionController.test({
+    required SharedPreferences preferences,
+    required EntriesController entries,
+    required EntryRepository repository,
+    FilesController? files,
+  }) : _preferences = preferences,
+       _database = null,
+       _repository = repository,
+       _entries = entries,
+       _files = files ?? FilesController.empty();
+
+  static const String _accountKey = 'account.v1';
+  static const String _deviceKey = 'device.v1';
+
+  final SharedPreferences _preferences;
+  AppDatabase? _database;
+  EntryRepository _repository;
+  EntriesController _entries;
+  FilesController _files;
+  Account? _account;
+  SyncState _sync = const SyncState();
+  bool _syncBusy = false;
+  String _syncError = '';
+
+  static Future<SessionController> create(SharedPreferences preferences) async {
+    final database = await AppDatabase.open();
+    final repository = SqliteEntryRepository(database);
+    final entries = EntriesController(repository);
+    await entries.load();
+    final fileRepository = SqliteFileRepository(database);
+    final files = FilesController(fileRepository);
+    await files.load();
+    final controller = SessionController._(
+      preferences: preferences,
+      database: database,
+      repository: repository,
+      entries: entries,
+      files: files,
+    );
+    await controller._restoreAccount();
+    return controller;
+  }
+
+  Account? get account => _account;
+  bool get loggedIn => _account != null;
+  EntriesController get entries => _entries;
+  FilesController get files => _files;
+  EntryRepository get repository => _repository;
+  SyncState get sync => _sync;
+  bool get syncBusy => _syncBusy;
+  String get syncError => _syncError;
+  String get draftPrefix => _account?.id ?? 'local';
+
+  String get deviceName {
+    final raw = _preferences.getString(_deviceKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final data = jsonDecode(raw);
+        if (data is Map && '${data['name'] ?? ''}'.isNotEmpty) {
+          return '${data['name']}';
+        }
+      } catch (_) {}
+    }
+    return Platform.isWindows ? 'Windows 电脑' : 'Android 设备';
+  }
+
+  String get deviceId {
+    final raw = _preferences.getString(_deviceKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final data = jsonDecode(raw);
+        if (data is Map && '${data['id'] ?? ''}'.isNotEmpty) {
+          return '${data['id']}';
+        }
+      } catch (_) {}
+    }
+    final id = 'dev_${const Uuid().v4()}';
+    _preferences.setString(
+      _deviceKey,
+      jsonEncode({'id': id, 'name': deviceName}),
+    );
+    return id;
+  }
+
+  Future<void> renameDevice(String value) async {
+    final name = value.replaceAll(RegExp(r'[\r\n\t]'), ' ').trim();
+    if (name.isEmpty) return;
+    final safe = name.length > 24 ? name.substring(0, 24) : name;
+    await _preferences.setString(
+      _deviceKey,
+      jsonEncode({'id': deviceId, 'name': safe}),
+    );
+    notifyListeners();
+  }
+
+  String get syncHash {
+    final list = [..._entries.all]..sort((a, b) => a.id.compareTo(b.id));
+    final trash = [..._entries.trash]..sort((a, b) => a.id.compareTo(b.id));
+    Map<String, Object?> payloadOf(Entry entry) => {
+      'id': entry.id,
+      'title': entry.title,
+      'body': entry.body,
+      'category': entry.category,
+      'tags': entry.tags,
+      'kind': entry.kind.storage,
+      'createdAt': entry.createdAt.toIso8601String(),
+      'updatedAt': entry.updatedAt.toIso8601String(),
+      'pinned': entry.pinned,
+      'files': entry.linkedFileIds,
+    };
+    final payload = {
+      'version': 3,
+      'entries': list.map(payloadOf).toList(),
+      'trash': trash
+          .map(
+            (entry) => {
+              ...payloadOf(entry),
+              'trashedAt': entry.trashedAt?.toIso8601String(),
+            },
+          )
+          .toList(),
+      'files': ([..._files.files]..sort((a, b) => a.id.compareTo(b.id)))
+          .map(
+            (file) => {
+              'id': file.id,
+              'name': file.name,
+              'category': file.category,
+              'ext': file.ext,
+              'size': file.size,
+              'storedName': file.storedName,
+              'tags': file.tags,
+              'createdAt': file.createdAt.toIso8601String(),
+              'updatedAt': file.updatedAt.toIso8601String(),
+            },
+          )
+          .toList(),
+      'categories': _entries.categories,
+    };
+    return sha256.convert(utf8.encode(jsonEncode(payload))).toString();
+  }
+
+  Map<String, int> get syncSummary => {
+    'records': _entries.all.length,
+    'files': _files.files.length,
+    'categories': _entries.categoryCount,
+  };
+
+  Future<void> _restoreAccount() async {
+    final raw = _preferences.getString(_accountKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map) return;
+      final account = Account.fromJson(Map<String, dynamic>.from(data));
+      if (!account.isValid) return;
+      await _activate(account);
+    } catch (_) {
+      await _preferences.remove(_accountKey);
+    }
+  }
+
+  Future<void> login({
+    required String server,
+    required String name,
+    required String password,
+  }) async {
+    final client = ApiClient(server);
+    try {
+      final result = await client.login(name.trim(), password);
+      final account = _accountFromResult(client.baseUrl, result);
+      await _preferences.setString(_accountKey, jsonEncode(account.toJson()));
+      await _activate(account);
+      await RunLog.instance.info('登录成功：${account.name}');
+    } catch (error) {
+      await RunLog.instance.error('登录失败：$error');
+      rethrow;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> register({
+    required String server,
+    required String name,
+    required String password,
+    String invite = '',
+  }) async {
+    final client = ApiClient(server);
+    try {
+      final result = await client.register(
+        name.trim(),
+        password,
+        invite: invite,
+      );
+      final account = _accountFromResult(client.baseUrl, result);
+      await _preferences.setString(_accountKey, jsonEncode(account.toJson()));
+      await _activate(account);
+      await RunLog.instance.info('注册成功：${account.name}');
+    } catch (error) {
+      await RunLog.instance.error('注册失败：$error');
+      rethrow;
+    } finally {
+      client.close();
+    }
+  }
+
+  Account _accountFromResult(String server, AuthResult result) {
+    final user = result.user;
+    return Account(
+      id: '${user['id'] ?? ''}',
+      name: '${user['name'] ?? user['username'] ?? ''}',
+      server: server,
+      token: result.token,
+      user: user,
+    );
+  }
+
+  Future<void> logout() async {
+    final current = _account;
+    if (current != null) {
+      final client = ApiClient(current.server);
+      try {
+        await client.logout(current.token);
+      } catch (error) {
+        await RunLog.instance.error('退出账号时通知服务器失败：$error');
+      } finally {
+        client.close();
+      }
+    }
+    await _preferences.remove(_accountKey);
+    await _activate(null);
+    await RunLog.instance.info('已退出账号');
+  }
+
+  Future<void> _activate(Account? account) async {
+    final database = await AppDatabase.open(owner: account?.id);
+    final repository = SqliteEntryRepository(database);
+    final entries = EntriesController(repository);
+    await entries.load();
+    final fileRepository = SqliteFileRepository(database);
+    final files = FilesController(fileRepository);
+    await files.load();
+    final oldFiles = _files;
+    final oldDatabase = _database;
+    _database = database;
+    _repository = repository;
+    _entries = entries;
+    _files = files;
+    _account = account;
+    _sync = const SyncState();
+    _syncError = '';
+    notifyListeners();
+    if (oldDatabase != null && oldDatabase != database) {
+      await oldDatabase.close();
+    }
+    if (oldFiles != files) oldFiles.dispose();
+    if (account != null) {
+      // 登录后静默检查一次指针，失败不影响进入应用。
+      Future<void>.microtask(checkSync);
+    }
+  }
+
+  Future<void> checkSync() async {
+    final current = _account;
+    if (current == null || _syncBusy) return;
+    _syncBusy = true;
+    _syncError = '';
+    notifyListeners();
+    final client = ApiClient(current.server);
+    try {
+      final snapshot = await client.syncCheck(
+        current.token,
+        deviceId: deviceId,
+        deviceName: deviceName,
+        hash: syncHash,
+        summary: syncSummary,
+      );
+      _sync = SyncState.fromSnapshot(snapshot);
+    } catch (error) {
+      _sync = SyncState(status: 'offline', error: '$error');
+      _syncError = '$error';
+    } finally {
+      _syncBusy = false;
+      client.close();
+      notifyListeners();
+    }
+  }
+
+  Future<void> commitSync({bool force = false}) async {
+    final current = _account;
+    if (current == null || _syncBusy) return;
+    _syncBusy = true;
+    _syncError = '';
+    notifyListeners();
+    final client = ApiClient(current.server);
+    try {
+      final snapshot = await client.syncCommit(
+        current.token,
+        deviceId: deviceId,
+        deviceName: deviceName,
+        hash: syncHash,
+        baseSeq: _sync.seq,
+        summary: syncSummary,
+        force: force,
+      );
+      _sync = SyncState.fromSnapshot(snapshot);
+    } catch (error) {
+      _sync = _sync.copyWith(status: 'offline', error: '$error');
+      _syncError = '$error';
+    } finally {
+      _syncBusy = false;
+      client.close();
+      notifyListeners();
+    }
+  }
+
+  List<Entry> get allEntries => _entries.all;
+
+  Future<LegacyInspection> inspectLegacy(File zipFile) {
+    final current = _database;
+    if (current == null) {
+      throw StateError('当前没有可导入的数据库');
+    }
+    return LegacyImporter(
+      entries: _repository,
+      files: SqliteFileRepository(current),
+      store: FileStore.instance,
+      database: current,
+    ).inspect(zipFile);
+  }
+
+  Future<LegacyImportReport> importLegacy(File zipFile) async {
+    final current = _database;
+    if (current == null) {
+      throw StateError('当前没有可导入的数据库');
+    }
+    final report = await LegacyImporter(
+      entries: _repository,
+      files: SqliteFileRepository(current),
+      store: FileStore.instance,
+      database: current,
+    ).import(zipFile);
+    await _entries.load();
+    await _files.load();
+    await RunLog.instance.info(
+      '导入旧版数据：记录 ${report.records}，资料 ${report.files}，'
+      '分类 ${report.categories}，跳过 ${report.skipped}，失败 ${report.failed}',
+    );
+    notifyListeners();
+    return report;
+  }
+
+  Future<int> importFiles(List<String> paths) async {
+    final imported = await _files.importPaths(paths);
+    for (final file in imported) {
+      await _repository.saveEntry(
+        Entry(
+          id: 'file_${file.id}',
+          title: file.name,
+          body: file.note,
+          category: file.category,
+          tags: file.tags,
+          linkedFileIds: [file.id],
+          kind: EntryKind.file,
+          createdAt: file.createdAt,
+          updatedAt: file.updatedAt,
+          history: const [],
+        ),
+      );
+    }
+    await _entries.load();
+    if (imported.isNotEmpty) {
+      await RunLog.instance.info('导入资料文件 ${imported.length} 个');
+    }
+    notifyListeners();
+    return imported.length;
+  }
+
+  @override
+  void dispose() {
+    _entries.dispose();
+    _files.dispose();
+    _database?.close();
+    super.dispose();
+  }
+}
