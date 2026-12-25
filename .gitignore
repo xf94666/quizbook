@@ -39,3 +39,7 @@ feedback-inbox/
 .local/
 android/server.local.txt
 auth-center/android/server.local.txt
+
+# Flutter 数据层源码位于 lib/data，不受旧版 data/ 忽略规则影响
+!flutter_app/lib/data/
+!flutter_app/lib/data/**
