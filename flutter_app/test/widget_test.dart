@@ -8,10 +8,12 @@ import 'package:shijian/state/draft_store.dart';
 import 'package:shijian/state/entries_controller.dart';
 import 'package:shijian/state/session_controller.dart';
 import 'package:shijian/state/settings_controller.dart';
+import 'package:shijian/state/update_controller.dart';
 
 class _FakeRepository implements EntryRepository {
   final List<Entry> entries = [];
   final Set<String> categories = {};
+  final Set<String> tags = {};
 
   @override
   Future<void> deleteCategory(String name) async {
@@ -67,11 +69,44 @@ class _FakeRepository implements EntryRepository {
 
   @override
   Future<List<String>> listTags() async {
-    final tags = <String>{};
+    final values = {...tags};
     for (final entry in entries) {
-      tags.addAll(entry.tags);
+      values.addAll(entry.tags);
     }
-    return tags.toList()..sort();
+    return values.toList()..sort();
+  }
+
+  @override
+  Future<void> saveTag(String name) async {
+    if (name.trim().isNotEmpty) tags.add(name.trim());
+  }
+
+  @override
+  Future<void> renameTag(String from, String to) async {
+    tags.remove(from);
+    tags.add(to);
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].tags.contains(from)) {
+        entries[i] = entries[i].copyWith(
+          tags: entries[i].tags
+              .map((tag) => tag == from ? to : tag)
+              .toSet()
+              .toList(),
+        );
+      }
+    }
+  }
+
+  @override
+  Future<void> deleteTag(String name) async {
+    tags.remove(name);
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].tags.contains(name)) {
+        entries[i] = entries[i].copyWith(
+          tags: entries[i].tags.where((tag) => tag != name).toList(),
+        );
+      }
+    }
   }
 
   @override
@@ -90,6 +125,7 @@ class _FakeRepository implements EntryRepository {
     entries.removeWhere((item) => item.id == entry.id);
     entries.add(entry);
     if (entry.category.isNotEmpty) categories.add(entry.category);
+    tags.addAll(entry.tags);
   }
 }
 
@@ -109,9 +145,15 @@ void main() {
       entries: entries,
       repository: repository,
     );
+    final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(session: session, settings: settings, drafts: drafts),
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -134,7 +176,115 @@ void main() {
     expect(find.text('测试标题'), findsOneWidget);
     expect(repository.entries, hasLength(1));
 
+    await tester.tap(find.text('测试标题'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('编辑'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.byIcon(Icons.calendar_month_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.textContaining('本月'), findsOneWidget);
+    expect(find.text('这一天没有改动'), findsNothing);
+
     entries.dispose();
     settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('我的页可快速新建、改名和删除标签与分类', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('新建分类'), findsOneWidget);
+    expect(find.byTooltip('新建标签'), findsOneWidget);
+
+    final addTag = find.byTooltip('新建标签');
+    await tester.ensureVisible(addTag);
+    await tester.pumpAndSettle();
+    await tester.tap(addTag);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '易错');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(repository.tags, contains('易错'));
+
+    await tester.tap(find.text('标签'));
+    await tester.pumpAndSettle();
+    expect(find.text('标签管理'), findsOneWidget);
+    expect(find.text('#易错'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('改名'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      '复习',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('#复习'), findsOneWidget);
+    expect(find.text('#易错'), findsNothing);
+
+    await tester.tap(find.byTooltip('删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(repository.tags, isEmpty);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    final addCategory = find.byTooltip('新建分类');
+    await tester.ensureVisible(addCategory);
+    await tester.pumpAndSettle();
+    await tester.tap(addCategory);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '数学');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(repository.categories, contains('数学'));
+
+    final categoryRow = find.text('分类');
+    await tester.ensureVisible(categoryRow);
+    await tester.pumpAndSettle();
+    await tester.tap(categoryRow);
+    await tester.pumpAndSettle();
+    expect(find.text('分类管理'), findsOneWidget);
+    expect(find.text('数学'), findsOneWidget);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
   });
 }

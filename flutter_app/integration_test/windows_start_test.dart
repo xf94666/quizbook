@@ -11,6 +11,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
 
     expect(find.text('条目'), findsWidgets);
+    expect(find.text('日历'), findsWidgets);
     expect(find.text('我的'), findsWidgets);
   });
 }
