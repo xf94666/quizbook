@@ -1595,10 +1595,10 @@
 
   function appVersion() {
     try {
-      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.7.1';
+      if (QB.hasNative() && window.Native.version) return window.Native.version() || '0.7.2';
       if (DESKTOP && DESKTOP.version) return DESKTOP.version;
     } catch (e) {}
-    return '0.7.1';
+    return '0.7.2';
   }
 
   /** 设置页的一行：整行可点，右侧只放当前值 + 箭头，不再塞按钮 */
@@ -1713,6 +1713,69 @@
       return (Number(o.files) || 0) + ' 个 · ' + fmtSize(size);
     } catch (e) { return '查看'; }
   }
+
+  // 一次性导出：当前账号的 localStorage 数据 + docs/ 里的原件。
+  // 新版 Flutter 导入时只需要这个 ZIP，不需要读取旧版私有目录。
+  function exportAllData() {
+    if (!(QB.hasNative() && window.Native.exportAllData)) {
+      toast('当前环境不支持导出');
+      return;
+    }
+    let data;
+    try {
+      data = JSON.parse(JSON.stringify(db, function (k, v) {
+        if (k === '_url' || k === '_missing' || k === '_pending') return undefined;
+        return v;
+      }));
+    } catch (e) {
+      toast('整理数据失败：' + e.message);
+      return;
+    }
+    const payload = {
+      schema: 1,
+      exportedAt: new Date().toISOString(),
+      appVersion: appVersion(),
+      account: currentUser ? {
+        id: currentUser.id || '',
+        name: currentUser.name || '',
+        groupName: currentUser.groupName || ''
+      } : { id: 'local', name: '本机' },
+      data: data,
+    };
+    openModal('<h3>正在导出全部数据</h3>' +
+      '<div class="sub">记录、分类、资料元数据和 docs/ 原件会打包成一个 ZIP。</div>' +
+      '<div class="hint">资料多时需要一会儿，请保持应用在前台。完成后文件在「下载/QuizBook」。</div>');
+    try {
+      Native.exportAllData(JSON.stringify(payload));
+    } catch (e) {
+      closeModal();
+      toast('导出失败：' + e.message);
+    }
+  }
+
+  window.__qbExportDone = function (raw) {
+    let res = raw;
+    if (typeof res === 'string') {
+      try { res = JSON.parse(res); } catch (e) { res = null; }
+    }
+    closeModal();
+    if (!res || !res.ok) {
+      openModal('<h3>导出失败</h3>' +
+        '<div class="sub">' + esc((res && res.error) || '未知错误') + '</div>' +
+        '<div class="hint">可以先检查手机剩余空间，或重试一次。</div>' +
+        '<div class="actions"><button class="btn primary" data-act="close-modal">知道了</button></div>');
+      return;
+    }
+    openModal('<h3>导出完成</h3>' +
+      '<div class="sub">' + esc(res.path || '下载/QuizBook') + '</div>' +
+      '<div class="browse-answer" style="margin-top:10px"><div class="body">' +
+      '记录 ' + Number(res.recordCount || 0) + ' 条 · 资料 ' + Number(res.metaFileCount || 0) +
+      ' 份 · 原件 ' + Number(res.fileCount || 0) + ' 个 · ' + fmtSize(Number(res.size) || 0) +
+      '</div></div>' +
+      '<div class="hint">把这个 ZIP 保存好；新版拾笺的「导入旧版数据」会读取它。</div>' +
+      '<div class="actions"><button class="btn primary" data-act="close-modal">知道了</button></div>');
+    logLine('I', '导出全部数据：' + (res.path || ''));
+  };
 
   // 日志文件按时间正序保存；弹窗里最新一条放最上面，反馈日志包仍留正序
   function logNewestFirst(txt) {
@@ -2913,6 +2976,9 @@ if (btn) { btn.disabled = false; btn.textContent = '提交'; }
       meRow('trash', '垃圾站',
         (db.trashCache || []).length ? '删掉的资料和记录，保留 30 天' : '空的，删掉的资料和记录会先放这里',
         'open-trash', (db.trashCache || []).length ? (db.trashCache.length + ' 个') : '空') +
+      meRow('download', '导出全部数据',
+        docsNative() ? '把记录、分类、资料元数据和原件打包成 ZIP，供拾笺新版导入' : '只有安卓 App 能导出资料原件',
+        docsNative() ? 'export-all-data' : '', docsNative() ? 'ZIP' : '仅安卓') +
       meRow('database', '存储位置',
         docsNative() ? '资料原件存本机文件夹，不在浏览器数据库里' : '网页版存在浏览器数据库里',
         docsNative() ? 'open-docs-path' : '', docsNative() ? '查看' : '浏览器') +
@@ -6363,6 +6429,7 @@ if (ticketsOpen) { closeTicketsPage(); return true; }
       return;
     }
     if (act === 'open-logs') { openLogs(); return; }
+    if (act === 'export-all-data') { exportAllData(); return; }
     if (act === 'logs-refresh') { openLogs(); return; }
     if (act === 'logs-clear') { clearLogs(); return; }
     if (act === 'open-docs-path') { openDocsPath(); return; }

@@ -2,6 +2,7 @@ package com.quizbook.local;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentValues;
 import android.content.ContentResolver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -15,10 +16,12 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
@@ -54,6 +57,7 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -66,6 +70,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
@@ -1069,6 +1075,40 @@ public class MainActivity extends Activity {
             if (updater != null) updater.download(url, tag);
         }
 
+        /** 把当前账号的 localStorage 数据和 docs/ 原件打成一个 ZIP，放到下载目录。 */
+        @JavascriptInterface
+        public void exportAllData(final String json) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String out;
+                    try {
+                        out = exportDataZip(json == null ? "{}" : json).toString();
+                    } catch (Throwable t) {
+                        try {
+                            JSONObject o = new JSONObject();
+                            o.put("ok", false);
+                            o.put("error", t.getClass().getSimpleName() + ": " + t.getMessage());
+                            out = o.toString();
+                        } catch (Exception ignored) {
+                            out = "{\"ok\":false,\"error\":\"导出失败\"}";
+                        }
+                    }
+                    final String payload = out;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (web != null) {
+                                    web.evaluateJavascript(
+                                            "window.__qbExportDone&&window.__qbExportDone(" +
+                                                    JSONObject.quote(payload) + ")", null);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }).start();
+        }
+
         @JavascriptInterface
         public void installUpdate() {
             if (updater != null) updater.installLocal();
@@ -1686,6 +1726,140 @@ public class MainActivity extends Activity {
         File dir = new File(base, "docs");
         if (!dir.exists()) dir.mkdirs();
         return dir;
+    }
+
+    /** 导出当前账号的 JSON 和 docs/ 原件，返回给网页展示保存位置。 */
+    private JSONObject exportDataZip(String json) throws Exception {
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+        String name = "QuizBook-export-" + stamp + ".zip";
+        File temp = new File(getCacheDir(), name);
+        int fileCount = 0;
+        ZipOutputStream zos = new ZipOutputStream(new java.io.BufferedOutputStream(
+                new FileOutputStream(temp)));
+        try {
+            ZipEntry data = new ZipEntry("data.json");
+            zos.putNextEntry(data);
+            zos.write(json.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            fileCount = addDirToZip(zos, docsDir(), "docs/");
+        } finally {
+            zos.close();
+        }
+
+        long size = temp.length();
+        String path;
+        try {
+            path = publishExport(temp, name);
+        } finally {
+            if (temp.exists()) temp.delete();
+        }
+
+        JSONObject payload = new JSONObject(json);
+        JSONObject data = payload.optJSONObject("data");
+        JSONArray records = data == null ? null : data.optJSONArray("records");
+        JSONArray files = data == null ? null : data.optJSONArray("filesCache");
+        JSONObject out = new JSONObject();
+        out.put("ok", true);
+        out.put("name", name);
+        out.put("path", path);
+        out.put("size", size);
+        out.put("fileCount", fileCount);
+        out.put("recordCount", records == null ? 0 : records.length());
+        out.put("metaFileCount", files == null ? 0 : files.length());
+        return out;
+    }
+
+    /** 把 docs/ 递归写进 ZIP；返回写入的原件数量。 */
+    private int addDirToZip(ZipOutputStream zos, File dir, String prefix) throws Exception {
+        File[] list = dir.listFiles();
+        if (list == null) return 0;
+        Arrays.sort(list, new Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                return a.getName().compareTo(b.getName());
+            }
+        });
+        int count = 0;
+        byte[] buffer = new byte[64 * 1024];
+        for (File file : list) {
+            if (file.isDirectory()) {
+                count += addDirToZip(zos, file, prefix + file.getName() + "/");
+                continue;
+            }
+            if (!file.isFile()) continue;
+            ZipEntry entry = new ZipEntry(prefix + file.getName());
+            zos.putNextEntry(entry);
+            FileInputStream in = new FileInputStream(file);
+            try {
+                int n;
+                while ((n = in.read(buffer)) > 0) zos.write(buffer, 0, n);
+            } finally {
+                in.close();
+                zos.closeEntry();
+            }
+            count++;
+        }
+        return count;
+    }
+
+    /**
+     * Android 10+ 走 MediaStore 写入公共“下载/QuizBook”，不需要存储权限；
+     * 更老的系统写应用自己的外部下载目录，避免申请写公共存储权限。
+     */
+    private String publishExport(File source, String name) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/QuizBook");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("无法创建下载文件");
+            boolean ok = false;
+            try {
+                OutputStream out = getContentResolver().openOutputStream(uri);
+                if (out == null) throw new Exception("无法写入下载文件");
+                try {
+                    copyFile(source, out);
+                } finally {
+                    out.close();
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(uri, done, null, null);
+                ok = true;
+                return "下载/QuizBook/" + name;
+            } finally {
+                if (!ok) {
+                    try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        File base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (base == null) base = getFilesDir();
+        File dir = new File(base, "QuizBook");
+        if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建导出目录");
+        File out = new File(dir, name);
+        FileOutputStream fos = new FileOutputStream(out);
+        try {
+            copyFile(source, fos);
+        } finally {
+            fos.close();
+        }
+        return out.getAbsolutePath();
+    }
+
+    private void copyFile(File source, OutputStream out) throws Exception {
+        FileInputStream in = new FileInputStream(source);
+        try {
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            out.flush();
+        } finally {
+            in.close();
+        }
     }
 
     /** 垃圾站：删掉的资料先挪到这里，满 30 天才真删 */

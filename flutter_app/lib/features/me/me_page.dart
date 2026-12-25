@@ -1,0 +1,440 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app_scope.dart';
+import '../../core/theme/app_theme.dart';
+import '../../state/session_controller.dart';
+import '../account/account_page.dart';
+import '../categories/category_manager_page.dart';
+import '../legacy/legacy_import_page.dart';
+import '../logs/run_log_page.dart';
+import '../trash/trash_page.dart';
+
+class MePage extends StatelessWidget {
+  const MePage({super.key});
+
+  Future<void> _renameDevice(
+    BuildContext context,
+    SessionController session,
+  ) async {
+    final controller = TextEditingController(text: session.deviceName);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('本机名称'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 24,
+          decoration: const InputDecoration(hintText: '用来区分多台设备'),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null) return;
+    await session.renameDevice(value);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('本机名称已更新')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final entries = scope.entries;
+    final files = scope.files;
+    final session = scope.session;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([session, entries, files]),
+              builder: (context, _) {
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
+                  children: [
+                    const Text(
+                      '我的',
+                      style: TextStyle(
+                        fontSize: 30,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                        letterSpacing: -0.7,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _ProfileCard(
+                      entryCount: entries.all.length,
+                      categoryCount: entries.categoryCount,
+                      name: session.account?.name ?? '本机',
+                      subtitle: session.loggedIn
+                          ? session.account!.server
+                          : '数据只保存在这台设备',
+                      avatar: session.account?.name.isNotEmpty == true
+                          ? session.account!.name.substring(0, 1)
+                          : '拾',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AccountPage(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    const _SectionLabel('账号与同步'),
+                    _SettingsGroup(
+                      children: [
+                        _InfoRow(
+                          icon: Icons.person_outline,
+                          title: session.loggedIn ? '账号' : '登录账号',
+                          value: session.loggedIn
+                              ? session.account!.name
+                              : '本机',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AccountPage(),
+                            ),
+                          ),
+                        ),
+                        if (session.loggedIn) ...[
+                          const Divider(height: 1, indent: 44),
+                          _InfoRow(
+                            icon: Icons.cloud_outlined,
+                            title: '同步',
+                            value: session.sync.label,
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const AccountPage(),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.devices_outlined,
+                          title: '本机名称',
+                          value: session.deviceName,
+                          onTap: () => _renameDevice(context, session),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const _SectionLabel('外观'),
+                    _SettingsGroup(
+                      children: const [
+                        _InfoRow(
+                          icon: Icons.palette_outlined,
+                          title: '主题',
+                          value: '浅色',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const _SectionLabel('数据'),
+                    _SettingsGroup(
+                      children: [
+                        _InfoRow(
+                          icon: Icons.article_outlined,
+                          title: '条目',
+                          value: '${entries.all.length} 条',
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.file_download_outlined,
+                          title: '导入旧版数据',
+                          value: 'ZIP',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const LegacyImportPage(),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.folder_outlined,
+                          title: '分类',
+                          value: '${entries.categoryCount} 个',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const CategoryManagerPage(),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.local_offer_outlined,
+                          title: '标签',
+                          value: '${entries.tagCount} 个',
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.delete_outline,
+                          title: '垃圾站',
+                          value: '${entries.trash.length} 项',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TrashPage(),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        const _InfoRow(
+                          icon: Icons.storage_outlined,
+                          title: '存储',
+                          value: 'SQLite · 本机',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const _SectionLabel('关于'),
+                    _SettingsGroup(
+                      children: [
+                        const _InfoRow(
+                          icon: Icons.auto_stories_outlined,
+                          title: '拾笺',
+                          value: '1.0.0',
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        const _InfoRow(
+                          icon: Icons.code,
+                          title: '运行环境',
+                          value: 'Flutter',
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.receipt_long_outlined,
+                          title: '运行日志',
+                          value: '查看',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const RunLogPage(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 26),
+                    const Center(
+                      child: Text(
+                        '拾笺 · 把资料、记录和想法放在一条时间轴上',
+                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({
+    required this.entryCount,
+    required this.categoryCount,
+    required this.name,
+    required this.subtitle,
+    required this.avatar,
+    required this.onTap,
+  });
+
+  final int entryCount;
+  final int categoryCount;
+  final String name;
+  final String subtitle;
+  final String avatar;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.line),
+            boxShadow: const [
+              BoxShadow(
+                color: AppColors.shadow,
+                blurRadius: 20,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppColors.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  avatar,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.accentDeep,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '$entryCount',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.accentDeep,
+                    ),
+                  ),
+                  Text(
+                    '$categoryCount 个分类',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 7),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: AppColors.muted,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(children: children),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      child: Row(
+        children: [
+          Icon(icon, size: 19, color: AppColors.accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 3),
+            const Icon(Icons.chevron_right, size: 17, color: AppColors.muted),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
+  }
+}

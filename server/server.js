@@ -40,7 +40,7 @@ function appVersion() {
     const v = fs.readFileSync(path.join(ROOT, 'android', 'version.txt'), 'utf8').trim();
     if (v) return v;
   } catch (e) {}
-  return '0.7.1';
+  return '0.7.2';
 }
 
 function isLoopback(addr) {

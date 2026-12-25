@@ -1,0 +1,604 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app_scope.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../data/models/entry.dart';
+import '../../state/entries_controller.dart';
+import '../editor/entry_editor_page.dart';
+import 'entry_card.dart';
+import 'entry_detail_page.dart';
+import 'filter_sheet.dart';
+
+class EntriesPage extends StatefulWidget {
+  const EntriesPage({super.key});
+
+  @override
+  State<EntriesPage> createState() => _EntriesPageState();
+}
+
+class _EntriesPageState extends State<EntriesPage> {
+  final TextEditingController _searchController = TextEditingController();
+  bool _searchOpen = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _openEditor([Entry? entry]) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => EntryEditorPage(entry: entry)),
+    );
+  }
+
+  void _openDetail(Entry entry) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryDetailPage(entryId: entry.id),
+      ),
+    );
+  }
+
+  Future<void> _delete(Entry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除条目？'),
+        content: Text('「${entry.displayTitle}」会移入垃圾站，30 天内可以还原。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await AppScope.of(context).entries.trashEntry(entry.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已移入垃圾站')));
+  }
+
+  Future<void> _togglePin(Entry entry) async {
+    await AppScope.of(context).entries.togglePinned(entry);
+  }
+
+  Future<void> _pickFiles() async {
+    try {
+      final picked = await FilePicker.pickFiles();
+      final paths = picked
+          .map((file) => file.path)
+          .whereType<String>()
+          .toList();
+      if (paths.isEmpty || !mounted) return;
+      final count = await AppScope.of(context).session.importFiles(paths);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已导入 $count 份资料')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导入失败：$error')));
+    }
+  }
+
+  void _toggleSearch() {
+    setState(() => _searchOpen = !_searchOpen);
+    if (!_searchOpen) {
+      _searchController.clear();
+      AppScope.of(context).entries.clearQuery();
+    }
+  }
+
+  void _openFilter() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const FilterSheet(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context).entries;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'entries-fab',
+        tooltip: '新建条目',
+        onPressed: () => _openEditor(),
+        child: const Icon(Icons.add, size: 26),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final visible = controller.visible;
+                return RefreshIndicator(
+                  color: AppColors.accent,
+                  onRefresh: controller.load,
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: _buildHeader(controller, visible),
+                      ),
+                      SliverToBoxAdapter(child: _buildFilterBar(controller)),
+                      if (controller.loading)
+                        const SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      else if (controller.error != null)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _ErrorState(
+                            message: controller.error!,
+                            onRetry: controller.load,
+                          ),
+                        )
+                      else if (visible.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _EmptyState(
+                            filtered: controller.filter.isActive,
+                            hasEntries: controller.all.isNotEmpty,
+                            onNew: () => _openEditor(),
+                            onClear: controller.clearFilters,
+                          ),
+                        )
+                      else
+                        ..._buildGroups(controller, visible),
+                      const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(EntriesController controller, List<Entry> visible) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 12, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '条目',
+                  style: TextStyle(
+                    fontSize: 30,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                    letterSpacing: -0.7,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '导入文件',
+                onPressed: _pickFiles,
+                icon: const Icon(Icons.attach_file, color: AppColors.ink2),
+              ),
+              IconButton(
+                tooltip: _searchOpen ? '关闭搜索' : '搜索',
+                onPressed: _toggleSearch,
+                icon: Icon(
+                  _searchOpen ? Icons.close : Icons.search,
+                  color: AppColors.ink2,
+                ),
+              ),
+              _FilterButton(
+                active: controller.filter.isActive,
+                onTap: _openFilter,
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            controller.loading ? '正在读取…' : '${visible.length} 条 · 按更新时间',
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          if (_searchOpen) ...[
+            const SizedBox(height: 14),
+            TextField(
+              controller: _searchController,
+              autofocus: true,
+              onChanged: controller.setQuery,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: '搜索标题、正文、分类或标签',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: '清空',
+                        onPressed: () {
+                          _searchController.clear();
+                          controller.clearQuery();
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterBar(EntriesController controller) {
+    final categories = controller.categories;
+    final selected = controller.filter.categories;
+    final shown = <String>[
+      ...categories.take(5),
+      ...selected.where((category) => !categories.take(5).contains(category)),
+    ];
+    if (shown.isEmpty) return const SizedBox(height: 12);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 2),
+      child: SizedBox(
+        height: 38,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          children: [
+            _CategoryPill(
+              label: '全部',
+              selected: selected.isEmpty,
+              onTap: () {
+                for (final category in selected.toList()) {
+                  controller.toggleCategory(category);
+                }
+              },
+            ),
+            for (final category in shown) ...[
+              const SizedBox(width: 7),
+              _CategoryPill(
+                label: category,
+                selected: selected.contains(category),
+                onTap: () => controller.toggleCategory(category),
+              ),
+            ],
+            if (categories.length > 5 || controller.tags.isNotEmpty) ...[
+              const SizedBox(width: 7),
+              _CategoryPill(
+                label: '更多筛选',
+                selected: controller.filter.isActive,
+                onTap: _openFilter,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildGroups(EntriesController controller, List<Entry> visible) {
+    final pinned = visible.where((entry) => entry.pinned).toList();
+    final rest = visible.where((entry) => !entry.pinned).toList();
+    final groups = <String, List<Entry>>{};
+    for (final entry in rest) {
+      groups.putIfAbsent(dateKey(entry.updatedAt), () => []).add(entry);
+    }
+    final widgets = <Widget>[];
+    if (pinned.isNotEmpty) {
+      widgets.add(
+        SliverToBoxAdapter(child: _PinnedHeader(count: pinned.length)),
+      );
+      widgets.add(_entrySliver(pinned));
+    }
+    for (final group in groups.entries) {
+      widgets.add(
+        SliverToBoxAdapter(
+          child: _DateHeader(
+            label: formatDateLabelFromKey(group.key),
+            count: group.value.length,
+          ),
+        ),
+      );
+      widgets.add(_entrySliver(group.value));
+    }
+    return widgets;
+  }
+
+  Widget _entrySliver(List<Entry> entries) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      sliver: SliverList.builder(
+        itemCount: entries.length,
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          return EntryCard(
+            entry: entry,
+            onTap: () => _openDetail(entry),
+            onEdit: () => _openEditor(entry),
+            onDelete: () => _delete(entry),
+            onPin: () => _togglePin(entry),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({required this.active, required this.onTap});
+
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          tooltip: '筛选',
+          onPressed: onTap,
+          icon: Icon(
+            Icons.tune,
+            color: active ? AppColors.accentDeep : AppColors.ink2,
+          ),
+        ),
+        if (active)
+          Positioned(
+            right: 9,
+            top: 8,
+            child: Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(
+                color: AppColors.coral,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CategoryPill extends StatelessWidget {
+  const _CategoryPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Material(
+        color: selected ? AppColors.blueFill2 : AppColors.card,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: selected ? AppColors.blueBorder : AppColors.line,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.accentDeep : AppColors.ink2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinnedHeader extends StatelessWidget {
+  const _PinnedHeader({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 9),
+      child: Row(
+        children: [
+          const Icon(Icons.push_pin, size: 14, color: AppColors.accentDeep),
+          const SizedBox(width: 6),
+          const Text(
+            '置顶',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.accentDeep,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            '$count',
+            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(child: Divider(height: 1)),
+        ],
+      ),
+    );
+  }
+}
+
+class _DateHeader extends StatelessWidget {
+  const _DateHeader({required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 9),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: const BoxDecoration(
+              color: AppColors.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink2,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            '$count',
+            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(child: Divider(height: 1)),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.filtered,
+    required this.hasEntries,
+    required this.onNew,
+    required this.onClear,
+  });
+
+  final bool filtered;
+  final bool hasEntries;
+  final VoidCallback onNew;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = filtered ? '没有匹配的条目' : '还没有条目';
+    final text = filtered ? '换个关键词，或清除分类和标签筛选。' : '把资料、记录和想法放在同一条时间轴里。';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 40, 28, 80),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: const BoxDecoration(
+              color: AppColors.accentSoft,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.article_outlined,
+              size: 32,
+              color: AppColors.accent,
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+          ),
+          const SizedBox(height: 22),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.blueFill,
+              foregroundColor: AppColors.accentDeep,
+              elevation: 0,
+              minimumSize: const Size(150, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: AppColors.blueBorder),
+              ),
+            ),
+            onPressed: filtered && hasEntries ? onClear : onNew,
+            child: Text(filtered && hasEntries ? '清除筛选' : '写第一条'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.error_outline, size: 32, color: AppColors.coral),
+          const SizedBox(height: 12),
+          const Text(
+            '读取失败',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          const SizedBox(height: 18),
+          OutlinedButton(onPressed: onRetry, child: const Text('重试')),
+        ],
+      ),
+    );
+  }
+}
