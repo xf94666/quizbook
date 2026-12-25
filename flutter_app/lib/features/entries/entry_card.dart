@@ -74,13 +74,7 @@ class EntryCard extends StatelessWidget {
                     ),
                     PopupMenuButton<String>(
                       tooltip: '更多',
-                      icon: const Icon(
-                        Icons.more_horiz,
-                        size: 19,
-                        color: AppColors.muted,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 132),
+                      position: PopupMenuPosition.under,
                       onSelected: (value) {
                         if (value == 'pin') onPin();
                         if (value == 'edit') onEdit();
@@ -112,17 +106,33 @@ class EntryCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'delete',
                           child: Row(
                             children: [
-                              Icon(Icons.delete_outline, size: 18),
-                              SizedBox(width: 10),
-                              Text('删除'),
+                              const Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: AppColors.coral,
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                '删除',
+                                style: TextStyle(color: AppColors.coral),
+                              ),
                             ],
                           ),
                         ),
                       ],
+                      child: const SizedBox(
+                        width: 30,
+                        height: 30,
+                        child: Icon(
+                          Icons.more_horiz,
+                          size: 19,
+                          color: AppColors.muted,
+                        ),
+                      ),
                     ),
                   ],
                 ),

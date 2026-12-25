@@ -27,7 +27,7 @@ class AppDatabase {
     final path = p.join(dir.path, fileName);
     final database = await sqflite.openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
     );
@@ -39,7 +39,7 @@ class AppDatabase {
     final database = await databaseFactoryFfi.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onCreate: _createSchema,
         onUpgrade: _upgradeSchema,
       ),
@@ -69,6 +69,12 @@ class AppDatabase {
     );
     await db.execute('''
       CREATE TABLE categories (
+        name TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE tags (
         name TEXT PRIMARY KEY,
         created_at TEXT NOT NULL
       )
@@ -125,6 +131,14 @@ class AppDatabase {
       await db.execute(
         'CREATE INDEX idx_files_updated_at ON files(updated_at DESC)',
       );
+    }
+    if (oldVersion < 5) {
+      await db.execute('''
+        CREATE TABLE tags (
+          name TEXT PRIMARY KEY,
+          created_at TEXT NOT NULL
+        )
+      ''');
     }
   }
 

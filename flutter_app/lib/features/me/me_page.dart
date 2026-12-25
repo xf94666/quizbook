@@ -1,51 +1,100 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/backup/data_exporter.dart';
+import '../../data/models/entry.dart';
+import '../../data/models/library_file.dart';
+import '../../data/storage/file_store.dart';
+import '../../state/entries_controller.dart';
 import '../../state/session_controller.dart';
+import '../../widgets/name_input_dialog.dart';
 import '../account/account_page.dart';
 import '../categories/category_manager_page.dart';
+import '../inbox/inbox_page.dart';
 import '../legacy/legacy_import_page.dart';
 import '../logs/run_log_page.dart';
+import '../nearby/nearby_page.dart';
+import '../tags/tag_manager_page.dart';
 import '../trash/trash_page.dart';
+import '../update/update_page.dart';
 
 class MePage extends StatelessWidget {
   const MePage({super.key});
+
+  Future<void> _exportAll(
+    BuildContext context,
+    SessionController session,
+    List<Entry> entries,
+    List<LibraryFile> files,
+    List<String> categories,
+  ) async {
+    try {
+      final exporter = DataExporter(
+        entries: entries,
+        files: files,
+        categories: categories,
+        store: FileStore.instance,
+        accountName: session.account?.name ?? '本机',
+      );
+      final bytes = await exporter.build();
+      final uri = await FilePicker.saveFile(
+        fileName: exporter.fileName,
+        bytes: bytes,
+        mimeType: 'application/zip',
+        dialogTitle: '导出全部数据',
+      );
+      if (uri == null || !context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已导出 ${exporter.fileName}')));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出失败：$error')));
+    }
+  }
 
   Future<void> _renameDevice(
     BuildContext context,
     SessionController session,
   ) async {
-    final controller = TextEditingController(text: session.deviceName);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('本机名称'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 24,
-          decoration: const InputDecoration(hintText: '用来区分多台设备'),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+    final value = await showNameInputDialog(
+      context,
+      title: '本机名称',
+      initialValue: session.deviceName,
+      hint: '用来区分多台设备',
+      maxLength: 24,
     );
-    controller.dispose();
-    if (value == null) return;
+    if (value == null || !context.mounted) return;
     await session.renameDevice(value);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('本机名称已更新')));
+  }
+
+  Future<void> _createTaxonomy(
+    BuildContext context,
+    EntriesController entries, {
+    required bool isTag,
+  }) async {
+    final label = isTag ? '标签' : '分类';
+    final value = await showNameInputDialog(
+      context,
+      title: '新建$label',
+      hint: '$label名称',
+      confirmLabel: '创建',
+    );
+    if (value == null || !context.mounted) return;
+    final added = isTag
+        ? await entries.createTag(value)
+        : await entries.createCategory(value);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(added ? '已创建$label「$value」' : '这个$label已经存在')),
+      );
   }
 
   @override
@@ -54,6 +103,8 @@ class MePage extends StatelessWidget {
     final entries = scope.entries;
     final files = scope.files;
     final session = scope.session;
+    final updates = scope.updates;
+    final inbox = session.inbox;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
@@ -62,7 +113,13 @@ class MePage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: ListenableBuilder(
-              listenable: Listenable.merge([session, entries, files]),
+              listenable: Listenable.merge([
+                session,
+                entries,
+                files,
+                updates,
+                inbox,
+              ]),
               builder: (context, _) {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
@@ -130,6 +187,17 @@ class MePage extends StatelessWidget {
                           value: session.deviceName,
                           onTap: () => _renameDevice(context, session),
                         ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.wifi_tethering,
+                          title: '附近设备',
+                          value: '局域网传输',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const NearbyPage(),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -148,6 +216,20 @@ class MePage extends StatelessWidget {
                     _SettingsGroup(
                       children: [
                         _InfoRow(
+                          icon: Icons.inbox_outlined,
+                          title: '待导入',
+                          value: inbox.count == 0 ? '空' : '${inbox.count} 项',
+                          valueColor: inbox.count == 0
+                              ? null
+                              : AppColors.accentDeep,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const InboxPage(),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
                           icon: Icons.article_outlined,
                           title: '条目',
                           value: '${entries.all.length} 条',
@@ -165,9 +247,25 @@ class MePage extends StatelessWidget {
                         ),
                         const Divider(height: 1, indent: 44),
                         _InfoRow(
+                          icon: Icons.file_upload_outlined,
+                          title: '导出全部数据',
+                          value: 'ZIP',
+                          onTap: () => _exportAll(
+                            context,
+                            session,
+                            entries.all,
+                            files.files,
+                            entries.categories,
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
                           icon: Icons.folder_outlined,
                           title: '分类',
                           value: '${entries.categoryCount} 个',
+                          addTooltip: '新建分类',
+                          onAdd: () =>
+                              _createTaxonomy(context, entries, isTag: false),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) => const CategoryManagerPage(),
@@ -179,6 +277,14 @@ class MePage extends StatelessWidget {
                           icon: Icons.local_offer_outlined,
                           title: '标签',
                           value: '${entries.tagCount} 个',
+                          addTooltip: '新建标签',
+                          onAdd: () =>
+                              _createTaxonomy(context, entries, isTag: true),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TagManagerPage(),
+                            ),
+                          ),
                         ),
                         const Divider(height: 1, indent: 44),
                         _InfoRow(
@@ -203,10 +309,28 @@ class MePage extends StatelessWidget {
                     const _SectionLabel('关于'),
                     _SettingsGroup(
                       children: [
-                        const _InfoRow(
+                        _InfoRow(
                           icon: Icons.auto_stories_outlined,
                           title: '拾笺',
-                          value: '1.0.0',
+                          value: updates.currentVersion,
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.system_update_alt,
+                          title: '检查更新',
+                          value: updates.hasUpdate
+                              ? '有新版本 ${updates.latest!.version}'
+                              : updates.latest == null
+                              ? '检查'
+                              : '已是最新',
+                          valueColor: updates.hasUpdate
+                              ? AppColors.accentDeep
+                              : null,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const UpdatePage(),
+                            ),
+                          ),
                         ),
                         const Divider(height: 1, indent: 44),
                         const _InfoRow(
@@ -402,12 +526,18 @@ class _InfoRow extends StatelessWidget {
     required this.title,
     required this.value,
     this.onTap,
+    this.valueColor,
+    this.onAdd,
+    this.addTooltip,
   });
 
   final IconData icon;
   final String title;
   final String value;
   final VoidCallback? onTap;
+  final Color? valueColor;
+  final VoidCallback? onAdd;
+  final String? addTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -425,8 +555,27 @@ class _InfoRow extends StatelessWidget {
           ),
           Text(
             value,
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: 12,
+              color: valueColor ?? AppColors.muted,
+              fontWeight: valueColor == null
+                  ? FontWeight.w400
+                  : FontWeight.w600,
+            ),
           ),
+          if (onAdd != null)
+            IconButton(
+              tooltip: addTooltip,
+              onPressed: onAdd,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(4),
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              icon: const Icon(
+                Icons.add,
+                size: 18,
+                color: AppColors.accentDeep,
+              ),
+            ),
           if (onTap != null) ...[
             const SizedBox(width: 3),
             const Icon(Icons.chevron_right, size: 17, color: AppColors.muted),

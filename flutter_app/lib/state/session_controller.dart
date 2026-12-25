@@ -19,6 +19,7 @@ import '../data/repositories/file_repository.dart';
 import '../data/storage/file_store.dart';
 import 'entries_controller.dart';
 import 'files_controller.dart';
+import 'inbox_controller.dart';
 
 class SessionController extends ChangeNotifier {
   SessionController._({
@@ -27,22 +28,26 @@ class SessionController extends ChangeNotifier {
     required EntryRepository repository,
     required EntriesController entries,
     required FilesController files,
+    required InboxController inbox,
   }) : _preferences = preferences,
        _database = database,
        _repository = repository,
        _entries = entries,
-       _files = files;
+       _files = files,
+       _inbox = inbox;
 
   SessionController.test({
     required SharedPreferences preferences,
     required EntriesController entries,
     required EntryRepository repository,
     FilesController? files,
+    InboxController? inbox,
   }) : _preferences = preferences,
        _database = null,
        _repository = repository,
        _entries = entries,
-       _files = files ?? FilesController.empty();
+       _files = files ?? FilesController.empty(),
+       _inbox = inbox ?? InboxController.empty();
 
   static const String _accountKey = 'account.v1';
   static const String _deviceKey = 'device.v1';
@@ -52,6 +57,7 @@ class SessionController extends ChangeNotifier {
   EntryRepository _repository;
   EntriesController _entries;
   FilesController _files;
+  final InboxController _inbox;
   Account? _account;
   SyncState _sync = const SyncState();
   bool _syncBusy = false;
@@ -65,12 +71,15 @@ class SessionController extends ChangeNotifier {
     final fileRepository = SqliteFileRepository(database);
     final files = FilesController(fileRepository);
     await files.load();
+    final inbox = InboxController();
+    await inbox.load();
     final controller = SessionController._(
       preferences: preferences,
       database: database,
       repository: repository,
       entries: entries,
       files: files,
+      inbox: inbox,
     );
     await controller._restoreAccount();
     return controller;
@@ -80,6 +89,7 @@ class SessionController extends ChangeNotifier {
   bool get loggedIn => _account != null;
   EntriesController get entries => _entries;
   FilesController get files => _files;
+  InboxController get inbox => _inbox;
   EntryRepository get repository => _repository;
   SyncState get sync => _sync;
   bool get syncBusy => _syncBusy;
@@ -385,8 +395,8 @@ class SessionController extends ChangeNotifier {
     return report;
   }
 
-  Future<int> importFiles(List<String> paths) async {
-    final imported = await _files.importPaths(paths);
+  Future<int> importFiles(List<String> paths, {String category = ''}) async {
+    final imported = await _files.importPaths(paths, category: category);
     for (final file in imported) {
       await _repository.saveEntry(
         Entry(
@@ -415,6 +425,7 @@ class SessionController extends ChangeNotifier {
   void dispose() {
     _entries.dispose();
     _files.dispose();
+    _inbox.dispose();
     _database?.close();
     super.dispose();
   }

@@ -274,7 +274,7 @@ class _DetailBody extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除条目？'),
-        content: Text('「${entry.displayTitle}」删除后无法恢复。'),
+        content: Text('「${entry.displayTitle}」会移入垃圾站，30 天内可以还原。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -289,7 +289,7 @@ class _DetailBody extends StatelessWidget {
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    await AppScope.of(context).entries.deleteEntry(entry.id);
+    await AppScope.of(context).entries.trashEntry(entry.id);
     if (context.mounted) Navigator.of(context).pop();
   }
 
@@ -381,6 +381,16 @@ class _DetailBody extends StatelessWidget {
     }
     return Scaffold(
       backgroundColor: AppColors.paper,
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'entry-detail-edit',
+        tooltip: '编辑',
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => EntryEditorPage(entry: entry),
+          ),
+        ),
+        child: const Icon(Icons.edit_outlined, size: 22),
+      ),
       appBar: AppBar(
         leading: IconButton(
           tooltip: '返回',
@@ -389,15 +399,6 @@ class _DetailBody extends StatelessWidget {
         ),
         title: const Text('条目'),
         actions: [
-          IconButton(
-            tooltip: '编辑',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => EntryEditorPage(entry: entry),
-              ),
-            ),
-            icon: const Icon(Icons.edit_outlined),
-          ),
           PopupMenuButton<String>(
             tooltip: '更多',
             onSelected: (value) {
@@ -430,13 +431,17 @@ class _DetailBody extends StatelessWidget {
                     ],
                   ),
                 ),
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: 'delete',
                 child: Row(
                   children: [
-                    Icon(Icons.delete_outline, size: 18),
-                    SizedBox(width: 10),
-                    Text('删除'),
+                    const Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: AppColors.coral,
+                    ),
+                    const SizedBox(width: 10),
+                    Text('删除', style: TextStyle(color: AppColors.coral)),
                   ],
                 ),
               ),
@@ -448,7 +453,7 @@ class _DetailBody extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
             children: [
               Wrap(
                 spacing: 8,

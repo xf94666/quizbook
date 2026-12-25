@@ -1,9 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../calendar/calendar_page.dart';
 import '../entries/entries_page.dart';
 import '../me/me_page.dart';
+import '../update/update_page.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -12,8 +15,47 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdates());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      AppScope.of(context).session.inbox.load();
+    }
+  }
+
+  Future<void> _checkUpdates() async {
+    if (!mounted) return;
+    final updates = AppScope.of(context).updates;
+    final found = await updates.checkIfDue();
+    if (!mounted || !found) return;
+    final version = updates.latest?.version ?? '';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('发现新版本 $version'),
+        action: SnackBarAction(
+          label: '查看',
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const UpdatePage())),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +74,7 @@ class _AppShellState extends State<AppShell> {
         backgroundColor: AppColors.paper,
         body: IndexedStack(
           index: _index,
-          children: const [EntriesPage(), MePage()],
+          children: const [EntriesPage(), CalendarPage(), MePage()],
         ),
         bottomNavigationBar: _BottomBar(
           index: _index,
@@ -70,11 +112,18 @@ class _BottomBar extends StatelessWidget {
               onTap: () => onChanged(0),
             ),
             _NavItem(
+              icon: Icons.calendar_month_outlined,
+              activeIcon: Icons.calendar_month,
+              label: '日历',
+              selected: index == 1,
+              onTap: () => onChanged(1),
+            ),
+            _NavItem(
               icon: Icons.person_outline,
               activeIcon: Icons.person,
               label: '我的',
-              selected: index == 1,
-              onTap: () => onChanged(1),
+              selected: index == 2,
+              onTap: () => onChanged(2),
             ),
           ],
         ),

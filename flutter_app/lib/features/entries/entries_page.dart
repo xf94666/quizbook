@@ -211,7 +211,7 @@ class _EntriesPageState extends State<EntriesPage> {
                 ),
               ),
               _FilterButton(
-                active: controller.filter.isActive,
+                active: controller.filter.tags.isNotEmpty,
                 onTap: _openFilter,
               ),
             ],
@@ -251,13 +251,15 @@ class _EntriesPageState extends State<EntriesPage> {
   }
 
   Widget _buildFilterBar(EntriesController controller) {
-    final categories = controller.categories;
     final selected = controller.filter.categories;
+    final leading = controller.quickCategories.take(4).toList();
     final shown = <String>[
-      ...categories.take(5),
-      ...selected.where((category) => !categories.take(5).contains(category)),
+      ...leading,
+      ...selected.where((category) => !leading.contains(category)),
     ];
-    if (shown.isEmpty) return const SizedBox(height: 12);
+    if (shown.isEmpty && controller.tags.isEmpty) {
+      return const SizedBox(height: 12);
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 14, bottom: 2),
       child: SizedBox(
@@ -283,14 +285,12 @@ class _EntriesPageState extends State<EntriesPage> {
                 onTap: () => controller.toggleCategory(category),
               ),
             ],
-            if (categories.length > 5 || controller.tags.isNotEmpty) ...[
-              const SizedBox(width: 7),
-              _CategoryPill(
-                label: '更多筛选',
-                selected: controller.filter.isActive,
-                onTap: _openFilter,
-              ),
-            ],
+            const SizedBox(width: 7),
+            _MoreFilterButton(
+              active: controller.filter.tags.isNotEmpty,
+              count: controller.filter.tags.length,
+              onTap: _openFilter,
+            ),
           ],
         ),
       ),
@@ -378,6 +378,78 @@ class _FilterButton extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _MoreFilterButton extends StatelessWidget {
+  const _MoreFilterButton({
+    required this.active,
+    required this.count,
+    required this.onTap,
+  });
+
+  final bool active;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Tooltip(
+        message: '更多筛选',
+        child: Material(
+          color: active ? AppColors.blueFill2 : AppColors.card,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: active ? AppColors.blueBorder : AppColors.line,
+            ),
+          ),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    Icons.tune,
+                    size: 17,
+                    color: active ? AppColors.accentDeep : AppColors.ink2,
+                  ),
+                  if (active)
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.coral,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: const TextStyle(
+                            fontSize: 8,
+                            height: 1.2,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
