@@ -171,6 +171,12 @@ class SqliteEntryRepository implements EntryRepository {
         where: 'TRIM(category) = ?',
         whereArgs: [source],
       );
+      await txn.update(
+        'templates',
+        {'category': target, 'updated_at': DateTime.now().toIso8601String()},
+        where: 'TRIM(category) = ?',
+        whereArgs: [source],
+      );
       await txn.delete('categories', where: 'name = ?', whereArgs: [source]);
       if (target.isNotEmpty) {
         await txn.insert('categories', {
@@ -189,6 +195,12 @@ class SqliteEntryRepository implements EntryRepository {
       await txn.update(
         'entries',
         {'category': ''},
+        where: 'TRIM(category) = ?',
+        whereArgs: [target],
+      );
+      await txn.update(
+        'templates',
+        {'category': '', 'updated_at': DateTime.now().toIso8601String()},
         where: 'TRIM(category) = ?',
         whereArgs: [target],
       );
@@ -233,22 +245,8 @@ class SqliteEntryRepository implements EntryRepository {
     final target = to.trim();
     if (source.isEmpty || target.isEmpty || source == target) return;
     await _db.transaction((txn) async {
-      final rows = await txn.query('entries', columns: ['id', 'tags']);
-      for (final row in rows) {
-        final tags = _decodeTags(row['tags']);
-        if (!tags.contains(source)) continue;
-        final next = <String>[];
-        for (final tag in tags) {
-          final value = tag == source ? target : tag;
-          if (value.isNotEmpty && !next.contains(value)) next.add(value);
-        }
-        await txn.update(
-          'entries',
-          {'tags': jsonEncode(next)},
-          where: 'id = ?',
-          whereArgs: [row['id']],
-        );
-      }
+      await _replaceTagInTable(txn, 'entries', source, target);
+      await _replaceTagInTable(txn, 'templates', source, target);
       await txn.delete('tags', where: 'name = ?', whereArgs: [source]);
       await txn.insert('tags', {
         'name': target,
@@ -262,20 +260,36 @@ class SqliteEntryRepository implements EntryRepository {
     final target = name.trim();
     if (target.isEmpty) return;
     await _db.transaction((txn) async {
-      final rows = await txn.query('entries', columns: ['id', 'tags']);
-      for (final row in rows) {
-        final tags = _decodeTags(row['tags']);
-        if (!tags.contains(target)) continue;
-        final next = tags.where((tag) => tag != target).toList();
-        await txn.update(
-          'entries',
-          {'tags': jsonEncode(next)},
-          where: 'id = ?',
-          whereArgs: [row['id']],
-        );
-      }
+      await _replaceTagInTable(txn, 'entries', target, null);
+      await _replaceTagInTable(txn, 'templates', target, null);
       await txn.delete('tags', where: 'name = ?', whereArgs: [target]);
     });
+  }
+}
+
+Future<void> _replaceTagInTable(
+  DatabaseExecutor db,
+  String table,
+  String source,
+  String? target,
+) async {
+  final rows = await db.query(table, columns: ['id', 'tags']);
+  for (final row in rows) {
+    final tags = _decodeTags(row['tags']);
+    if (!tags.contains(source)) continue;
+    final next = <String>[];
+    for (final tag in tags) {
+      final value = tag == source ? target : tag;
+      if (value != null && value.isNotEmpty && !next.contains(value)) {
+        next.add(value);
+      }
+    }
+    await db.update(
+      table,
+      {'tags': jsonEncode(next)},
+      where: 'id = ?',
+      whereArgs: [row['id']],
+    );
   }
 }
 

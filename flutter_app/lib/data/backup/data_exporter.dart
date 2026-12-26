@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 
 import '../models/entry.dart';
+import '../models/entry_template.dart';
 import '../models/library_file.dart';
 import '../storage/file_store.dart';
 
@@ -13,6 +14,7 @@ class DataExporter {
     required this.entries,
     required this.files,
     required this.categories,
+    this.templates = const [],
     required this.store,
     required this.accountName,
   });
@@ -20,6 +22,7 @@ class DataExporter {
   final List<Entry> entries;
   final List<LibraryFile> files;
   final List<String> categories;
+  final List<EntryTemplate> templates;
   final FileStore store;
   final String accountName;
 
@@ -98,6 +101,7 @@ class DataExporter {
         'records': records,
         'filesCache': filesCache,
         'categories': categories,
+        'templates': templates.map((template) => template.toJson()).toList(),
       },
     };
     final dataBytes = utf8.encode(jsonEncode(payload));

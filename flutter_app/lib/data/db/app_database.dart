@@ -25,9 +25,17 @@ class AppDatabase {
         ? 'shijian.db'
         : 'shijian_${safeOwner.substring(0, safeOwner.length > 40 ? 40 : safeOwner.length)}.db';
     final path = p.join(dir.path, fileName);
+    return openAt(path);
+  }
+
+  static Future<AppDatabase> openAt(String path) async {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      sqfliteFfiInit();
+      sqflite.databaseFactory = databaseFactoryFfi;
+    }
     final database = await sqflite.openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
     );
@@ -39,7 +47,7 @@ class AppDatabase {
     final database = await databaseFactoryFfi.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onCreate: _createSchema,
         onUpgrade: _upgradeSchema,
       ),
@@ -77,6 +85,18 @@ class AppDatabase {
       CREATE TABLE tags (
         name TEXT PRIMARY KEY,
         created_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE templates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       )
     ''');
     await db.execute('''
@@ -137,6 +157,20 @@ class AppDatabase {
         CREATE TABLE tags (
           name TEXT PRIMARY KEY,
           created_at TEXT NOT NULL
+        )
+      ''');
+    }
+    if (oldVersion < 6) {
+      await db.execute('''
+        CREATE TABLE templates (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL DEFAULT '',
+          title TEXT NOT NULL DEFAULT '',
+          body TEXT NOT NULL DEFAULT '',
+          category TEXT NOT NULL DEFAULT '',
+          tags TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
         )
       ''');
     }
