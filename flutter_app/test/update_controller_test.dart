@@ -13,7 +13,7 @@ void main() {
     expect(compareVersions('v8.0.0', '8.0.1'), lessThan(0));
   });
 
-  test('从 Release JSON 里选出 Android APK 和 Windows ZIP', () {
+  test('从 Release JSON 里选出 Android APK、Windows 安装器和 ZIP', () {
     final release = AppRelease.fromJson({
       'tag_name': 'v8.1.0',
       'name': '拾笺 8.1.0',
@@ -35,6 +35,11 @@ void main() {
           'browser_download_url': 'https://example.com/app.zip',
           'size': 200,
         },
+        {
+          'name': 'QuizBook-8.1.0-Windows-Setup.exe',
+          'browser_download_url': 'https://example.com/setup.exe',
+          'size': 300,
+        },
       ],
     });
 
@@ -42,6 +47,42 @@ void main() {
     expect(release!.version, '8.1.0');
     expect(release.androidAsset!.name, endsWith('.apk'));
     expect(release.windowsAsset!.name, contains('Windows'));
+    expect(release.windowsInstallerAsset!.name, endsWith('Setup.exe'));
+  });
+
+  test('Windows 更新优先使用安装器，没有安装器时回退 ZIP', () {
+    final withInstaller = UpdateController.forTest();
+    withInstaller.latest = AppRelease.fromJson({
+      'tag_name': 'v8.2.0',
+      'assets': [
+        {
+          'name': 'QuizBook-8.2.0-Windows-x64.zip',
+          'browser_download_url': 'https://example.com/app.zip',
+          'size': 200,
+        },
+        {
+          'name': 'QuizBook-8.2.0-Windows-Setup.exe',
+          'browser_download_url': 'https://example.com/setup.exe',
+          'size': 300,
+        },
+      ],
+    });
+    expect(withInstaller.pendingAsset!.name, endsWith('Setup.exe'));
+    withInstaller.dispose();
+
+    final fallback = UpdateController.forTest();
+    fallback.latest = AppRelease.fromJson({
+      'tag_name': 'v8.1.0',
+      'assets': [
+        {
+          'name': 'QuizBook-8.1.0-Windows-x64.zip',
+          'browser_download_url': 'https://example.com/app.zip',
+          'size': 200,
+        },
+      ],
+    });
+    expect(fallback.pendingAsset!.name, endsWith('.zip'));
+    fallback.dispose();
   });
 
   test('检查更新能识别新版本并保留更新说明', () async {
