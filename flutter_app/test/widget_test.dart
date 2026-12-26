@@ -225,22 +225,23 @@ void main() {
 
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('新建分类'), findsOneWidget);
-    expect(find.byTooltip('新建标签'), findsOneWidget);
+    expect(find.byTooltip('新建分类'), findsNothing);
+    expect(find.byTooltip('新建标签'), findsNothing);
+    expect(find.text('模板'), findsOneWidget);
 
-    final addTag = find.byTooltip('新建标签');
-    await tester.ensureVisible(addTag);
+    final tagRow = find.text('标签');
+    await tester.ensureVisible(tagRow);
     await tester.pumpAndSettle();
-    await tester.tap(addTag);
+    await tester.tap(tagRow);
+    await tester.pumpAndSettle();
+    expect(find.text('标签管理'), findsOneWidget);
+
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '易错');
     await tester.tap(find.text('创建'));
     await tester.pumpAndSettle();
     expect(repository.tags, contains('易错'));
-
-    await tester.tap(find.text('标签'));
-    await tester.pumpAndSettle();
-    expect(find.text('标签管理'), findsOneWidget);
     expect(find.text('#易错'), findsOneWidget);
 
     await tester.tap(find.byTooltip('改名'));
@@ -265,22 +266,18 @@ void main() {
 
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
-    final addCategory = find.byTooltip('新建分类');
-    await tester.ensureVisible(addCategory);
-    await tester.pumpAndSettle();
-    await tester.tap(addCategory);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '数学');
-    await tester.tap(find.text('创建'));
-    await tester.pumpAndSettle();
-    expect(repository.categories, contains('数学'));
-
     final categoryRow = find.text('分类');
     await tester.ensureVisible(categoryRow);
     await tester.pumpAndSettle();
     await tester.tap(categoryRow);
     await tester.pumpAndSettle();
     expect(find.text('分类管理'), findsOneWidget);
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '数学');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+    expect(repository.categories, contains('数学'));
     expect(find.text('数学'), findsOneWidget);
 
     entries.dispose();
