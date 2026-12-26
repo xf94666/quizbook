@@ -78,7 +78,7 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back),
         ),
-        title: const Text('导入旧版数据'),
+        title: const Text('导入旧版'),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -105,14 +105,14 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.coralSoft,
+                    color: AppColors.dangerSoft,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     _error!,
                     style: const TextStyle(
                       fontSize: 12,
-                      color: AppColors.coral,
+                      color: AppColors.danger,
                     ),
                   ),
                 ),
@@ -310,7 +310,7 @@ class _ReportCard extends StatelessWidget {
             Text(
               '缺少原件的资料：${report.missingFiles.take(4).join('、')}'
               '${report.missingFiles.length > 4 ? '…' : ''}',
-              style: const TextStyle(fontSize: 11, color: AppColors.coral),
+              style: const TextStyle(fontSize: 11, color: AppColors.danger),
             ),
           ],
           if (report.backupPath != null) ...[

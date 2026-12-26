@@ -24,6 +24,9 @@ class AppColors {
   static const Color violet = Color(0xFF7D7A9E);
   static const Color coralSoft = Color(0xFFFBF0ED);
   static const Color coral = Color(0xFFB77B70);
+  static const Color danger = Color(0xFFD14343);
+  static const Color dangerSoft = Color(0xFFFDECEC);
+  static const Color dangerBorder = Color(0xFFF2B8B5);
   static const Color shadow = Color(0x0D22303A);
 
   static const Color darkPaper = Color(0xFF0F171E);

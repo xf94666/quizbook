@@ -5,15 +5,20 @@ import 'package:uuid/uuid.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
+import '../../data/models/entry_template.dart';
 import '../../state/draft_store.dart';
 import '../../widgets/markdown_view.dart';
+import '../../widgets/name_input_dialog.dart';
 import 'markdown_toolbar.dart';
+import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryEditorPage extends StatefulWidget {
-  const EntryEditorPage({super.key, this.entry});
+  const EntryEditorPage({super.key, this.entry, this.template});
 
   final Entry? entry;
+  final EntryTemplate? template;
 
   @override
   State<EntryEditorPage> createState() => _EntryEditorPageState();
@@ -27,7 +32,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   late List<String> _tags;
 
   bool _preview = false;
-  bool _moreTools = false;
   bool _dirty = false;
   bool _saving = false;
   bool _draftRestored = false;
@@ -40,14 +44,25 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.entry?.title ?? '');
-    _bodyController = TextEditingController(text: widget.entry?.body ?? '');
+    final template = widget.template;
+    _titleController = TextEditingController(
+      text: widget.entry?.title ?? template?.title ?? '',
+    );
+    _bodyController = TextEditingController(
+      text: widget.entry?.body ?? template?.body ?? '',
+    );
     _bodyFocus = FocusNode();
-    _category = widget.entry?.category ?? '';
-    _tags = [...?widget.entry?.tags];
+    _category = widget.entry?.category ?? template?.category ?? '';
+    final templateTags = widget.entry?.tags ?? template?.tags;
+    _tags = [...?templateTags];
     _titleController.addListener(_onTitleChanged);
     _bodyController.addListener(_onBodyChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
+    if (template != null) {
+      _draftReady = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _clearDraft());
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
+    }
   }
 
   @override
@@ -209,6 +224,154 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     }
   }
 
+  Future<void> _saveAsTemplate() async {
+    final title = _titleController.text.trim();
+    final body = _bodyController.text;
+    if (title.isEmpty && body.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('写点内容再存为模板')));
+      return;
+    }
+    final initial = title.length > 20 ? title.substring(0, 20) : title;
+    final name = await showNameInputDialog(
+      context,
+      title: '存为模板',
+      initialValue: initial,
+      hint: '模板名称',
+      confirmLabel: '创建',
+    );
+    if (name == null || !mounted) return;
+    await AppScope.of(context).session.templates.create(
+      name: name,
+      title: title,
+      body: body,
+      category: _category,
+      tags: _tags,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已存为模板「$name」')));
+  }
+
+  Future<void> _pickTemplate() async {
+    final selected = await showModalBottomSheet<EntryTemplate>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final templates = AppScope.of(sheetContext).session.templates.templates;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.66,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '模板',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          _saveAsTemplate();
+                        },
+                        child: const Text('存为模板'),
+                      ),
+                    ],
+                  ),
+                  if (templates.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: Text(
+                        '还没有模板，可以先点「存为模板」。',
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: templates.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final template = templates[index];
+                          final preview = template.title.trim().isNotEmpty
+                              ? template.title.trim()
+                              : snippetOf(template.body, max: 30);
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              template.name,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: preview.isEmpty
+                                ? null
+                                : Text(
+                                    preview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                            onTap: () =>
+                                Navigator.of(sheetContext).pop(template),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (selected == null || !mounted) return;
+    if (_titleController.text.trim().isNotEmpty ||
+        _bodyController.text.trim().isNotEmpty) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('用模板覆盖当前内容？'),
+          content: const Text('当前标题、正文、分类和标签会被模板内容替换。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('替换'),
+            ),
+          ],
+        ),
+      );
+      if (replace != true || !mounted) return;
+    }
+    _titleController.text = selected.title;
+    _bodyController.text = selected.body;
+    setState(() {
+      _category = selected.category;
+      _tags = [...selected.tags];
+      _dirty = true;
+    });
+  }
+
   Future<void> _confirmExit() async {
     final action = await showDialog<String>(
       context: context,
@@ -221,10 +384,15 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             child: const Text('取消'),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop('discard'),
             child: const Text('丢弃'),
           ),
           TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.accentDeep,
+              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             onPressed: () => Navigator.of(context).pop('save'),
             child: const Text('保存'),
           ),
@@ -247,71 +415,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Future<void> _pickCategory() async {
-    final controller = AppScope.of(context).entries;
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '分类',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _EditorPill(
-                          label: '未分类',
-                          selected: _category.isEmpty,
-                          onTap: () => Navigator.of(sheetContext).pop(''),
-                        ),
-                        ...controller.categories.map(
-                          (category) => _EditorPill(
-                            label: category,
-                            selected: _category == category,
-                            onTap: () =>
-                                Navigator.of(sheetContext).pop(category),
-                          ),
-                        ),
-                        _EditorPill(
-                          label: '＋ 新建分类',
-                          selected: false,
-                          onTap: () async {
-                            final name = await _askText(
-                              title: '新建分类',
-                              hint: '分类名称',
-                            );
-                            if (name != null &&
-                                name.trim().isNotEmpty &&
-                                sheetContext.mounted) {
-                              Navigator.of(sheetContext).pop(name.trim());
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    final selected = await showCategoryPicker(context, selected: _category);
     if (selected == null || !mounted) return;
     setState(() {
       _category = selected;
@@ -320,145 +424,12 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Future<void> _pickTags() async {
-    final controller = AppScope.of(context).entries;
-    final selected = <String>{..._tags};
-    final result = await showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            '标签',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            final name = await _askText(
-                              title: '新建标签',
-                              hint: '标签名称',
-                            );
-                            if (name != null && name.trim().isNotEmpty) {
-                              setSheetState(() => selected.add(name.trim()));
-                            }
-                          },
-                          child: const Text('新建'),
-                        ),
-                      ],
-                    ),
-                    if (controller.tags.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          '还没有标签，点「新建」添加。',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: SingleChildScrollView(
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: controller.tags.map((tag) {
-                              final on = selected.contains(tag);
-                              return _EditorPill(
-                                label: '#$tag',
-                                selected: on,
-                                onTap: () => setSheetState(() {
-                                  if (on) {
-                                    selected.remove(tag);
-                                  } else {
-                                    selected.add(tag);
-                                  }
-                                }),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.blueFill,
-                          foregroundColor: AppColors.accentDeep,
-                          elevation: 0,
-                          minimumSize: const Size.fromHeight(46),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: const BorderSide(color: AppColors.blueBorder),
-                          ),
-                        ),
-                        onPressed: () =>
-                            Navigator.of(sheetContext).pop(selected),
-                        child: const Text('保存'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    final result = await showTagPicker(context, selected: _tags.toSet());
     if (result == null || !mounted) return;
     setState(() {
       _tags = result.toList()..sort();
       _dirty = true;
     });
-  }
-
-  Future<String?> _askText({
-    required String title,
-    required String hint,
-  }) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 20,
-          decoration: InputDecoration(hintText: hint, counterText: ''),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return result;
   }
 
   Widget _buildEditor() {
@@ -602,12 +573,28 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           ),
           title: Text(widget.entry == null ? '新建条目' : '编辑条目'),
           actions: [
-            IconButton(
-              tooltip: _preview ? '编辑' : '预览',
-              onPressed: () => setState(() => _preview = !_preview),
-              icon: Icon(
-                _preview ? Icons.edit_outlined : Icons.visibility_outlined,
+            PopupMenuButton<String>(
+              tooltip: '模板',
+              padding: EdgeInsets.zero,
+              onSelected: (value) {
+                if (value == 'pick') _pickTemplate();
+                if (value == 'save') _saveAsTemplate();
+              },
+              itemBuilder: (context) => [
+                if (widget.entry == null)
+                  const PopupMenuItem(value: 'pick', child: Text('选择模板')),
+                const PopupMenuItem(value: 'save', child: Text('存为模板')),
+              ],
+              child: const SizedBox(
+                width: 36,
+                height: 36,
+                child: Icon(Icons.bookmarks_outlined, size: 21),
               ),
+            ),
+            IconButton(
+              tooltip: _preview ? '原文' : '渲染',
+              onPressed: () => setState(() => _preview = !_preview),
+              icon: Icon(_preview ? Icons.code : Icons.visibility_outlined),
             ),
             TextButton(
               onPressed: _saving ? null : _save,
@@ -649,6 +636,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                         ),
                       ),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.danger,
+                        ),
                         onPressed: _resetDraft,
                         child: const Text('清空'),
                       ),
@@ -660,9 +650,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 MarkdownToolbar(
                   controller: _bodyController,
                   focusNode: _bodyFocus,
-                  expanded: _moreTools,
-                  onToggleExpanded: () =>
-                      setState(() => _moreTools = !_moreTools),
                 ),
             ],
           ),

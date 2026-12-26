@@ -16,10 +16,12 @@ import '../data/models/account.dart';
 import '../data/models/entry.dart';
 import '../data/repositories/entry_repository.dart';
 import '../data/repositories/file_repository.dart';
+import '../data/repositories/template_repository.dart';
 import '../data/storage/file_store.dart';
 import 'entries_controller.dart';
 import 'files_controller.dart';
 import 'inbox_controller.dart';
+import 'templates_controller.dart';
 
 class SessionController extends ChangeNotifier {
   SessionController._({
@@ -29,12 +31,14 @@ class SessionController extends ChangeNotifier {
     required EntriesController entries,
     required FilesController files,
     required InboxController inbox,
+    required TemplatesController templates,
   }) : _preferences = preferences,
        _database = database,
        _repository = repository,
        _entries = entries,
        _files = files,
-       _inbox = inbox;
+       _inbox = inbox,
+       _templates = templates;
 
   SessionController.test({
     required SharedPreferences preferences,
@@ -42,12 +46,14 @@ class SessionController extends ChangeNotifier {
     required EntryRepository repository,
     FilesController? files,
     InboxController? inbox,
+    TemplatesController? templates,
   }) : _preferences = preferences,
        _database = null,
        _repository = repository,
        _entries = entries,
        _files = files ?? FilesController.empty(),
-       _inbox = inbox ?? InboxController.empty();
+       _inbox = inbox ?? InboxController.empty(),
+       _templates = templates ?? TemplatesController.empty();
 
   static const String _accountKey = 'account.v1';
   static const String _deviceKey = 'device.v1';
@@ -58,6 +64,7 @@ class SessionController extends ChangeNotifier {
   EntriesController _entries;
   FilesController _files;
   final InboxController _inbox;
+  final TemplatesController _templates;
   Account? _account;
   SyncState _sync = const SyncState();
   bool _syncBusy = false;
@@ -73,6 +80,9 @@ class SessionController extends ChangeNotifier {
     await files.load();
     final inbox = InboxController();
     await inbox.load();
+    final templateRepository = SqliteTemplateRepository(database);
+    final templates = TemplatesController(templateRepository);
+    await templates.load();
     final controller = SessionController._(
       preferences: preferences,
       database: database,
@@ -80,6 +90,7 @@ class SessionController extends ChangeNotifier {
       entries: entries,
       files: files,
       inbox: inbox,
+      templates: templates,
     );
     await controller._restoreAccount();
     return controller;
@@ -90,6 +101,7 @@ class SessionController extends ChangeNotifier {
   EntriesController get entries => _entries;
   FilesController get files => _files;
   InboxController get inbox => _inbox;
+  TemplatesController get templates => _templates;
   EntryRepository get repository => _repository;
   SyncState get sync => _sync;
   bool get syncBusy => _syncBusy;
@@ -384,9 +396,11 @@ class SessionController extends ChangeNotifier {
       files: SqliteFileRepository(current),
       store: FileStore.instance,
       database: current,
+      templates: _templates,
     ).import(zipFile);
     await _entries.load();
     await _files.load();
+    await _templates.load();
     await RunLog.instance.info(
       '导入旧版数据：记录 ${report.records}，资料 ${report.files}，'
       '分类 ${report.categories}，跳过 ${report.skipped}，失败 ${report.failed}',
@@ -426,6 +440,7 @@ class SessionController extends ChangeNotifier {
     _entries.dispose();
     _files.dispose();
     _inbox.dispose();
+    _templates.dispose();
     _database?.close();
     super.dispose();
   }

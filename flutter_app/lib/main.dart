@@ -113,7 +113,7 @@ class _StartupErrorApp extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   message,
-                  style: const TextStyle(fontSize: 13, color: AppColors.coral),
+                  style: const TextStyle(fontSize: 13, color: AppColors.danger),
                 ),
                 const SizedBox(height: 16),
                 Expanded(

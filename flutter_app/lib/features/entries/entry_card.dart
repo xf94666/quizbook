@@ -51,20 +51,28 @@ class EntryCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    if (entry.pinned) ...[
-                      const Icon(
-                        Icons.push_pin,
-                        size: 14,
-                        color: AppColors.accentDeep,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          if (entry.pinned) ...[
+                            const Icon(
+                              Icons.push_pin,
+                              size: 14,
+                              color: AppColors.accentDeep,
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          _KindBadge(kind: entry.kind),
+                          if (entry.category.trim().isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: _CategoryBadge(name: entry.category),
+                            ),
+                          ],
+                        ],
                       ),
-                      const SizedBox(width: 5),
-                    ],
-                    _KindBadge(kind: entry.kind),
-                    if (entry.category.trim().isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Flexible(child: _CategoryBadge(name: entry.category)),
-                    ],
-                    const Spacer(),
+                    ),
+                    const SizedBox(width: 6),
                     Text(
                       formatTime(entry.updatedAt),
                       style: const TextStyle(
@@ -75,6 +83,7 @@ class EntryCard extends StatelessWidget {
                     PopupMenuButton<String>(
                       tooltip: '更多',
                       position: PopupMenuPosition.under,
+                      padding: EdgeInsets.zero,
                       onSelected: (value) {
                         if (value == 'pin') onPin();
                         if (value == 'edit') onEdit();
@@ -113,20 +122,20 @@ class EntryCard extends StatelessWidget {
                               const Icon(
                                 Icons.delete_outline,
                                 size: 18,
-                                color: AppColors.coral,
+                                color: AppColors.danger,
                               ),
                               const SizedBox(width: 10),
                               Text(
                                 '删除',
-                                style: TextStyle(color: AppColors.coral),
+                                style: TextStyle(color: AppColors.danger),
                               ),
                             ],
                           ),
                         ),
                       ],
                       child: const SizedBox(
-                        width: 30,
-                        height: 30,
+                        width: 32,
+                        height: 32,
                         child: Icon(
                           Icons.more_horiz,
                           size: 19,

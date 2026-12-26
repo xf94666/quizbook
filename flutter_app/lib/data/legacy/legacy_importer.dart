@@ -7,10 +7,12 @@ import 'package:path/path.dart' as p;
 import '../../core/utils/formatters.dart';
 import '../db/app_database.dart';
 import '../models/entry.dart';
+import '../models/entry_template.dart';
 import '../models/library_file.dart';
 import '../repositories/entry_repository.dart';
 import '../repositories/file_repository.dart';
 import '../storage/file_store.dart';
+import '../../state/templates_controller.dart';
 
 class LegacyInspection {
   const LegacyInspection({
@@ -63,12 +65,14 @@ class LegacyImporter {
     required this.files,
     required this.store,
     required this.database,
+    this.templates,
   });
 
   final EntryRepository entries;
   final FileRepository files;
   final FileStore store;
   final AppDatabase database;
+  final TemplatesController? templates;
 
   Future<({Archive archive, Map<String, dynamic> payload})> _read(
     File zipFile,
@@ -146,6 +150,28 @@ class LegacyImporter {
         await entries.saveCategory(category);
         importedCategories++;
       }
+    }
+
+    final templateList = _list(data['templates']);
+    for (final raw in templateList) {
+      final id = '${raw['id'] ?? ''}'.trim();
+      if (id.isEmpty) continue;
+      final createdAt =
+          DateTime.tryParse('${raw['createdAt'] ?? ''}') ?? DateTime.now();
+      final updatedAt =
+          DateTime.tryParse('${raw['updatedAt'] ?? ''}') ?? createdAt;
+      await templates?.save(
+        EntryTemplate(
+          id: id,
+          name: '${raw['name'] ?? ''}'.trim(),
+          title: '${raw['title'] ?? ''}',
+          body: '${raw['body'] ?? ''}',
+          category: '${raw['category'] ?? ''}'.trim(),
+          tags: _strings(raw['tags']),
+          createdAt: createdAt,
+          updatedAt: updatedAt,
+        ),
+      );
     }
 
     final records = _list(data['records']);

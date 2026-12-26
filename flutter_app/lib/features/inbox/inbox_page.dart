@@ -113,7 +113,7 @@ class _InboxPageState extends State<InboxPage> {
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('清空'),
           ),
@@ -145,7 +145,7 @@ class _InboxPageState extends State<InboxPage> {
           ),
           IconButton(
             tooltip: '清空缓存',
-            color: AppColors.coral,
+            color: AppColors.danger,
             onPressed: inbox.count == 0 ? null : _clear,
             icon: const Icon(Icons.delete_outline),
           ),
@@ -332,7 +332,7 @@ class _InboxTile extends StatelessWidget {
               ),
               IconButton(
                 tooltip: '删除缓存',
-                color: AppColors.coral,
+                color: AppColors.danger,
                 onPressed: onDelete,
                 icon: const Icon(Icons.delete_outline, size: 19),
               ),

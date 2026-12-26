@@ -34,7 +34,7 @@ class TrashPage extends StatelessWidget {
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('彻底删除'),
           ),
@@ -137,7 +137,7 @@ class TrashPage extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: left <= 3
-                                      ? AppColors.coral
+                                      ? AppColors.danger
                                       : AppColors.muted,
                                 ),
                               ),
@@ -150,7 +150,7 @@ class TrashPage extends StatelessWidget {
                         ),
                         IconButton(
                           tooltip: '彻底删除',
-                          color: AppColors.coral,
+                          color: AppColors.danger,
                           onPressed: () => _purge(context, entry),
                           icon: const Icon(Icons.delete_outline, size: 20),
                         ),

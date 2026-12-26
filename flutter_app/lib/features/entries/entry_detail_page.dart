@@ -7,11 +7,19 @@ import '../../data/models/entry.dart';
 import '../../data/models/library_file.dart';
 import '../../widgets/markdown_view.dart';
 import '../editor/entry_editor_page.dart';
+import '../taxonomy/taxonomy_pickers.dart';
 
-class EntryDetailPage extends StatelessWidget {
+class EntryDetailPage extends StatefulWidget {
   const EntryDetailPage({super.key, required this.entryId});
 
   final String entryId;
+
+  @override
+  State<EntryDetailPage> createState() => _EntryDetailPageState();
+}
+
+class _EntryDetailPageState extends State<EntryDetailPage> {
+  bool _raw = false;
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +30,7 @@ class EntryDetailPage extends StatelessWidget {
       builder: (context, _) {
         Entry? entry;
         for (final item in entries.all) {
-          if (item.id == entryId) {
+          if (item.id == widget.entryId) {
             entry = item;
             break;
           }
@@ -34,16 +42,26 @@ class EntryDetailPage extends StatelessWidget {
             body: const Center(child: Text('这条内容已经不在了')),
           );
         }
-        return _DetailBody(entry: entry);
+        return _DetailBody(
+          entry: entry,
+          raw: _raw,
+          onToggleRaw: () => setState(() => _raw = !_raw),
+        );
       },
     );
   }
 }
 
 class _DetailBody extends StatelessWidget {
-  const _DetailBody({required this.entry});
+  const _DetailBody({
+    required this.entry,
+    required this.raw,
+    required this.onToggleRaw,
+  });
 
   final Entry entry;
+  final bool raw;
+  final VoidCallback onToggleRaw;
 
   Future<void> _saveCategory(BuildContext context, String category) async {
     final entries = AppScope.of(context).entries;
@@ -53,220 +71,21 @@ class _DetailBody extends StatelessWidget {
   }
 
   Future<void> _pickCategory(BuildContext context) async {
-    final controller = AppScope.of(context).entries;
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '选择分类',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _ChoicePill(
-                          label: '未分类',
-                          selected: entry.category.trim().isEmpty,
-                          onTap: () => Navigator.of(sheetContext).pop(''),
-                        ),
-                        ...controller.categories.map(
-                          (category) => _ChoicePill(
-                            label: category,
-                            selected: entry.category == category,
-                            onTap: () =>
-                                Navigator.of(sheetContext).pop(category),
-                          ),
-                        ),
-                        _ChoicePill(
-                          label: '＋ 新建分类',
-                          selected: false,
-                          onTap: () async {
-                            final name = await _askText(
-                              context,
-                              title: '新建分类',
-                              hint: '分类名称',
-                            );
-                            if (name != null && name.trim().isNotEmpty) {
-                              if (sheetContext.mounted) {
-                                Navigator.of(sheetContext).pop(name.trim());
-                              }
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    final selected = await showCategoryPicker(
+      context,
+      selected: entry.category,
     );
     if (selected == null || !context.mounted) return;
     await _saveCategory(context, selected);
   }
 
   Future<void> _pickTags(BuildContext context) async {
-    final controller = AppScope.of(context).entries;
-    final selected = <String>{...entry.tags};
-    final result = await showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            '标签',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            final name = await _askText(
-                              context,
-                              title: '新建标签',
-                              hint: '标签名称',
-                            );
-                            if (name != null && name.trim().isNotEmpty) {
-                              setSheetState(() => selected.add(name.trim()));
-                            }
-                          },
-                          child: const Text('新建'),
-                        ),
-                      ],
-                    ),
-                    if (controller.tags.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          '还没有标签，点「新建」添加。',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: SingleChildScrollView(
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: controller.tags.map((tag) {
-                              final on = selected.contains(tag);
-                              return _ChoicePill(
-                                label: '#$tag',
-                                selected: on,
-                                onTap: () {
-                                  setSheetState(() {
-                                    if (on) {
-                                      selected.remove(tag);
-                                    } else {
-                                      selected.add(tag);
-                                    }
-                                  });
-                                },
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.blueFill,
-                          foregroundColor: AppColors.accentDeep,
-                          elevation: 0,
-                          minimumSize: const Size.fromHeight(46),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: const BorderSide(color: AppColors.blueBorder),
-                          ),
-                        ),
-                        onPressed: () =>
-                            Navigator.of(sheetContext).pop(selected),
-                        child: const Text('保存'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    final result = await showTagPicker(context, selected: entry.tags.toSet());
     if (result == null || !context.mounted) return;
     final entries = AppScope.of(context).entries;
     await entries.saveEntry(
       entry.copyWith(tags: result.toList()..sort(), updatedAt: DateTime.now()),
     );
-  }
-
-  Future<String?> _askText(
-    BuildContext context, {
-    required String title,
-    required String hint,
-  }) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 20,
-          decoration: InputDecoration(hintText: hint, counterText: ''),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return result;
   }
 
   Future<void> _delete(BuildContext context) async {
@@ -281,7 +100,7 @@ class _DetailBody extends StatelessWidget {
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('删除'),
           ),
@@ -399,6 +218,11 @@ class _DetailBody extends StatelessWidget {
         ),
         title: const Text('条目'),
         actions: [
+          IconButton(
+            tooltip: raw ? '渲染' : '原文',
+            onPressed: onToggleRaw,
+            icon: Icon(raw ? Icons.visibility_outlined : Icons.code, size: 21),
+          ),
           PopupMenuButton<String>(
             tooltip: '更多',
             onSelected: (value) {
@@ -438,10 +262,10 @@ class _DetailBody extends StatelessWidget {
                     const Icon(
                       Icons.delete_outline,
                       size: 18,
-                      color: AppColors.coral,
+                      color: AppColors.danger,
                     ),
                     const SizedBox(width: 10),
-                    Text('删除', style: TextStyle(color: AppColors.coral)),
+                    Text('删除', style: TextStyle(color: AppColors.danger)),
                   ],
                 ),
               ),
@@ -470,7 +294,7 @@ class _DetailBody extends StatelessWidget {
                   _MetaPill(
                     icon: Icons.local_offer_outlined,
                     label: entry.tags.isEmpty
-                        ? '添加标签'
+                        ? '标签'
                         : '标签 ${entry.tags.length}',
                     onTap: () => _pickTags(context),
                   ),
@@ -564,6 +388,15 @@ class _DetailBody extends StatelessWidget {
                     ),
                   ),
                 )
+              else if (raw)
+                SelectableText(
+                  entry.body,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    height: 1.75,
+                    color: AppColors.ink,
+                  ),
+                )
               else
                 MarkdownView(data: entry.body),
               if (entry.tags.isNotEmpty) ...[
@@ -642,45 +475,6 @@ class _MetaPill extends StatelessWidget {
                 ),
               ],
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ChoicePill extends StatelessWidget {
-  const _ChoicePill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.blueFill2 : AppColors.paper,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: selected ? AppColors.blueBorder : AppColors.line,
-        ),
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? AppColors.accentDeep : AppColors.ink2,
-            ),
           ),
         ),
       ),

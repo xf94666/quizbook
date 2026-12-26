@@ -5,9 +5,9 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/backup/data_exporter.dart';
 import '../../data/models/entry.dart';
+import '../../data/models/entry_template.dart';
 import '../../data/models/library_file.dart';
 import '../../data/storage/file_store.dart';
-import '../../state/entries_controller.dart';
 import '../../state/session_controller.dart';
 import '../../widgets/name_input_dialog.dart';
 import '../account/account_page.dart';
@@ -17,6 +17,7 @@ import '../legacy/legacy_import_page.dart';
 import '../logs/run_log_page.dart';
 import '../nearby/nearby_page.dart';
 import '../tags/tag_manager_page.dart';
+import '../templates/template_manager_page.dart';
 import '../trash/trash_page.dart';
 import '../update/update_page.dart';
 
@@ -29,12 +30,14 @@ class MePage extends StatelessWidget {
     List<Entry> entries,
     List<LibraryFile> files,
     List<String> categories,
+    List<EntryTemplate> templates,
   ) async {
     try {
       final exporter = DataExporter(
         entries: entries,
         files: files,
         categories: categories,
+        templates: templates,
         store: FileStore.instance,
         accountName: session.account?.name ?? '本机',
       );
@@ -73,30 +76,6 @@ class MePage extends StatelessWidget {
         .showSnackBar(const SnackBar(content: Text('本机名称已更新')));
   }
 
-  Future<void> _createTaxonomy(
-    BuildContext context,
-    EntriesController entries, {
-    required bool isTag,
-  }) async {
-    final label = isTag ? '标签' : '分类';
-    final value = await showNameInputDialog(
-      context,
-      title: '新建$label',
-      hint: '$label名称',
-      confirmLabel: '创建',
-    );
-    if (value == null || !context.mounted) return;
-    final added = isTag
-        ? await entries.createTag(value)
-        : await entries.createCategory(value);
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(added ? '已创建$label「$value」' : '这个$label已经存在')),
-      );
-  }
-
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
@@ -105,6 +84,7 @@ class MePage extends StatelessWidget {
     final session = scope.session;
     final updates = scope.updates;
     final inbox = session.inbox;
+    final templates = session.templates;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
@@ -119,6 +99,7 @@ class MePage extends StatelessWidget {
                 files,
                 updates,
                 inbox,
+                templates,
               ]),
               builder: (context, _) {
                 return ListView(
@@ -237,7 +218,7 @@ class MePage extends StatelessWidget {
                         const Divider(height: 1, indent: 44),
                         _InfoRow(
                           icon: Icons.file_download_outlined,
-                          title: '导入旧版数据',
+                          title: '导入旧版',
                           value: 'ZIP',
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -248,7 +229,7 @@ class MePage extends StatelessWidget {
                         const Divider(height: 1, indent: 44),
                         _InfoRow(
                           icon: Icons.file_upload_outlined,
-                          title: '导出全部数据',
+                          title: '导出',
                           value: 'ZIP',
                           onTap: () => _exportAll(
                             context,
@@ -256,6 +237,7 @@ class MePage extends StatelessWidget {
                             entries.all,
                             files.files,
                             entries.categories,
+                            templates.templates,
                           ),
                         ),
                         const Divider(height: 1, indent: 44),
@@ -263,9 +245,6 @@ class MePage extends StatelessWidget {
                           icon: Icons.folder_outlined,
                           title: '分类',
                           value: '${entries.categoryCount} 个',
-                          addTooltip: '新建分类',
-                          onAdd: () =>
-                              _createTaxonomy(context, entries, isTag: false),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) => const CategoryManagerPage(),
@@ -277,12 +256,20 @@ class MePage extends StatelessWidget {
                           icon: Icons.local_offer_outlined,
                           title: '标签',
                           value: '${entries.tagCount} 个',
-                          addTooltip: '新建标签',
-                          onAdd: () =>
-                              _createTaxonomy(context, entries, isTag: true),
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) => const TagManagerPage(),
+                            ),
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.bookmarks_outlined,
+                          title: '模板',
+                          value: '${templates.count} 个',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TemplateManagerPage(),
                             ),
                           ),
                         ),
@@ -527,8 +514,6 @@ class _InfoRow extends StatelessWidget {
     required this.value,
     this.onTap,
     this.valueColor,
-    this.onAdd,
-    this.addTooltip,
   });
 
   final IconData icon;
@@ -536,8 +521,6 @@ class _InfoRow extends StatelessWidget {
   final String value;
   final VoidCallback? onTap;
   final Color? valueColor;
-  final VoidCallback? onAdd;
-  final String? addTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -563,19 +546,6 @@ class _InfoRow extends StatelessWidget {
                   : FontWeight.w600,
             ),
           ),
-          if (onAdd != null)
-            IconButton(
-              tooltip: addTooltip,
-              onPressed: onAdd,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.all(4),
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-              icon: const Icon(
-                Icons.add,
-                size: 18,
-                color: AppColors.accentDeep,
-              ),
-            ),
           if (onTap != null) ...[
             const SizedBox(width: 3),
             const Icon(Icons.chevron_right, size: 17, color: AppColors.muted),

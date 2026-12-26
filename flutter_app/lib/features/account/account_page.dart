@@ -293,7 +293,7 @@ class _LoggedIn extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   sync.error,
-                  style: const TextStyle(fontSize: 11, color: AppColors.coral),
+                  style: const TextStyle(fontSize: 11, color: AppColors.danger),
                 ),
               ],
               const SizedBox(height: 12),
@@ -334,8 +334,8 @@ class _LoggedIn extends StatelessWidget {
         const SizedBox(height: 18),
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.coral,
-            side: const BorderSide(color: AppColors.coral),
+            foregroundColor: AppColors.danger,
+            side: const BorderSide(color: AppColors.danger),
             minimumSize: const Size.fromHeight(44),
           ),
           onPressed: busy ? null : onLogout,
@@ -438,7 +438,7 @@ class _LoginForm extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             error,
-            style: const TextStyle(fontSize: 12, color: AppColors.coral),
+            style: const TextStyle(fontSize: 12, color: AppColors.danger),
           ),
         ],
         const SizedBox(height: 18),

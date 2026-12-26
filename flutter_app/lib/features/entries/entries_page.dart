@@ -54,7 +54,7 @@ class _EntriesPageState extends State<EntriesPage> {
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('删除'),
           ),
@@ -270,12 +270,8 @@ class _EntriesPageState extends State<EntriesPage> {
           children: [
             _CategoryPill(
               label: '全部',
-              selected: selected.isEmpty,
-              onTap: () {
-                for (final category in selected.toList()) {
-                  controller.toggleCategory(category);
-                }
-              },
+              selected: !controller.filter.isActive,
+              onTap: controller.clearFilters,
             ),
             for (final category in shown) ...[
               const SizedBox(width: 7),
@@ -283,6 +279,14 @@ class _EntriesPageState extends State<EntriesPage> {
                 label: category,
                 selected: selected.contains(category),
                 onTap: () => controller.toggleCategory(category),
+              ),
+            ],
+            for (final tag in controller.filter.tags) ...[
+              const SizedBox(width: 7),
+              _CategoryPill(
+                label: '#$tag',
+                selected: true,
+                onTap: () => controller.toggleTag(tag),
               ),
             ],
             const SizedBox(width: 7),
@@ -372,7 +376,7 @@ class _FilterButton extends StatelessWidget {
               width: 6,
               height: 6,
               decoration: const BoxDecoration(
-                color: AppColors.coral,
+                color: AppColors.accentDeep,
                 shape: BoxShape.circle,
               ),
             ),
@@ -430,7 +434,7 @@ class _MoreFilterButton extends StatelessWidget {
                           vertical: 1,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.coral,
+                          color: AppColors.accentDeep,
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
@@ -655,7 +659,7 @@ class _ErrorState extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.error_outline, size: 32, color: AppColors.coral),
+          const Icon(Icons.error_outline, size: 32, color: AppColors.danger),
           const SizedBox(height: 12),
           const Text(
             '读取失败',

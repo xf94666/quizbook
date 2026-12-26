@@ -12,16 +12,7 @@ class TagManagerPage extends StatefulWidget {
 }
 
 class _TagManagerPageState extends State<TagManagerPage> {
-  final _input = TextEditingController();
-  final _inputFocus = FocusNode();
   bool _saving = false;
-
-  @override
-  void dispose() {
-    _input.dispose();
-    _inputFocus.dispose();
-    super.dispose();
-  }
 
   void _toast(String message) {
     if (!mounted) return;
@@ -32,22 +23,18 @@ class _TagManagerPageState extends State<TagManagerPage> {
 
   Future<void> _create() async {
     if (_saving) return;
-    final value = _input.text.trim();
-    if (value.isEmpty) {
-      _inputFocus.requestFocus();
-      return;
-    }
+    final value = await showNameInputDialog(
+      context,
+      title: '新建标签',
+      hint: '标签名称',
+      confirmLabel: '创建',
+    );
+    if (value == null || !mounted) return;
     setState(() => _saving = true);
     final added = await AppScope.of(context).entries.createTag(value);
     if (!mounted) return;
     setState(() => _saving = false);
-    if (added) {
-      _input.clear();
-      _toast('已创建标签「$value」');
-    } else {
-      _toast('这个标签已经存在');
-    }
-    _inputFocus.requestFocus();
+    _toast(added ? '已创建标签「$value」' : '这个标签已经存在');
   }
 
   Future<void> _rename(String name) async {
@@ -76,7 +63,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('删除'),
           ),
@@ -94,6 +81,12 @@ class _TagManagerPageState extends State<TagManagerPage> {
     final controller = AppScope.of(context).entries;
     return Scaffold(
       backgroundColor: AppColors.paper,
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'tag-manager-add',
+        tooltip: '新建',
+        onPressed: _create,
+        child: const Icon(Icons.add, size: 24),
+      ),
       appBar: AppBar(
         leading: IconButton(
           tooltip: '返回',
@@ -102,130 +95,88 @@ class _TagManagerPageState extends State<TagManagerPage> {
         ),
         title: const Text('标签管理'),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    focusNode: _inputFocus,
-                    maxLength: 20,
-                    textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(
-                      hintText: '快速新建标签',
-                      counterText: '',
-                      prefixIcon: Icon(Icons.tag, size: 18),
-                    ),
-                    onSubmitted: (_) => _create(),
-                  ),
+      body: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final tags = controller.tags;
+          if (tags.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 30),
+                child: Text(
+                  '还没有标签。\n点右下角的 + 新建。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: AppColors.muted),
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.blueFill,
-                    foregroundColor: AppColors.accentDeep,
-                    elevation: 0,
-                    minimumSize: const Size(64, 46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: AppColors.blueBorder),
-                    ),
-                  ),
-                  onPressed: _saving ? null : _create,
-                  child: const Text('添加'),
+              ),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 96),
+            itemCount: tags.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 9),
+            itemBuilder: (context, index) {
+              final name = tags[index];
+              final count = controller.all
+                  .where((entry) => entry.tags.contains(name))
+                  .length;
+              return Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line),
                 ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (context, _) {
-                final tags = controller.tags;
-                if (tags.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 30),
-                      child: Text(
-                        '还没有标签。\n在上面的输入框里输入名称即可快速新建。',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 13, color: AppColors.muted),
-                      ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.local_offer_outlined,
+                      size: 19,
+                      color: AppColors.accent,
                     ),
-                  );
-                }
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 30),
-                  itemCount: tags.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 9),
-                  itemBuilder: (context, index) {
-                    final name = tags[index];
-                    final count = controller.all
-                        .where((entry) => entry.tags.contains(name))
-                        .length;
-                    return Container(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.line),
-                      ),
-                      child: Row(
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(
-                            Icons.local_offer_outlined,
-                            size: 19,
-                            color: AppColors.accent,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '#$name',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                                Text(
-                                  '$count 条',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            '#$name',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.ink,
                             ),
                           ),
-                          IconButton(
-                            tooltip: '改名',
-                            onPressed: () => _rename(name),
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                          ),
-                          IconButton(
-                            tooltip: '删除',
-                            onPressed: () => _delete(name, count),
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                              color: AppColors.coral,
+                          Text(
+                            '$count 条',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted,
                             ),
                           ),
                         ],
                       ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
+                    ),
+                    IconButton(
+                      tooltip: '改名',
+                      onPressed: () => _rename(name),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: '删除',
+                      onPressed: () => _delete(name, count),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

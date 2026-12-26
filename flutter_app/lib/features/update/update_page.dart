@@ -61,7 +61,7 @@ class _UpdatePageState extends State<UpdatePage> {
                       icon: Icons.cloud_off_outlined,
                       title: '暂时没能检查',
                       text: update.error!,
-                      tone: AppColors.coral,
+                      tone: AppColors.danger,
                     )
                   else if (update.hasUpdate)
                     _UpdateCard(update: update)
@@ -318,7 +318,7 @@ class _UpdateCard extends StatelessWidget {
             const SizedBox(height: 9),
             Text(
               update.error!,
-              style: const TextStyle(fontSize: 11, color: AppColors.coral),
+              style: const TextStyle(fontSize: 11, color: AppColors.danger),
             ),
           ],
         ],
