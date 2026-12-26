@@ -41,7 +41,7 @@ class _RunLogPageState extends State<RunLogPage> {
             child: const Text('取消'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.coral),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('清空'),
           ),
@@ -72,7 +72,7 @@ class _RunLogPageState extends State<RunLogPage> {
           ),
           IconButton(
             tooltip: '清空',
-            color: AppColors.coral,
+            color: AppColors.danger,
             onPressed: _clear,
             icon: const Icon(Icons.delete_outline),
           ),

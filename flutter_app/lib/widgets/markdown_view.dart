@@ -27,6 +27,7 @@ class MarkdownView extends StatelessWidget {
       child: MarkdownBody(
         data: data,
         selectable: selectable,
+        softLineBreak: true,
         styleSheet: MarkdownStyleSheet(
           p: body.copyWith(height: 1.75, color: AppColors.ink),
           a: const TextStyle(

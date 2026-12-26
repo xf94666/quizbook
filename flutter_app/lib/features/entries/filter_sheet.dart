@@ -2,9 +2,33 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../../state/entries_controller.dart';
+import '../../widgets/name_input_dialog.dart';
 
 class FilterSheet extends StatelessWidget {
   const FilterSheet({super.key});
+
+  Future<void> _addTaxonomy(
+    BuildContext context,
+    EntriesController controller, {
+    required bool isTag,
+  }) async {
+    final label = isTag ? '标签' : '分类';
+    final value = await showNameInputDialog(
+      context,
+      title: '新建$label',
+      hint: '$label名称',
+      confirmLabel: '创建',
+    );
+    if (value == null || !context.mounted) return;
+    final added = isTag
+        ? await controller.createTag(value)
+        : await controller.createCategory(value);
+    if (added || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('这个$label已经存在')));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,11 +73,13 @@ class FilterSheet extends StatelessWidget {
                   _SectionTitle(
                     title: '分类',
                     count: controller.categories.length,
+                    onAdd: () =>
+                        _addTaxonomy(context, controller, isTag: false),
                   ),
                   const SizedBox(height: 8),
                   if (controller.categories.isEmpty)
                     const Text(
-                      '还没有分类，编辑条目时可以新建。',
+                      '还没有分类，点「新建」添加。',
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
                     )
                   else
@@ -73,11 +99,15 @@ class FilterSheet extends StatelessWidget {
                           .toList(),
                     ),
                   const SizedBox(height: 20),
-                  _SectionTitle(title: '标签', count: controller.tags.length),
+                  _SectionTitle(
+                    title: '标签',
+                    count: controller.tags.length,
+                    onAdd: () => _addTaxonomy(context, controller, isTag: true),
+                  ),
                   const SizedBox(height: 8),
                   if (controller.tags.isEmpty)
                     const Text(
-                      '还没有标签，编辑条目时可以添加。',
+                      '还没有标签，点「新建」添加。',
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
                     )
                   else
@@ -123,10 +153,15 @@ class FilterSheet extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title, required this.count});
+  const _SectionTitle({
+    required this.title,
+    required this.count,
+    required this.onAdd,
+  });
 
   final String title;
   final int count;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -144,6 +179,16 @@ class _SectionTitle extends StatelessWidget {
         Text(
           '$count',
           style: const TextStyle(fontSize: 11, color: AppColors.muted),
+        ),
+        const Spacer(),
+        TextButton(
+          onPressed: onAdd,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(44, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: const Text('新建'),
         ),
       ],
     );

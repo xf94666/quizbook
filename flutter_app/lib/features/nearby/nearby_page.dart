@@ -225,7 +225,7 @@ class _NearbyPageState extends State<NearbyPage> {
                         if (lan.error != null)
                           _Notice(
                             icon: Icons.error_outline,
-                            color: AppColors.coral,
+                            color: AppColors.danger,
                             text: lan.error!,
                           )
                         else
