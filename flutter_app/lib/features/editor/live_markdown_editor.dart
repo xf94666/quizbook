@@ -1,11 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../widgets/markdown_view.dart';
 import 'markdown_blocks.dart';
 
-typedef ActiveEditorChanged =
-    void Function(TextEditingController? controller, FocusNode? focusNode);
+typedef ActiveEditorChanged = void Function(
+  TextEditingController? controller,
+  FocusNode? focusNode,
+);
 
 /// 接近 Typora 的单栏即时渲染编辑器：
 /// - 未激活的块直接渲染 Markdown；
@@ -18,20 +21,12 @@ class LiveMarkdownEditor extends StatefulWidget {
     required this.controller,
     this.onActiveEditorChanged,
     this.resolveLocalImage,
-    this.canUndo = false,
-    this.canRedo = false,
-    this.onUndo,
-    this.onRedo,
     this.onBeforeStructureChange,
   });
 
   final TextEditingController controller;
   final ActiveEditorChanged? onActiveEditorChanged;
   final LocalImageResolver? resolveLocalImage;
-  final bool canUndo;
-  final bool canRedo;
-  final VoidCallback? onUndo;
-  final VoidCallback? onRedo;
   final VoidCallback? onBeforeStructureChange;
 
   @override
@@ -128,43 +123,88 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   void _onActiveChanged() {
     if (_syncing || _active < 0 || _active >= _blocks.length) return;
     final current = _blocks[_active];
-    final value = _activeController.text;
-    if (value.contains('\n') && !current.isAtomic) {
-      _handleMultiline(current, value);
+    final value = _activeController.value;
+    final text = value.text;
+    final next = MarkdownBlock.fromRaw(text);
+    final newlineAdded = _newlineCount(text) > _newlineCount(current.raw);
+    final changedType = next.type != current.type;
+    if (!current.isAtomic &&
+        (newlineAdded || (changedType && text.length < current.raw.length))) {
+      _handleMultiline(current, text);
       return;
     }
-    _blocks[_active] = MarkdownBlock.fromRaw(value);
+    final deletedToEmpty = text.isEmpty && current.raw.isNotEmpty;
+    _blocks[_active] = next;
     _syncParent();
+    if (deletedToEmpty) _mergeWithPrevious();
+  }
+
+  int _newlineCount(String text) => '\n'.allMatches(text).length;
+
+  bool get _hasContent => _blocks.any((block) => block.raw.trim().isNotEmpty);
+
+  KeyEventResult _onActiveKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event.logicalKey != LogicalKeyboardKey.backspace) {
+      return KeyEventResult.ignored;
+    }
+    final selection = _activeController.selection;
+    if (!selection.isValid ||
+        !selection.isCollapsed ||
+        selection.baseOffset != 0) {
+      return KeyEventResult.ignored;
+    }
+    if (_active <= 0) return KeyEventResult.ignored;
+    _mergeWithPrevious();
+    return KeyEventResult.handled;
+  }
+
+  /// 在块首退格时把当前块并回上一块；空块则直接删掉并回到上一块。
+  void _mergeWithPrevious() {
+    if (_active <= 0 || _active >= _blocks.length) return;
+    final current = _blocks[_active];
+    final previous = _blocks[_active - 1];
+    if (current.isAtomic || previous.isAtomic) return;
+    final caret = previous.raw.length;
+    final merged = '${previous.raw}${current.raw}';
+    _syncing = true;
+    _blocks[_active - 1] = MarkdownBlock.fromRaw(merged);
+    _blocks.removeAt(_active);
+    _active -= 1;
+    _activeController.value = TextEditingValue(
+      text: merged,
+      selection: TextSelection.collapsed(offset: caret),
+    );
+    _syncing = false;
+    _syncParent();
+    _notifyActive();
+    if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _activeFocus.requestFocus();
+    });
   }
 
   void _handleMultiline(MarkdownBlock original, String value) {
     final trailingNewline = value.endsWith('\n');
     final parsed = splitMarkdownBlocks(value);
-    if (trailingNewline &&
-        parsed.length == 1 &&
-        nextBlockPrefix(parsed.first.type) != null &&
-        _plainContent(parsed.first.type, parsed.first.raw).trim().isEmpty) {
-      // 空列表项/空引用再回车：退出列表，回到普通段落。
-      _syncing = true;
-      _blocks[_active] = const MarkdownBlock(raw: '', type: 'paragraph');
-      _activeController.value = const TextEditingValue(
-        text: '',
-        selection: TextSelection.collapsed(offset: 0),
-      );
-      _syncing = false;
-      _syncParent();
-      if (mounted) setState(() {});
-      return;
-    }
     final replacement = <MarkdownBlock>[...parsed];
-    if (trailingNewline && (replacement.isEmpty || !replacement.last.isAtomic)) {
-      final lastType = replacement.isEmpty ? original.type : replacement.last.type;
-      final prefix = nextBlockPrefix(lastType);
-      final raw = switch (lastType) {
-        'bullet' || 'task' || 'ordered' || 'quote' => prefix ?? '',
-        _ => '',
-      };
-      replacement.add(MarkdownBlock.fromRaw(raw));
+    if (trailingNewline &&
+        replacement.isNotEmpty &&
+        replacement.last.raw.isEmpty) {
+      final previous = replacement.length > 1
+          ? replacement[replacement.length - 2]
+          : original;
+      final prefix = nextBlockPrefix(previous.type);
+      if (prefix != null) {
+        if (_plainContent(previous.type, previous.raw).trim().isEmpty) {
+          // 空列表项/空引用再回车：退出列表，回到普通段落。
+          replacement
+            ..clear()
+            ..add(const MarkdownBlock(raw: '', type: 'paragraph'));
+        } else {
+          replacement[replacement.length - 1] = MarkdownBlock.fromRaw(prefix);
+        }
+      }
     }
     if (replacement.isEmpty) {
       replacement.add(const MarkdownBlock(raw: '', type: 'paragraph'));
@@ -304,33 +344,32 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         onChanged: _onTableChanged,
         onDelete: _deleteActiveTable,
         onBeforeStructureChange: widget.onBeforeStructureChange,
-        canUndo: widget.canUndo,
-        canRedo: widget.canRedo,
-        onUndo: widget.onUndo,
-        onRedo: widget.onRedo,
       );
     } else if (active) {
       content = KeyedSubtree(
         key: _activeEditorKey,
-        child: TextField(
-          controller: _activeController,
-          focusNode: _activeFocus,
-          maxLines: null,
-          minLines: 1,
-          keyboardType: TextInputType.multiline,
-          style: const TextStyle(
-            fontSize: 16,
-            height: 1.75,
-            color: AppColors.ink,
-          ),
-          decoration: const InputDecoration(
-            hintText: '用 Markdown 写点什么…',
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            filled: false,
-            contentPadding: EdgeInsets.zero,
-            isDense: true,
+        child: Focus(
+          onKeyEvent: _onActiveKeyEvent,
+          child: TextField(
+            controller: _activeController,
+            focusNode: _activeFocus,
+            maxLines: null,
+            minLines: 1,
+            keyboardType: TextInputType.multiline,
+            style: const TextStyle(
+              fontSize: 16,
+              height: 1.75,
+              color: AppColors.ink,
+            ),
+            decoration: InputDecoration(
+              hintText: _hasContent ? null : '用 Markdown 写点什么…',
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              contentPadding: EdgeInsets.zero,
+              isDense: true,
+            ),
           ),
         ),
       );
@@ -435,20 +474,12 @@ class _TableBlockEditor extends StatefulWidget {
     required this.onChanged,
     required this.onDelete,
     this.onBeforeStructureChange,
-    this.canUndo = false,
-    this.canRedo = false,
-    this.onUndo,
-    this.onRedo,
   });
 
   final String raw;
   final ValueChanged<String> onChanged;
   final VoidCallback onDelete;
   final VoidCallback? onBeforeStructureChange;
-  final bool canUndo;
-  final bool canRedo;
-  final VoidCallback? onUndo;
-  final VoidCallback? onRedo;
 
   @override
   State<_TableBlockEditor> createState() => _TableBlockEditorState();
@@ -843,8 +874,7 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
       border: TableBorder.all(color: AppColors.line, width: 1),
       columnWidths: {
         0: const FixedColumnWidth(38),
-        for (var c = 0; c < columns; c++)
-          c + 1: const FixedColumnWidth(148),
+        for (var c = 0; c < columns; c++) c + 1: const FixedColumnWidth(148),
       },
       children: [
         TableRow(
@@ -891,14 +921,9 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
             children: [
               Material(
                 key: ValueKey('row-select:$r'),
-                color: _selectedRow == r
-                    ? AppColors.blueFill
-                    : AppColors.paper,
+                color: _selectedRow == r ? AppColors.blueFill : AppColors.paper,
                 child: InkWell(
-                  onTap: () => _selectCell(
-                    _selectedColumn ?? 0,
-                    r,
-                  ),
+                  onTap: () => _selectCell(_selectedColumn ?? 0, r),
                   child: Container(
                     alignment: Alignment.center,
                     constraints: const BoxConstraints(minHeight: 36),
@@ -932,8 +957,8 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
           ),
       ],
     );
-    final alignment = _table.alignments[
-        (_selectedColumn ?? columns - 1).clamp(0, columns - 1)];
+    final alignment = _table
+        .alignments[(_selectedColumn ?? columns - 1).clamp(0, columns - 1)];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -955,18 +980,6 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
           spacing: 8,
           runSpacing: 6,
           children: [
-            if (widget.onUndo != null)
-              _action(
-                Icons.undo,
-                '撤销',
-                widget.canUndo ? widget.onUndo : null,
-              ),
-            if (widget.onRedo != null)
-              _action(
-                Icons.redo,
-                '重做',
-                widget.canRedo ? widget.onRedo : null,
-              ),
             _action(Icons.add, '添加行', _addRow),
             _action(Icons.add, '添加列', _addColumn),
             _action(

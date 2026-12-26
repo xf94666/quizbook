@@ -11,10 +11,6 @@ class MarkdownToolbar extends StatelessWidget {
     required this.controller,
     this.focusNode,
     this.onPickImage,
-    this.canUndo = false,
-    this.canRedo = false,
-    this.onUndo,
-    this.onRedo,
   });
 
   static const List<String> defaultOrder = [
@@ -23,11 +19,10 @@ class MarkdownToolbar extends StatelessWidget {
     'bullet',
     'task',
     'quote',
+    'heading',
     'inlineCode',
     'link',
     'time',
-    'h1',
-    'h2',
     'strike',
     'numbered',
     'table',
@@ -39,10 +34,6 @@ class MarkdownToolbar extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode? focusNode;
   final VoidCallback? onPickImage;
-  final bool canUndo;
-  final bool canRedo;
-  final VoidCallback? onUndo;
-  final VoidCallback? onRedo;
 
   static final List<_ToolDef> _allTools = [
     _ToolDef(
@@ -94,16 +85,10 @@ class MarkdownToolbar extends StatelessWidget {
       apply: MarkdownEditing.time,
     ),
     _ToolDef(
-      id: 'h1',
-      label: '一级标题',
-      text: 'H1',
-      apply: (c) => MarkdownEditing.heading(c, 1),
-    ),
-    _ToolDef(
-      id: 'h2',
-      label: '二级标题',
-      text: 'H2',
-      apply: (c) => MarkdownEditing.heading(c, 2),
+      id: 'heading',
+      label: '标题（正文 → H1–H6）',
+      icon: Icons.title,
+      apply: MarkdownEditing.cycleHeading,
     ),
     _ToolDef(
       id: 'strike',
@@ -147,7 +132,8 @@ class MarkdownToolbar extends StatelessWidget {
     final byId = {for (final tool in _allTools) tool.id: tool};
     final result = <_ToolDef>[];
     final seen = <String>{};
-    for (final id in [...settings.toolbarOrder, ...defaultOrder]) {
+    for (final rawId in [...settings.toolbarOrder, ...defaultOrder]) {
+      final id = rawId == 'h1' || rawId == 'h2' ? 'heading' : rawId;
       final tool = byId[id];
       if (tool == null || !seen.add(id)) continue;
       result.add(tool);
@@ -380,23 +366,10 @@ class MarkdownToolbar extends StatelessWidget {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       children: [
-                        if (onUndo != null)
-                          _ToolButton(
-                            icon: Icons.undo,
-                            tooltip: '撤销',
-                            onTap: canUndo ? onUndo : null,
-                          ),
-                        if (onRedo != null)
-                          _ToolButton(
-                            icon: Icons.redo,
-                            tooltip: '重做',
-                            onTap: canRedo ? onRedo : null,
-                          ),
                         for (final tool in top)
-                          if (tool.text != null)
-                            _TextToolButton(
-                              label: tool.text!,
-                              tooltip: tool.label,
+                          if (tool.id == 'heading')
+                            _HeadingToolButton(
+                              controller: controller,
                               onTap: () => _run(tool),
                             )
                           else
@@ -435,14 +408,12 @@ class _ToolDef {
     required this.id,
     required this.label,
     this.icon,
-    this.text,
     required this.apply,
   });
 
   final String id;
   final String label;
   final IconData? icon;
-  final String? text;
   final void Function(TextEditingController) apply;
 }
 
@@ -467,17 +438,7 @@ class _MoreToolButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
           child: Row(
             children: [
-              if (tool.text != null)
-                Text(
-                  tool.text!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink2,
-                  ),
-                )
-              else
-                Icon(tool.icon, size: 17, color: AppColors.ink2),
+              Icon(tool.icon, size: 17, color: AppColors.ink2),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -566,6 +527,28 @@ class _TextToolButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HeadingToolButton extends StatelessWidget {
+  const _HeadingToolButton({required this.controller, required this.onTap});
+
+  final TextEditingController controller;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final level = MarkdownEditing.headingLevelAt(controller);
+        return _TextToolButton(
+          label: level == 0 ? 'H' : 'H$level',
+          tooltip: level == 0 ? '正文，点按变 H1' : '当前 H$level，点按升级',
+          onTap: onTap,
+        );
+      },
     );
   }
 }

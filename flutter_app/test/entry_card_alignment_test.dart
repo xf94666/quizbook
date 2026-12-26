@@ -30,6 +30,7 @@ Widget _card(Entry entry) {
             onEdit: () {},
             onDelete: () {},
             onPin: () {},
+            onShare: () {},
           ),
         ),
       ),
@@ -48,5 +49,13 @@ void main() {
     final longX = tester.getCenter(find.byTooltip('更多')).dx;
 
     expect((emptyX - longX).abs(), lessThan(1));
+  });
+
+  testWidgets('条目卡片三个点菜单包含分享', (tester) async {
+    await tester.pumpWidget(_card(_entry(category: '数学')));
+    await tester.pump();
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享'), findsOneWidget);
   });
 }

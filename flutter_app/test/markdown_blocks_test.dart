@@ -6,16 +6,17 @@ void main() {
     final blocks = splitMarkdownBlocks(
       '# 标题\n\n> 第一行\n> 第二行\n\n- 项目\n- [x] 完成\n1. 编号',
     );
-    expect(blocks.map((b) => b.type).toList(), [
+    final typed = blocks.where((block) => block.raw.isNotEmpty).toList();
+    expect(typed.map((b) => b.type).toList(), [
       'heading',
       'quote',
       'bullet',
       'task',
       'ordered',
     ]);
-    expect(blocks[1].raw, '> 第一行\n> 第二行');
-    expect(taskChecked(blocks[3].raw), isTrue);
-    expect(taskContent(blocks[3].raw), '完成');
+    expect(typed[1].raw, '> 第一行\n> 第二行');
+    expect(taskChecked(typed[3].raw), isTrue);
+    expect(taskContent(typed[3].raw), '完成');
   });
 
   test('任务勾选与回车继承了列表前缀', () {
@@ -108,5 +109,29 @@ void main() {
     expect(table.alignments[1], 'left');
     expect(table.removeColumn(99), isFalse);
     expect(table.removeRow(-1), isFalse);
+  });
+
+  test('表格单元格保留首尾空格，序列化后可往返', () {
+    final table = MarkdownTable.parse('| A | B |\n| --- | --- |\n| 1 | 2 |');
+    table.setCell(0, 0, ' 苹果 ');
+    final markdown = table.toMarkdown();
+    expect(markdown, contains('\u00A0苹果\u00A0'));
+
+    final roundTrip = MarkdownTable.parse(markdown);
+    expect(roundTrip.rows.single[0], ' 苹果 ');
+    expect(roundTrip.rows.single[1], '2');
+  });
+
+  test('多个空行会保留为独立空块并可原样拼回', () {
+    const source = '第一行\n\n\n第二行\n';
+    final blocks = splitMarkdownBlocks(source);
+    expect(blocks.map((block) => block.raw).toList(), [
+      '第一行',
+      '',
+      '',
+      '第二行',
+      '',
+    ]);
+    expect(joinMarkdownBlocks(blocks), source);
   });
 }

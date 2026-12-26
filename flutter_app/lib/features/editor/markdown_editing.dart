@@ -130,6 +130,51 @@ class MarkdownEditing {
     prefixLines(controller, '${'#' * level} ');
   }
 
+  /// 当前光标所在行的标题级别；普通正文返回 0。
+  static int headingLevelAt(TextEditingController controller) {
+    final value = controller.value;
+    final text = value.text;
+    final offset = value.selection.isValid
+        ? _clamp(value.selection.start, text.length)
+        : text.length;
+    final lineStart = offset == 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1;
+    final lineEnd = text.indexOf('\n', offset);
+    final line = text.substring(
+      lineStart,
+      lineEnd == -1 ? text.length : lineEnd,
+    );
+    final match = RegExp(r'^(#{1,6})\s+').firstMatch(line);
+    return match == null ? 0 : match.group(1)!.length;
+  }
+
+  /// 当前行按“正文 → H1 → … → H6 → 正文”循环。
+  static void cycleHeading(TextEditingController controller) {
+    final value = controller.value;
+    final text = value.text;
+    final selection = value.selection;
+    final start = selection.isValid
+        ? _clamp(selection.start, text.length)
+        : text.length;
+    final lineStart = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+    final lineEnd = text.indexOf('\n', start);
+    final end = lineEnd == -1 ? text.length : lineEnd;
+    final line = text.substring(lineStart, end);
+    final match = RegExp(r'^(#{1,6})\s+').firstMatch(line);
+    final oldLevel = match == null ? 0 : match.group(1)!.length;
+    final nextLevel = oldLevel == 0 ? 1 : (oldLevel >= 6 ? 0 : oldLevel + 1);
+    final oldPrefix = match?.group(0)!.length ?? 0;
+    final newPrefix = nextLevel == 0 ? '' : '${'#' * nextLevel} ';
+    final nextLine = '$newPrefix${line.substring(oldPrefix)}';
+    final next = text.replaceRange(lineStart, end, nextLine);
+    final caret =
+        lineStart +
+        newPrefix.length +
+        (start - lineStart - oldPrefix)
+            .clamp(0, line.length - oldPrefix)
+            .toInt();
+    _apply(controller, next, caret, caret);
+  }
+
   static void bulletList(TextEditingController controller) {
     prefixLines(controller, '- ');
   }

@@ -97,7 +97,7 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 - **Android 分享接收 / 系统打开文件**：需要真实 `Intent` 或 `adb shell am start` 触发，当前未进入全自动回归。
 - **OEM 输入法键盘行为**：`TestTextInput` 能验证 Flutter 输入连接是否被 `clearClient/hide` 断开（本轮焦点 bug 的根因），但不同厂商键盘动画仍需模拟器/真机确认一次。
 - **真实账号登录**：按 `README.md` 的账号联调章节启动本机临时服务器后运行 `integration_test/login_smoke_test.dart`；临时账号不要写入仓库。
-- **真机/模拟器安装包**：手机用 `dist/8.3.2/QuizBook-8.3.2-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。
+- **真机/模拟器安装包**：手机用 `dist/8.3.3/QuizBook-8.3.3-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。
 
 ## 6. 修 Bug 的固定流程（避免反复出现）
 

@@ -48,27 +48,55 @@ void main() {
     final controller = TextEditingController(text: '开头');
     controller.selection = const TextSelection.collapsed(offset: 2);
     MarkdownEditing.table(controller);
-    final blocks = splitMarkdownBlocks(controller.text);
+    final blocks = splitMarkdownBlocks(controller.text)
+        .where((block) => block.raw.isNotEmpty)
+        .toList();
     expect(blocks.map((b) => b.type).toList(), ['paragraph', 'table']);
     expect(blocks.last.raw, contains('| 内容 | 内容 |'));
 
     final codeController = TextEditingController(text: '开头');
     codeController.selection = const TextSelection.collapsed(offset: 2);
     MarkdownEditing.codeBlock(codeController);
-    final codeBlocks = splitMarkdownBlocks(codeController.text);
+    final codeBlocks = splitMarkdownBlocks(codeController.text)
+        .where((block) => block.raw.isNotEmpty)
+        .toList();
     expect(codeBlocks.map((b) => b.type).toList(), ['paragraph', 'code']);
   });
 
   test('本地图片语法作为独立图片块插入并能被解析', () {
     final controller = TextEditingController(text: '开头');
     controller.selection = const TextSelection.collapsed(offset: 2);
-    MarkdownEditing.block(
-      controller,
-      '![参考图](shijian-file://file-1)',
-    );
-    final blocks = splitMarkdownBlocks(controller.text);
+    MarkdownEditing.block(controller, '![参考图](shijian-file://file-1)');
+    final blocks = splitMarkdownBlocks(controller.text)
+        .where((block) => block.raw.isNotEmpty)
+        .toList();
     expect(blocks.map((b) => b.type).toList(), ['paragraph', 'image']);
     expect(blocks.last.raw, '![参考图](shijian-file://file-1)');
+    controller.dispose();
+  });
+
+  test('标题工具在正文与 H1–H6 之间循环，并保留光标', () {
+    final controller = TextEditingController(text: '小标题');
+    controller.selection = const TextSelection.collapsed(offset: 2);
+
+    MarkdownEditing.cycleHeading(controller);
+    expect(controller.text, '# 小标题');
+    expect(MarkdownEditing.headingLevelAt(controller), 1);
+    expect(controller.selection.baseOffset, 4);
+
+    for (var level = 2; level <= 6; level++) {
+      MarkdownEditing.cycleHeading(controller);
+      expect(
+        MarkdownEditing.headingLevelAt(controller),
+        level,
+        reason: '第 $level 次点击应升到 H$level',
+      );
+    }
+    expect(controller.text, '${'#' * 6} 小标题');
+
+    MarkdownEditing.cycleHeading(controller);
+    expect(controller.text, '小标题');
+    expect(MarkdownEditing.headingLevelAt(controller), 0);
     controller.dispose();
   });
 }

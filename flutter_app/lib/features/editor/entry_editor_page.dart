@@ -10,11 +10,13 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_template.dart';
 import '../../state/draft_store.dart';
+import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
 import 'edit_history.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
+import '../nearby/nearby_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryEditorPage extends StatefulWidget {
@@ -104,8 +106,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     if (!_applyingHistory) _bodyHistory.record(_bodyController.value);
     final canUndo = _bodyHistory.canUndo;
     final canRedo = _bodyHistory.canRedo;
-    final historyChanged =
-        canUndo != _lastCanUndo || canRedo != _lastCanRedo;
+    final historyChanged = canUndo != _lastCanUndo || canRedo != _lastCanRedo;
     _lastCanUndo = canUndo;
     _lastCanRedo = canRedo;
     if ((!_dirty || historyChanged) && mounted) {
@@ -304,6 +305,26 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('已存为模板「$name」')));
+  }
+
+  void _share() {
+    final base = widget.entry;
+    if (base == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('先保存条目再分享')));
+      return;
+    }
+    final entry = base.copyWith(
+      title: _titleController.text.trim(),
+      body: _bodyController.text,
+      category: _category,
+      tags: [..._tags],
+      linkedFileIds: [..._linkedFileIds],
+      updatedAt: DateTime.now(),
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => NearbyPage(shareEntry: entry)),
+    );
   }
 
   Future<void> _pickTemplate() async {
@@ -517,10 +538,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       return;
     }
     final snippets = imported
-        .map(
-          (file) =>
-              '![${_imageAlt(file.name)}](shijian-file://${file.id})',
-        )
+        .map((file) => '![${_imageAlt(file.name)}](shijian-file://${file.id})')
         .toList();
     final controller = _sourceMode ? _bodyController : _activeBodyController;
     MarkdownEditing.block(controller, snippets.join('\n'));
@@ -595,9 +613,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                           listenable: files,
                           builder: (context, _) {
                             final all = files.files;
-                            final knownIds = {
-                              for (final file in all) file.id,
-                            };
+                            final knownIds = {for (final file in all) file.id};
                             final missing = current
                                 .where((id) => !knownIds.contains(id))
                                 .toList();
@@ -672,8 +688,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(sheetContext).pop(),
+                            onPressed: () => Navigator.of(sheetContext).pop(),
                             child: const Text('取消'),
                           ),
                           TextButton(
@@ -811,10 +826,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       controller: _bodyController,
       onActiveEditorChanged: _onLiveActiveChanged,
       resolveLocalImage: files.localFile,
-      canUndo: _bodyHistory.canUndo,
-      canRedo: _bodyHistory.canRedo,
-      onUndo: _undo,
-      onRedo: _redo,
       onBeforeStructureChange: _bodyHistory.breakCoalescing,
     );
   }
@@ -879,23 +890,17 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           ),
           title: Text(widget.entry == null ? '新建条目' : '编辑条目'),
           actions: [
-            PopupMenuButton<String>(
-              tooltip: '模板',
-              padding: EdgeInsets.zero,
+            EntryMoreMenu(
+              showPin: false,
+              showEdit: false,
+              showDelete: false,
+              showTemplatePick: widget.entry == null,
+              showTemplateSave: true,
               onSelected: (value) {
                 if (value == 'pick') _pickTemplate();
                 if (value == 'save') _saveAsTemplate();
+                if (value == 'share') _share();
               },
-              itemBuilder: (context) => [
-                if (widget.entry == null)
-                  const PopupMenuItem(value: 'pick', child: Text('选择模板')),
-                const PopupMenuItem(value: 'save', child: Text('存为模板')),
-              ],
-              child: const SizedBox(
-                width: 36,
-                height: 36,
-                child: Icon(Icons.bookmarks_outlined, size: 21),
-              ),
             ),
             IconButton(
               tooltip: _sourceMode ? '渲染' : '原文',
@@ -905,9 +910,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 _activeBodyController = _bodyController;
                 _activeBodyFocus = _bodyFocus;
               }),
-              icon: Icon(
-                _sourceMode ? Icons.visibility_outlined : Icons.code,
-              ),
+              icon: Icon(_sourceMode ? Icons.visibility_outlined : Icons.code),
             ),
             TextButton(
               onPressed: _saving ? null : _save,
@@ -974,10 +977,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                       : _activeBodyController,
                   focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
                   onPickImage: _pickImage,
-                  canUndo: _bodyHistory.canUndo,
-                  canRedo: _bodyHistory.canRedo,
-                  onUndo: _undo,
-                  onRedo: _redo,
                 ),
             ],
           ),

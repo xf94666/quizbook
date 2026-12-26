@@ -14,9 +14,7 @@ TextField _cellField(WidgetTester tester, String key) {
 
 void main() {
   testWidgets('即时编辑器：未激活渲染、点击进入源码、任务可勾选、回车拆块', (tester) async {
-    final controller = TextEditingController(
-      text: '# 标题\n\n- [ ] 待办\n\n正文',
-    );
+    final controller = TextEditingController(text: '# 标题\n\n- [ ] 待办\n\n正文');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -36,7 +34,7 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     await tester.enterText(find.byType(TextField), '# 改标题\n新段落');
     await tester.pump();
-    expect(controller.text, startsWith('# 改标题\n\n新段落'));
+    expect(controller.text, startsWith('# 改标题\n新段落'));
     expect(controller.text, contains('- [x] 待办'));
   });
 
@@ -85,7 +83,7 @@ void main() {
       '```\nvoid main() {}\n```\n',
     );
     await tester.pump();
-    expect(controller.text, '```\nvoid main() {}\n```');
+    expect(controller.text, '```\nvoid main() {}\n```\n');
     expect(tester.takeException(), isNull);
   });
 
@@ -144,13 +142,7 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: LiveMarkdownEditor(
-            controller: controller,
-            canUndo: true,
-            onUndo: () {},
-          ),
-        ),
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
       ),
     );
     await tester.pumpAndSettle();
@@ -159,7 +151,10 @@ void main() {
 
     expect(find.byType(Scrollbar), findsOneWidget);
     final cellFields = tester.widgetList<TextField>(find.byType(TextField));
-    expect(cellFields.every((field) => field.enableInteractiveSelection), isTrue);
+    expect(
+      cellFields.every((field) => field.enableInteractiveSelection),
+      isTrue,
+    );
 
     await tester.tap(find.byKey(const ValueKey('row-select:2')));
     await tester.pump();
@@ -190,23 +185,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('表格对齐与撤销按钮可用，连续编辑不会丢焦点', (tester) async {
+  testWidgets('表格对齐可用，结构变更回调触发且连续编辑不会丢焦点', (tester) async {
     final controller = TextEditingController(
       text: '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |',
     );
     addTearDown(controller.dispose);
-    var undoCount = 0;
-    var redoCount = 0;
     var structureBreak = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: LiveMarkdownEditor(
             controller: controller,
-            canUndo: true,
-            canRedo: true,
-            onUndo: () => undoCount++,
-            onRedo: () => redoCount++,
             onBeforeStructureChange: () => structureBreak++,
           ),
         ),
@@ -216,16 +205,10 @@ void main() {
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byKey(const ValueKey('cell:r:0:0')),
-      '橘子',
-    );
+    await tester.enterText(find.byKey(const ValueKey('cell:r:0:0')), '橘子');
     await tester.pump();
     expect(controller.text, contains('| 橘子 | 3 |'));
-    expect(
-      _cellField(tester, 'r:0:0').focusNode!.hasFocus,
-      isTrue,
-    );
+    expect(_cellField(tester, 'r:0:0').focusNode!.hasFocus, isTrue);
 
     await tester.tap(find.byKey(const ValueKey('col-select:1')));
     await tester.pump();
@@ -233,14 +216,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.text, contains('| --- | :---: |'));
     expect(structureBreak, 1);
-    expect(find.text('撤销'), findsOneWidget);
-    expect(find.text('重做'), findsOneWidget);
-    await tester.tap(find.text('撤销'));
-    await tester.pump();
-    await tester.tap(find.text('重做'));
-    await tester.pump();
-    expect(undoCount, 1);
-    expect(redoCount, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('已有正文时，新建空块不再显示整页占位提示', (tester) async {
+    final controller = TextEditingController(text: '已有正文');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '已有正文\n',
+        selection: TextSelection.collapsed(offset: 5),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(controller.text, '已有正文\n');
+    expect(find.text('用 Markdown 写点什么…'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
   });
 }

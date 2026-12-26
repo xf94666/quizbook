@@ -1,6 +1,6 @@
-# 拾笺 8.3.2 · Flutter 版
+# 拾笺 8.3.3 · Flutter 版
 
-现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.3.2**。
+现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.3.3**。
 设计参考 `.local/mockups/shijian-v2`：浅蓝为主、白卡片、短按钮文案。
 
 ## 已有功能
@@ -102,7 +102,7 @@ flutter build windows --release
 
 # Windows 安装器（需要 Inno Setup 6）
 pwsh -NoProfile -File scripts/build_windows_installer.ps1
-# 产物：dist/8.3.2/QuizBook-8.3.2-Windows-Setup.exe
+# 产物：dist/8.3.3/QuizBook-8.3.3-Windows-Setup.exe
 ```
 
 本机 Flutter SDK 放在 `.local/flutter-sdk`（已被 `.gitignore` 忽略）。

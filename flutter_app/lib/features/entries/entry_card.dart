@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
+import '../../widgets/entry_more_menu.dart';
 
 class EntryCard extends StatelessWidget {
   const EntryCard({
@@ -12,6 +13,7 @@ class EntryCard extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     required this.onPin,
+    required this.onShare,
   });
 
   final Entry entry;
@@ -19,6 +21,7 @@ class EntryCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onPin;
+  final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +66,9 @@ class EntryCard extends StatelessWidget {
                             const SizedBox(width: 5),
                           ],
                           if (entry.category.trim().isNotEmpty)
-                            Flexible(child: _CategoryBadge(name: entry.category)),
+                            Flexible(
+                              child: _CategoryBadge(name: entry.category),
+                            ),
                         ],
                       ),
                     ),
@@ -75,68 +80,14 @@ class EntryCard extends StatelessWidget {
                         color: AppColors.muted,
                       ),
                     ),
-                    PopupMenuButton<String>(
-                      tooltip: '更多',
-                      position: PopupMenuPosition.under,
-                      padding: EdgeInsets.zero,
+                    EntryMoreMenu(
+                      pinned: entry.pinned,
                       onSelected: (value) {
                         if (value == 'pin') onPin();
                         if (value == 'edit') onEdit();
+                        if (value == 'share') onShare();
                         if (value == 'delete') onDelete();
                       },
-                      itemBuilder: (context) => [
-                        PopupMenuItem(
-                          value: 'pin',
-                          child: Row(
-                            children: [
-                              Icon(
-                                entry.pinned
-                                    ? Icons.push_pin
-                                    : Icons.push_pin_outlined,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(entry.pinned ? '取消置顶' : '置顶'),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'edit',
-                          child: Row(
-                            children: [
-                              Icon(Icons.edit_outlined, size: 18),
-                              SizedBox(width: 10),
-                              Text('编辑'),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.delete_outline,
-                                size: 18,
-                                color: AppColors.danger,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                '删除',
-                                style: TextStyle(color: AppColors.danger),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      child: const SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: Icon(
-                          Icons.more_horiz,
-                          size: 19,
-                          color: AppColors.muted,
-                        ),
-                      ),
                     ),
                   ],
                 ),
