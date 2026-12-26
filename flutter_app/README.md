@@ -1,6 +1,6 @@
-# 拾笺 8.3.1 · Flutter 版
+# 拾笺 8.3.2 · Flutter 版
 
-现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.3.1**。
+现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.3.2**。
 设计参考 `.local/mockups/shijian-v2`：浅蓝为主、白卡片、短按钮文案。
 
 ## 已有功能
@@ -29,14 +29,14 @@
 - 同步指针：使用原有 `/api/v1/sync/state|check|commit` 接口，只比对数据指纹、时间、设备名，不搬运正文。
 - 本机名称：可在「我的」里修改，用于同步时区分设备。
 - 运行日志：「我的 → 运行日志」查看启动、账号操作和报错；不记录条目正文。
-- 应用内更新：自动读取 GitHub 最新正式版；Android 下载 APK 后交给系统安装器，Windows 下载压缩包并打开所在文件夹。
+- 应用内更新：自动读取 GitHub 最新正式版；Android 下载 APK 后交给系统安装器，Windows 优先下载 Setup 安装器并静默安装重启，没有安装器时回退 zip 并打开所在文件夹。
 - 主题：当前固定浅色（深色主题的配色框架在，页面细节尚未适配）。
 - 图标：`assets/icon.png`，已生成 Android 各密度和 Windows `.ico`。
 
 ## 验证状态
 
 - `flutter analyze`：0 issues。
-- `flutter test`：37 个单元/Widget 测试全部通过。
+- `flutter test`：75 个单元/Widget 测试全部通过（含焦点/IME 回归；统一入口见 [TESTING.md](./TESTING.md)）。
 - Windows：`flutter build windows --release` 构建成功；`integration_test/windows_start_test.dart`
   在 Windows 桌面端实际启动并通过。
 - 账号联调：`integration_test/login_smoke_test.dart` 连接本机 HTTP 服务器，真实完成登录并显示账号。
@@ -89,13 +89,20 @@ flutter pub get
 flutter test
 flutter analyze
 
-# Android
-flutter build apk --release
+# Android（只构建主流 64 位手机包，避免通用包携带三套 CPU 架构）
+flutter build apk --release --target-platform android-arm64
 # 产物：build/app/outputs/flutter-apk/app-release.apk
+
+# Android 模拟器（x86_64 架构；会覆盖上面的 app-release.apk）
+flutter build apk --release --target-platform android-x64
 
 # Windows（需要 Visual Studio「使用 C++ 的桌面开发」工作负载）
 flutter build windows --release
 # 产物：build/windows/x64/runner/Release/shijian.exe
+
+# Windows 安装器（需要 Inno Setup 6）
+pwsh -NoProfile -File scripts/build_windows_installer.ps1
+# 产物：dist/8.3.2/QuizBook-8.3.2-Windows-Setup.exe
 ```
 
 本机 Flutter SDK 放在 `.local/flutter-sdk`（已被 `.gitignore` 忽略）。
@@ -124,6 +131,8 @@ flutter test integration_test/login_smoke_test.dart -d windows `
 
 ## 测试
 
+完整的测试分层、全部功能 → 自动化检测矩阵、焦点/键盘（IME）验证规范和一键命令见 [TESTING.md](./TESTING.md)。
+
 - `test/markdown_editing_test.dart`：加粗、列表、编号、代码块、链接插入。
 - `test/entry_repository_test.dart`：SQLite 增删改查、分类改名/删除、标签去重、筛选、置顶、垃圾站还原与过期清理。
 - `test/legacy_importer_test.dart`：旧版 ZIP 解析、记录/分类/资料原件导入和重复导入跳过。
@@ -134,6 +143,7 @@ flutter test integration_test/login_smoke_test.dart -d windows `
 - `test/widget_test.dart`：新建条目 → 保存 → 详情页浮动编辑按钮 → 日历页。
 - `test/update_controller_test.dart`：版本比较、Release 资产选择和更新检查。
 - `test/data_exporter_test.dart`：导出 ZIP 再导入，资料原件不丢失且不重复生成条目。
+- `test/editor_focus_test.dart`：回车换行、切换编辑块、表格增删行列后的焦点与输入法连接回归。
 - `integration_test/windows_start_test.dart`：Windows 桌面端启动并显示条目页。
 - `integration_test/login_smoke_test.dart`：真实服务器登录联调（需先启动服务器）。
 
