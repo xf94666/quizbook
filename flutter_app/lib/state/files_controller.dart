@@ -92,6 +92,31 @@ class FilesController extends ChangeNotifier {
     }
   }
 
+  /// 按资料 id 找到本机原件，供 Markdown 的 `shijian-file://` 图片引用使用。
+  Future<File?> localFile(String id) async {
+    LibraryFile? match;
+    for (final file in _files) {
+      if (file.id == id) {
+        match = file;
+        break;
+      }
+    }
+    if (match == null) {
+      try {
+        match = await _repository.getFile(id);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (match == null) return null;
+    try {
+      final path = await _store.fileFor(match.storedName);
+      return await path.exists() ? path : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   int get totalSize => _files.fold(0, (sum, file) => sum + file.size);
 }
 

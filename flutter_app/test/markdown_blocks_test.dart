@@ -1,0 +1,73 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shijian/features/editor/markdown_blocks.dart';
+
+void main() {
+  test('连续引用合并、列表项拆分并保留任务状态', () {
+    final blocks = splitMarkdownBlocks(
+      '# 标题\n\n> 第一行\n> 第二行\n\n- 项目\n- [x] 完成\n1. 编号',
+    );
+    expect(blocks.map((b) => b.type).toList(), [
+      'heading',
+      'quote',
+      'bullet',
+      'task',
+      'ordered',
+    ]);
+    expect(blocks[1].raw, '> 第一行\n> 第二行');
+    expect(taskChecked(blocks[3].raw), isTrue);
+    expect(taskContent(blocks[3].raw), '完成');
+  });
+
+  test('任务勾选与回车继承了列表前缀', () {
+    expect(toggleTaskRaw('- [ ] 待办', true), '- [x] 待办');
+    expect(toggleTaskRaw('- [x] 待办', false), '- [ ] 待办');
+    expect(nextBlockPrefix('task'), '- [ ] ');
+    expect(nextBlockPrefix('bullet'), '- ');
+    expect(nextBlockPrefix('paragraph'), isNull);
+  });
+
+  test('Markdown 表格可编辑单元格并增删行列', () {
+    final table = MarkdownTable.parse(
+      '| 名称 | 数量 |\n| :--- | ---: |\n| 苹果 | 3 |\n| 梨 | 5 |',
+    );
+    expect(table.headers, ['名称', '数量']);
+    expect(table.alignments, ['left', 'right']);
+    expect(table.rows, [
+      ['苹果', '3'],
+      ['梨', '5'],
+    ]);
+    table.setHeader(1, '个数');
+    table.setCell(0, 1, '6');
+    expect(
+      table.toMarkdown(),
+      '| 名称 | 个数 |\n| --- | ---: |\n| 苹果 | 6 |\n| 梨 | 5 |',
+    );
+
+    table.addRow();
+    expect(table.rows, hasLength(3));
+    table.setCell(2, 0, '香蕉');
+    table.setCell(2, 1, '2');
+    table.addColumn();
+    expect(table.headers, hasLength(3));
+    expect(table.rows.every((row) => row.length == 3), isTrue);
+    table.setHeader(2, '备注');
+    table.setCell(0, 2, '有|竖线');
+    expect(table.toMarkdown(), contains('| 名称 | 个数 | 备注 |'));
+    expect(table.toMarkdown(), contains('| 苹果 | 6 | 有｜竖线 |'));
+    expect(table.toMarkdown(), contains('| 香蕉 | 2 |  |'));
+
+    expect(table.removeColumn(), isTrue);
+    expect(table.headers, hasLength(2));
+    expect(table.rows.every((row) => row.length == 2), isTrue);
+    expect(table.removeRow(), isTrue);
+    expect(table.rows, hasLength(2));
+    expect(table.toMarkdown(), contains('| 苹果 | 6 |'));
+    expect(table.toMarkdown(), isNot(contains('香蕉')));
+
+    final empty = MarkdownTable.parse('');
+    expect(empty.headers, hasLength(2));
+    expect(empty.rows, hasLength(1));
+    expect(empty.removeColumn(), isTrue);
+    expect(empty.removeColumn(), isFalse);
+  });
+}

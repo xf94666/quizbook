@@ -1,6 +1,6 @@
-# 拾笺 8.3.0 · Flutter 版
+# 拾笺 8.3.1 · Flutter 版
 
-现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.3.0**。
+现有 QuizBook（WebView 版）的 Flutter 重写，目标平台 **Android + Windows**，当前版本 **8.3.1**。
 设计参考 `.local/mockups/shijian-v2`：浅蓝为主、白卡片、短按钮文案。
 
 ## 已有功能

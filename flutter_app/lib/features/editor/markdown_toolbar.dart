@@ -6,7 +6,12 @@ import '../../state/settings_controller.dart';
 import 'markdown_editing.dart';
 
 class MarkdownToolbar extends StatelessWidget {
-  const MarkdownToolbar({super.key, required this.controller, this.focusNode});
+  const MarkdownToolbar({
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.onPickImage,
+  });
 
   static const List<String> defaultOrder = [
     'bold',
@@ -29,6 +34,7 @@ class MarkdownToolbar extends StatelessWidget {
 
   final TextEditingController controller;
   final FocusNode? focusNode;
+  final VoidCallback? onPickImage;
 
   static final List<_ToolDef> _allTools = [
     _ToolDef(
@@ -142,6 +148,10 @@ class MarkdownToolbar extends StatelessWidget {
   }
 
   void _run(_ToolDef tool) {
+    if (tool.id == 'image' && onPickImage != null) {
+      onPickImage!();
+      return;
+    }
     tool.apply(controller);
     focusNode?.requestFocus();
   }

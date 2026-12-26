@@ -5,7 +5,6 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shijian/data/db/app_database.dart';
 import 'package:shijian/data/legacy/legacy_importer.dart';
-import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
 import 'package:shijian/data/repositories/file_repository.dart';
 import 'package:shijian/data/storage/file_store.dart';
@@ -27,6 +26,7 @@ void main() {
             'title': '旧记录',
             'content': '# 旧正文\n\n内容',
             'category': '数学',
+            'paperId': 'f1',
             'createdAt': '2026-12-01T10:00:00.000Z',
             'updatedAt': '2026-12-02T10:00:00.000Z',
           },
@@ -80,9 +80,8 @@ void main() {
     expect(record.title, '旧记录');
     expect(record.body, contains('旧正文'));
     expect(record.category, '数学');
-    final fileEntry = records.firstWhere(
-      (entry) => entry.kind == EntryKind.file,
-    );
+    expect(record.linkedFileIds, ['f1']);
+    final fileEntry = records.firstWhere((entry) => entry.id == 'file_f1');
     expect(fileEntry.title, '旧资料');
     expect(fileEntry.linkedFileIds, ['f1']);
     expect(await entries.listCategories(), contains('数学'));

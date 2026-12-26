@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme/app_theme.dart';
+
+typedef LocalImageResolver = Future<File?> Function(String fileId);
 
 class MarkdownView extends StatelessWidget {
   const MarkdownView({
@@ -10,11 +14,15 @@ class MarkdownView extends StatelessWidget {
     required this.data,
     this.padding = EdgeInsets.zero,
     this.selectable = true,
+    this.compact = false,
+    this.resolveLocalImage,
   });
 
   final String data;
   final EdgeInsets padding;
   final bool selectable;
+  final bool compact;
+  final LocalImageResolver? resolveLocalImage;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +36,31 @@ class MarkdownView extends StatelessWidget {
         data: data,
         selectable: selectable,
         softLineBreak: true,
+        imageBuilder: (uri, title, alt) {
+          if (uri.scheme == 'shijian-file') {
+            final id = uri.host.isNotEmpty
+                ? uri.host
+                : uri.path.replaceFirst(RegExp(r'^/+'), '');
+            final resolver = resolveLocalImage;
+            if (id.isEmpty || resolver == null) {
+              return _imagePlaceholder(alt, uri);
+            }
+            return _LocalFileImage(
+              fileId: id,
+              alt: alt,
+              uri: uri,
+              resolver: resolver,
+              placeholder: _imagePlaceholder(alt, uri),
+            );
+          }
+          if (!uri.hasScheme || uri.host.isEmpty) {
+            return _imagePlaceholder(alt, uri);
+          }
+          return Image.network(
+            uri.toString(),
+            errorBuilder: (_, _, _) => _imagePlaceholder(alt, uri),
+          );
+        },
         styleSheet: MarkdownStyleSheet(
           p: body.copyWith(height: 1.75, color: AppColors.ink),
           a: const TextStyle(
@@ -74,7 +107,7 @@ class MarkdownView extends StatelessWidget {
             fontWeight: FontWeight.w600,
             color: AppColors.muted,
           ),
-          blockSpacing: 12,
+          blockSpacing: compact ? 0 : 12,
           listIndent: 22,
           listBullet: body.copyWith(color: AppColors.accent),
           code: const TextStyle(
@@ -116,6 +149,7 @@ class MarkdownView extends StatelessWidget {
             color: AppColors.accentSoft,
           ),
           tableColumnWidth: const IntrinsicColumnWidth(),
+          tableScrollbarThumbVisibility: true,
           checkbox: const TextStyle(color: AppColors.accent),
           img: body,
         ),
@@ -129,6 +163,92 @@ class MarkdownView extends StatelessWidget {
           }
         },
       ),
+    );
+  }
+
+  Widget _imagePlaceholder(String? alt, Uri uri) {
+    final label = (alt ?? '').trim();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.accentSoft,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.blueBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.image_outlined, size: 18, color: AppColors.accent),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label.isEmpty ? uri.toString() : '图片：$label',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.accentDeep,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocalFileImage extends StatefulWidget {
+  const _LocalFileImage({
+    required this.fileId,
+    required this.alt,
+    required this.uri,
+    required this.resolver,
+    required this.placeholder,
+  });
+
+  final String fileId;
+  final String? alt;
+  final Uri uri;
+  final LocalImageResolver resolver;
+  final Widget placeholder;
+
+  @override
+  State<_LocalFileImage> createState() => _LocalFileImageState();
+}
+
+class _LocalFileImageState extends State<_LocalFileImage> {
+  late Future<File?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.resolver(widget.fileId);
+  }
+
+  @override
+  void didUpdateWidget(covariant _LocalFileImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fileId != widget.fileId ||
+        oldWidget.resolver != widget.resolver) {
+      _future = widget.resolver(widget.fileId);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<File?>(
+      future: _future,
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (snapshot.connectionState == ConnectionState.done && file != null) {
+          return Image.file(
+            file,
+            errorBuilder: (_, _, _) => widget.placeholder,
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.done) {
+          return widget.placeholder;
+        }
+        return widget.placeholder;
+      },
     );
   }
 }

@@ -119,7 +119,11 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
                 const SizedBox(height: 12),
               ],
               if (report != null)
-                _ReportCard(report: report)
+                _ReportCard(
+                  report: report,
+                  busy: _busy,
+                  onRetry: _import,
+                )
               else if (inspection != null)
                 _InspectCard(
                   inspection: inspection,
@@ -236,6 +240,7 @@ class _InspectCard extends StatelessWidget {
           _CountRow(label: '资料', value: inspection.files),
           _CountRow(label: '资料原件', value: inspection.originals),
           _CountRow(label: '分类', value: inspection.categories),
+          _CountRow(label: '模板', value: inspection.templates),
           if (inspection.warnings.isNotEmpty) ...[
             const SizedBox(height: 10),
             for (final warning in inspection.warnings)
@@ -269,9 +274,15 @@ class _InspectCard extends StatelessWidget {
 }
 
 class _ReportCard extends StatelessWidget {
-  const _ReportCard({required this.report});
+  const _ReportCard({
+    required this.report,
+    required this.busy,
+    required this.onRetry,
+  });
 
   final LegacyImportReport report;
+  final bool busy;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -285,13 +296,22 @@ class _ReportCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.check_circle, color: AppColors.accent),
-              SizedBox(width: 8),
+              Icon(
+                report.verified && report.failed == 0
+                    ? Icons.check_circle
+                    : Icons.warning_amber_rounded,
+                color: report.verified && report.failed == 0
+                    ? AppColors.accent
+                    : AppColors.amber,
+              ),
+              const SizedBox(width: 8),
               Text(
-                '导入完成',
-                style: TextStyle(
+                report.verified && report.failed == 0
+                    ? '导入完成，校验通过'
+                    : '导入完成，有需要检查的项目',
+                style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -302,9 +322,12 @@ class _ReportCard extends StatelessWidget {
           const SizedBox(height: 12),
           _CountRow(label: '新增记录', value: report.records),
           _CountRow(label: '新增资料', value: report.files),
+          _CountRow(label: '新增模板', value: report.templates),
           _CountRow(label: '新增分类', value: report.categories),
           _CountRow(label: '跳过重复', value: report.skipped),
           _CountRow(label: '失败', value: report.failed),
+          _CountRow(label: '清单记录', value: report.expectedRecords),
+          _CountRow(label: '清单资料', value: report.expectedFiles),
           if (report.missingFiles.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -312,6 +335,21 @@ class _ReportCard extends StatelessWidget {
               '${report.missingFiles.length > 4 ? '…' : ''}',
               style: const TextStyle(fontSize: 11, color: AppColors.danger),
             ),
+          ],
+          if (report.issues.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (final issue in report.issues)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(
+                  '· $issue',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 1.45,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ),
           ],
           if (report.backupPath != null) ...[
             const SizedBox(height: 10),
@@ -321,9 +359,24 @@ class _ReportCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-            child: const Text('完成'),
+          Row(
+            children: [
+              if (report.failed > 0 || !report.verified) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: busy ? null : onRetry,
+                    child: Text(busy ? '正在重试…' : '重试导入'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: const Text('完成'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

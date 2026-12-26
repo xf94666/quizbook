@@ -1,0 +1,329 @@
+/// 把 Markdown 正文拆成可独立渲染、独立编辑的块。
+///
+/// 块类型只用于编辑器内部的光标/工具栏行为，不进入数据模型。
+class MarkdownBlock {
+  const MarkdownBlock({required this.raw, required this.type});
+
+  final String raw;
+  final String type;
+
+  bool get isTask => type == 'task';
+  bool get isList => type == 'bullet' || type == 'task' || type == 'ordered';
+  bool get isAtomic => type == 'code' || type == 'table' || type == 'image' || type == 'hr';
+
+  factory MarkdownBlock.fromRaw(String raw) =>
+      MarkdownBlock(raw: raw, type: parseBlockType(raw));
+}
+
+bool isMarkdownBlockStart(List<String> lines, int index) {
+  final line = lines[index];
+  if (line.trim().isEmpty) return true;
+  if (RegExp(r'^ {0,3}(```+|~~~+)').hasMatch(line)) return true;
+  if (RegExp(r'^#{1,6}\s+').hasMatch(line)) return true;
+  if (RegExp(r'^\s{0,3}([-*_])(?:\s*\1){2,}\s*$').hasMatch(line)) return true;
+  if (RegExp(r'^\s{0,3}>\s?').hasMatch(line)) return true;
+  if (RegExp(r'^\s*(?:[-*+]|\d+\.)\s+').hasMatch(line)) return true;
+  if (RegExp(r'^!\[[^\]]*\]\([^)\s]+\)\s*$').hasMatch(line.trim())) return true;
+  if (line.contains('|') &&
+      index + 1 < lines.length &&
+      RegExp(r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$')
+          .hasMatch(lines[index + 1])) {
+    return true;
+  }
+  return false;
+}
+
+String parseBlockType(String raw) {
+  final s = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final lines = s.split('\n');
+  final first = lines.isEmpty ? '' : lines.first;
+  if (RegExp(r'^ {0,3}(```+|~~~+)').hasMatch(first)) return 'code';
+  if (RegExp(r'^#{1,6}\s+').hasMatch(first)) return 'heading';
+  if (RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+').hasMatch(first)) return 'task';
+  if (RegExp(r'^\s*[-*+]\s+').hasMatch(first)) return 'bullet';
+  if (RegExp(r'^\s*\d+\.\s+').hasMatch(first)) return 'ordered';
+  if (RegExp(r'^\s{0,3}>\s?').hasMatch(first)) return 'quote';
+  if (RegExp(r'^\s{0,3}([-*_])(?:\s*\1){2,}\s*$').hasMatch(first)) {
+    return 'hr';
+  }
+  if (first.contains('|') &&
+      lines.length > 1 &&
+      RegExp(r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$')
+          .hasMatch(lines[1])) {
+    return 'table';
+  }
+  if (RegExp(r'^!\[[^\]]*\]\([^)\s]+\)\s*$').hasMatch(s.trim())) return 'image';
+  return 'paragraph';
+}
+
+List<MarkdownBlock> splitMarkdownBlocks(String source) {
+  final lines = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  final blocks = <MarkdownBlock>[];
+  var i = 0;
+  while (i < lines.length) {
+    final line = lines[i];
+    if (line.trim().isEmpty) {
+      i++;
+      continue;
+    }
+    final fence = RegExp(r'^ {0,3}(```+|~~~+)').firstMatch(line);
+    if (fence != null) {
+      final marker = fence.group(1)!;
+      final arr = <String>[line];
+      final closeRe = RegExp(
+        '^ {0,3}${RegExp.escape(marker[0])}{${marker.length},}[ \\t]*\$',
+      );
+      i++;
+      while (i < lines.length && !closeRe.hasMatch(lines[i])) {
+        arr.add(lines[i]);
+        i++;
+      }
+      if (i < lines.length) {
+        arr.add(lines[i]);
+        i++;
+      }
+      blocks.add(MarkdownBlock(raw: arr.join('\n'), type: 'code'));
+      continue;
+    }
+    if (RegExp(r'^#{1,6}\s+').hasMatch(line)) {
+      blocks.add(MarkdownBlock(raw: line, type: 'heading'));
+      i++;
+      continue;
+    }
+    if (RegExp(r'^\s{0,3}([-*_])(?:\s*\1){2,}\s*$').hasMatch(line)) {
+      blocks.add(MarkdownBlock(raw: line, type: 'hr'));
+      i++;
+      continue;
+    }
+    if (line.contains('|') &&
+        i + 1 < lines.length &&
+        RegExp(r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$')
+            .hasMatch(lines[i + 1])) {
+      final table = <String>[line, lines[i + 1]];
+      i += 2;
+      while (i < lines.length && lines[i].trim().isNotEmpty && lines[i].contains('|')) {
+        table.add(lines[i]);
+        i++;
+      }
+      blocks.add(MarkdownBlock(raw: table.join('\n'), type: 'table'));
+      continue;
+    }
+    if (RegExp(r'^\s{0,3}>\s?').hasMatch(line)) {
+      final quote = <String>[line];
+      i++;
+      while (i < lines.length && RegExp(r'^\s{0,3}>\s?').hasMatch(lines[i])) {
+        quote.add(lines[i]);
+        i++;
+      }
+      blocks.add(MarkdownBlock(raw: quote.join('\n'), type: 'quote'));
+      continue;
+    }
+    if (RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+').hasMatch(line)) {
+      blocks.add(MarkdownBlock(raw: line, type: 'task'));
+      i++;
+      continue;
+    }
+    if (RegExp(r'^\s*[-*+]\s+').hasMatch(line)) {
+      blocks.add(MarkdownBlock(raw: line, type: 'bullet'));
+      i++;
+      continue;
+    }
+    if (RegExp(r'^\s*\d+\.\s+').hasMatch(line)) {
+      blocks.add(MarkdownBlock(raw: line, type: 'ordered'));
+      i++;
+      continue;
+    }
+    final para = <String>[line];
+    i++;
+    while (i < lines.length &&
+        lines[i].trim().isNotEmpty &&
+        !isMarkdownBlockStart(lines, i)) {
+      para.add(lines[i]);
+      i++;
+    }
+    final raw = para.join('\n');
+    blocks.add(MarkdownBlock.fromRaw(raw));
+  }
+  return blocks;
+}
+
+String joinMarkdownBlocks(List<MarkdownBlock> blocks) =>
+    blocks.map((block) => block.raw).join('\n\n');
+
+String taskContent(String raw) => raw.replaceFirst(
+  RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+'),
+  '',
+);
+
+bool taskChecked(String raw) =>
+    RegExp(r'^\s*[-*+]\s+\[[xX]\]\s+').hasMatch(raw);
+
+String toggleTaskRaw(String raw, bool checked) {
+  final match = RegExp(r'^(\s*[-*+]\s+\[)[ xX](\])').firstMatch(raw);
+  if (match == null) return raw;
+  return raw.replaceRange(
+    match.start,
+    match.end,
+    '${match.group(1)}${checked ? 'x' : ' '}]',
+  );
+}
+
+/// 当前块按回车后，新块应继承的前缀。
+String? nextBlockPrefix(String type) {
+  return switch (type) {
+    'bullet' => '- ',
+    'task' => '- [ ] ',
+    'ordered' => '1. ',
+    'quote' => '> ',
+    _ => null,
+  };
+}
+
+/// 结构化表格：用于编辑表格块，最终仍序列化为标准 Markdown 表格。
+class MarkdownTable {
+  MarkdownTable({
+    required this.headers,
+    required this.alignments,
+    required this.rows,
+  });
+
+  final List<String> headers;
+  final List<String> alignments;
+  final List<List<String>> rows;
+
+  static List<String> _splitRow(String line) {
+    var text = line.trim();
+    if (text.startsWith('|')) text = text.substring(1);
+    if (text.endsWith('|')) text = text.substring(0, text.length - 1);
+    return text.split('|').map((cell) => cell.trim()).toList();
+  }
+
+  static bool _isSeparator(String line) {
+    final trimmed = line.trim();
+    if (!trimmed.contains('-')) return false;
+    return RegExp(
+      r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$',
+    ).hasMatch(trimmed);
+  }
+
+  factory MarkdownTable.parse(String raw) {
+    final lines = raw
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty && line.contains('|'))
+        .toList();
+    if (lines.isEmpty) {
+      return MarkdownTable(
+        headers: ['列 1', '列 2'],
+        alignments: ['left', 'left'],
+        rows: [
+          ['', ''],
+        ],
+      );
+    }
+    var headers = _splitRow(lines.first);
+    var start = 1;
+    var alignments = List<String>.filled(headers.length, 'left');
+    if (lines.length > 1 && _isSeparator(lines[1])) {
+      final sep = _splitRow(lines[1]);
+      alignments = List.generate(headers.length, (index) {
+        final cell = index < sep.length ? sep[index] : '---';
+        final left = cell.startsWith(':');
+        final right = cell.endsWith(':');
+        if (left && right) return 'center';
+        if (right) return 'right';
+        return 'left';
+      });
+      start = 2;
+    }
+    final dataRows = <List<String>>[];
+    for (var i = start; i < lines.length; i++) {
+      if (_isSeparator(lines[i])) continue;
+      final cells = _splitRow(lines[i]);
+      while (cells.length < headers.length) {
+        cells.add('');
+      }
+      if (cells.length > headers.length) {
+        cells.removeRange(headers.length, cells.length);
+      }
+      dataRows.add(List<String>.of(cells));
+    }
+    if (headers.isEmpty) headers = ['列 1'];
+    if (alignments.length < headers.length) {
+      alignments = [
+        ...alignments,
+        ...List<String>.filled(headers.length - alignments.length, 'left'),
+      ];
+    }
+    return MarkdownTable(
+      headers: headers,
+      alignments: alignments,
+      rows: dataRows,
+    );
+  }
+
+  static String _clean(String value) =>
+      value.replaceAll('|', '｜').replaceAll('\n', ' ').trim();
+
+  String toMarkdown() {
+    String marker(String alignment) => switch (alignment) {
+      'center' => ':---:',
+      'right' => '---:',
+      _ => '---',
+    };
+    final buffer = StringBuffer();
+    buffer.writeln('| ${headers.map(_clean).join(' | ')} |');
+    buffer.writeln(
+      '| ${List.generate(headers.length, (i) => marker(alignments[i])).join(' | ')} |',
+    );
+    for (final row in rows) {
+      final cells = List.generate(
+        headers.length,
+        (i) => _clean(i < row.length ? row[i] : ''),
+      );
+      buffer.writeln('| ${cells.join(' | ')} |');
+    }
+    return buffer.toString().trimRight();
+  }
+
+  void addRow() {
+    rows.add(List<String>.filled(headers.length, '', growable: true));
+  }
+
+  bool removeRow() {
+    if (rows.isEmpty) return false;
+    rows.removeLast();
+    return true;
+  }
+
+  void addColumn() {
+    headers.add('新列');
+    alignments.add('left');
+    for (final row in rows) {
+      row.add('');
+    }
+  }
+
+  bool removeColumn() {
+    if (headers.length <= 1) return false;
+    headers.removeLast();
+    alignments.removeLast();
+    for (final row in rows) {
+      if (row.length > headers.length) row.removeLast();
+    }
+    return true;
+  }
+
+  void setHeader(int column, String value) {
+    if (column < 0 || column >= headers.length) return;
+    headers[column] = value;
+  }
+
+  void setCell(int row, int column, String value) {
+    if (row < 0 || row >= rows.length) return;
+    if (column < 0 || column >= headers.length) return;
+    rows[row][column] = value;
+  }
+}

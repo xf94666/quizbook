@@ -12,7 +12,6 @@ Entry _entry({required String category}) {
     category: category,
     tags: const [],
     linkedFileIds: const [],
-    kind: EntryKind.note,
     createdAt: now,
     updatedAt: now,
     history: const [],

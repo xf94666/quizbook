@@ -35,7 +35,7 @@ class AppDatabase {
     }
     final database = await sqflite.openDatabase(
       path,
-      version: 6,
+      version: 7,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
     );
@@ -47,7 +47,7 @@ class AppDatabase {
     final database = await databaseFactoryFfi.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onCreate: _createSchema,
         onUpgrade: _upgradeSchema,
       ),
@@ -64,7 +64,6 @@ class AppDatabase {
         category TEXT NOT NULL DEFAULT '',
         tags TEXT NOT NULL DEFAULT '[]',
         linked_file_ids TEXT NOT NULL DEFAULT '[]',
-        kind TEXT NOT NULL DEFAULT 'note',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         history TEXT NOT NULL DEFAULT '[]',
