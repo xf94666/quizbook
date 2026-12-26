@@ -29,6 +29,8 @@
 | 局域网同步 / 同账号多设备同步 | 同步 | §2.2 C（含本机 UI 测试） |
 | `windows/**`、桌面壳/远程服务器/应用内更新 | 桌面/Windows | §2.2 D |
 | `android/**`、WebView 壳、原生桥、内置证书 | Android 原生 | §2.2 E + `features/android.md` |
+| `flutter_app/**`（`lib/**`、`test/**`、`README.md`、`TESTING.md`、`scripts/**`） | Flutter 应用 | §2.2 G + `flutter_app/TESTING.md` |
+| `flutter_app/android/**`、Flutter APK 构建 | Flutter Android | §2.2 G + `flutter_app/TESTING.md` |
 | 发版、tag、Release、升版本号 | 发版 / 版本号 | §2.2 F |
 
 ### 2.2 各类型必测项
@@ -83,6 +85,14 @@
 - **必跑**：发版前 `git status` 干净，不提交密钥/证书/数据/日志/截图/构建产物；合并等待用户明确「合并 / merge」。
 - **哨兵**：S-07、S-08、S-09、S-14、S-15、S-17。
 
+#### G. Flutter 应用 / Flutter Android（`flutter_app/**`）
+
+- **必跑**：在 `flutter_app` 下执行 `flutter analyze --no-pub` 和 `flutter test --no-pub`；等价一键入口 `pwsh -NoProfile -File scripts/verify.ps1`（本机 SDK 自动定位 `../.local/flutter-sdk/bin/flutter.bat`）。
+- **编辑/表格/焦点改动必跑（先于全量）**：`test/editor_focus_test.dart`、`test/live_markdown_editor_test.dart`、`test/markdown_blocks_test.dart`、`test/edit_history_test.dart`、`test/widget_test.dart`。焦点断言必须同时检查 `FocusNode.hasFocus`、恰好一个 focused `EditableText`、`tester.testTextInput.isVisible == true`；应保持连接的操作还要断言操作后 `TextInput.clearClient` 和 `TextInput.hide` 未出现，不能只看 `hasFocus`。
+- **构建触发**：Android 手机发布包用 `flutter build apk --release --target-platform android-arm64`，并跑 `scripts/verify.ps1 -BuildApk` 校验只含 arm64 主体程序库（不产出通用包）；模拟器包 `-BuildEmulator` 单独构建 x86_64；Windows 改动跑 `-BuildWindows`；改原生 Kotlin 必须让 release APK 编译通过。
+- **功能矩阵**：当前每个功能对应的测试文件、未自动化边界和修 bug 流程见 `flutter_app/TESTING.md`。新问题先写失败测试，再修复，再更新本清单哨兵。
+- **哨兵**：S-21、S-22、S-23、S-24、S-25、S-26、S-27。
+
 ### 2.3 CI 等价回归命令（提交前按需跑子集，发版全跑）
 
 语法检查范围：`web/js/app.js`、`web/js/net.js`、`server/server.js`、`server/lib/*.js`、`tools/*.mjs`、`tests/*.mjs`。
@@ -123,6 +133,13 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-18 | `cleanup` 后证据目录仍存在（`<feature>.json`/`.txt`/`.png`、`doctor.json`、`cleanup.json`）；失败路径也要 cleanup，且只停本 run 记录的 PID | 看 `cleanup.json` 与 artifacts 目录 | 通用 | 验证 Skill 基线 |
 | S-19 | 「重新检查」类按钮必须真的发出新请求（服务器状态看新的 `/api/v1/health`），不能只看弹窗还在 | `drive server` 请求计数断言 + 截图 | 服务器入口 | 84785bf |
 | S-20 | 保存类改动必须 reload 后仍可见并核对 `localStorage['qb.local.v1']`，toast 不算证明 | `drive files`/`drive records` 的 `<feature>.json` | 资料/记录 | 验证 Skill 基线 |
+| S-21 | 即时编辑器回车换行、连续换行、切换编辑块后仍保持焦点与输入法连接 | `flutter test --no-pub test/editor_focus_test.dart`（检查 `hasFocus`、`testTextInput.isVisible`、日志无 `clearClient/hide`） | Flutter/编辑器 | 2026-12-26 焦点修复 |
+| S-22 | 表格增删行列后恰好一个单元格保持焦点且键盘仍显示；删除行/列焦点落到相邻单元格或表头；删除唯一数据行落到表头 | `test/editor_focus_test.dart`、`test/live_markdown_editor_test.dart` | Flutter/表格 | 2026-12-26 焦点修复 |
+| S-23 | 点击行号必须选中该行（不能把已由单元格点击选中的行取消），随后删除目标正确 | `test/editor_focus_test.dart` 删除行列用例 | Flutter/表格 | 2026-12-26 焦点修复 |
+| S-24 | 表格行列增删时 controller、FocusNode、GlobalKey 一起迁移，内容不串行/串列；活动编辑器重建不丢输入连接 | `test/live_markdown_editor_test.dart`、`test/editor_focus_test.dart` | Flutter/表格 | 2026-12-26 焦点修复 |
+| S-25 | 编辑页支持连续输入合并撤销、结构操作独立成步、重做分支截断；删除表格行/列或整表后可撤销恢复 | `test/edit_history_test.dart`、`test/widget_test.dart`、`test/live_markdown_editor_test.dart` | Flutter/编辑器 | 2026-12-26 撤销实现 |
+| S-26 | Android 发布默认只构建 arm64-v8a 单架构包，不含其他架构 Flutter 引擎/业务库；模拟器另用 x86_64 | `flutter_app/scripts/verify.ps1 -BuildApk` / `-BuildEmulator` 的 ABI 断言与固定 `dist/` 产物 | Flutter/Android | 2026-12-26 包体积优化 |
+| S-27 | 导出/导入/自动备份必须保留 manifest 校验与逐项校验；自动备份 ZIP 写出完整 | `test/backup_verify_test.dart`、`test/data_exporter_test.dart`、`test/legacy_importer_test.dart` | Flutter/备份 | 2026-12-26 备份与校验 |
 
 ## 4. 新问题回写规则（验证中发现的问题必须沉淀）
 
@@ -146,11 +163,12 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | 日期 | 哨兵 / 配方 | 来源 | 说明 |
 | --- | --- | --- | --- |
 | 2026-12-19 | S-01…S-20 初版建立 | 历次提交（8d09c3b、64e2502、511a182、86b13de、f129323、84785bf 等）与 `features/*.md` Gotchas | 把散落在 SKILL/features/规范里的老问题收敛为固定哨兵表 |
+| 2026-12-26 | S-21…S-27、§2.2 G、`features/flutter.md` | Flutter 应用表格增删、回车换行焦点丢失复发；测试方法统一整理 | 增加 Flutter 测试矩阵入口 `flutter_app/TESTING.md`、焦点/IME 三层断言、撤销与备份哨兵、arm64 单架构产物校验 |
 
 ## 5. 收工汇报模板（按此格式给证据）
 
 ```text
-任务类型：<A–F，可多选>
+任务类型：<A–G，可多选>
 已运行：<命令> → <结果>；证据：.local/verify-artifacts/quizbook/<run-id>/artifacts/
 哨兵：S-xx 通过（依据）；S-yy 未验证（原因）
 未验证：<项>（原因）

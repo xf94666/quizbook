@@ -54,6 +54,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 - [Server status and server entry points](./server.md) covers 我的 → 服务器状态, refresh proof, and the boundary between browser and native server-address UI across both interface generations (main login-page `#authServer`; multi-server modal management entry `#serverNewUrl`).
 - [Android APK release check](./android.md) covers installing the exact packaged APK, checking version/signature, and driving native-only UI such as the login page server field.
+- [Flutter app](./flutter.md) covers the Flutter rewrite (`flutter_app`): editor focus/IME connection, table editing, undo/redo, Markdown rendering, export/backup checks, and arm64/x86_64 Android builds via `flutter test` and `scripts/verify.ps1`.
 - [Files](./files.md) covers creating a text material, saving it, and confirming persistence after reload.
 - [Records](./records.md) covers creating a study record, saving it, and confirming persistence after reload.
 - [Account](./account.md) covers account settings and registering a new account through the login/register page.
