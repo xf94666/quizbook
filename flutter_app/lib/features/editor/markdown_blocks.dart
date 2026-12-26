@@ -9,7 +9,8 @@ class MarkdownBlock {
 
   bool get isTask => type == 'task';
   bool get isList => type == 'bullet' || type == 'task' || type == 'ordered';
-  bool get isAtomic => type == 'code' || type == 'table' || type == 'image' || type == 'hr';
+  bool get isAtomic =>
+      type == 'code' || type == 'table' || type == 'image' || type == 'hr';
 
   factory MarkdownBlock.fromRaw(String raw) =>
       MarkdownBlock(raw: raw, type: parseBlockType(raw));
@@ -57,12 +58,17 @@ String parseBlockType(String raw) {
 }
 
 List<MarkdownBlock> splitMarkdownBlocks(String source) {
-  final lines = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  if (source.isEmpty) return <MarkdownBlock>[];
+  final lines = source
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
   final blocks = <MarkdownBlock>[];
   var i = 0;
   while (i < lines.length) {
     final line = lines[i];
     if (line.trim().isEmpty) {
+      blocks.add(const MarkdownBlock(raw: '', type: 'paragraph'));
       i++;
       continue;
     }
@@ -101,7 +107,9 @@ List<MarkdownBlock> splitMarkdownBlocks(String source) {
             .hasMatch(lines[i + 1])) {
       final table = <String>[line, lines[i + 1]];
       i += 2;
-      while (i < lines.length && lines[i].trim().isNotEmpty && lines[i].contains('|')) {
+      while (i < lines.length &&
+          lines[i].trim().isNotEmpty &&
+          lines[i].contains('|')) {
         table.add(lines[i]);
         i++;
       }
@@ -148,12 +156,10 @@ List<MarkdownBlock> splitMarkdownBlocks(String source) {
 }
 
 String joinMarkdownBlocks(List<MarkdownBlock> blocks) =>
-    blocks.map((block) => block.raw).join('\n\n');
+    blocks.map((block) => block.raw).join('\n');
 
-String taskContent(String raw) => raw.replaceFirst(
-  RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+'),
-  '',
-);
+String taskContent(String raw) =>
+    raw.replaceFirst(RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+'), '');
 
 bool taskChecked(String raw) =>
     RegExp(r'^\s*[-*+]\s+\[[xX]\]\s+').hasMatch(raw);
@@ -187,6 +193,10 @@ class MarkdownTable {
     required this.rows,
   });
 
+  /// Markdown 表格单元格两端的普通空格用不换行空格暂存，
+  /// 避免序列化时被 `trim()` 吞掉，再次解析时再还原。
+  static const String _edgeSpace = '\u00A0';
+
   final List<String> headers;
   final List<String> alignments;
   final List<List<String>> rows;
@@ -195,15 +205,21 @@ class MarkdownTable {
     var text = line.trim();
     if (text.startsWith('|')) text = text.substring(1);
     if (text.endsWith('|')) text = text.substring(0, text.length - 1);
-    return text.split('|').map((cell) => cell.trim()).toList();
+    return text
+        .split('|')
+        .map((cell) => _trimCellPadding(cell).replaceAll(_edgeSpace, ' '))
+        .toList();
   }
+
+  static String _trimCellPadding(String value) => value
+      .replaceFirst(RegExp(r'^[ \t]+'), '')
+      .replaceFirst(RegExp(r'[ \t]+$'), '');
 
   static bool _isSeparator(String line) {
     final trimmed = line.trim();
     if (!trimmed.contains('-')) return false;
-    return RegExp(
-      r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$',
-    ).hasMatch(trimmed);
+    return RegExp(r'^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$')
+        .hasMatch(trimmed);
   }
 
   factory MarkdownTable.parse(String raw) {
@@ -264,8 +280,21 @@ class MarkdownTable {
     );
   }
 
-  static String _clean(String value) =>
-      value.replaceAll('|', '｜').replaceAll('\n', ' ').trim();
+  static String _clean(String value) {
+    final flat = value.replaceAll('|', '｜').replaceAll('\n', ' ');
+    var start = 0;
+    while (start < flat.length && flat.codeUnitAt(start) == 0x20) {
+      start++;
+    }
+    var end = flat.length;
+    while (end > start && flat.codeUnitAt(end - 1) == 0x20) {
+      end--;
+    }
+    String encodeEdge(String text) => text.replaceAll(' ', _edgeSpace);
+    return '${encodeEdge(flat.substring(0, start))}'
+        '${flat.substring(start, end)}'
+        '${encodeEdge(flat.substring(end))}';
+  }
 
   String toMarkdown() {
     if (headers.isEmpty) return '';

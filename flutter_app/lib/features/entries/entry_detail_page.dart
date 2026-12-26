@@ -6,7 +6,9 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/library_file.dart';
 import '../../widgets/markdown_view.dart';
+import '../../widgets/entry_more_menu.dart';
 import '../editor/entry_editor_page.dart';
+import '../nearby/nearby_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryDetailPage extends StatefulWidget {
@@ -116,6 +118,12 @@ class _DetailBody extends StatelessWidget {
     await AppScope.of(context).entries.togglePinned(entry);
   }
 
+  void _share(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => NearbyPage(shareEntry: entry)),
+    );
+  }
+
   void _showHistory(BuildContext context) {
     final list = entry.history.reversed.toList();
     showModalBottomSheet<void>(
@@ -216,53 +224,22 @@ class _DetailBody extends StatelessWidget {
             onPressed: onToggleRaw,
             icon: Icon(raw ? Icons.visibility_outlined : Icons.code, size: 21),
           ),
-          PopupMenuButton<String>(
-            tooltip: '更多',
+          EntryMoreMenu(
+            pinned: entry.pinned,
+            showHistory: entry.history.isNotEmpty,
             onSelected: (value) {
               if (value == 'pin') _togglePin(context);
+              if (value == 'edit') {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => EntryEditorPage(entry: entry),
+                  ),
+                );
+              }
+              if (value == 'share') _share(context);
               if (value == 'history') _showHistory(context);
               if (value == 'delete') _delete(context);
             },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'pin',
-                child: Row(
-                  children: [
-                    Icon(
-                      entry.pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(entry.pinned ? '取消置顶' : '置顶'),
-                  ],
-                ),
-              ),
-              if (entry.history.isNotEmpty)
-                const PopupMenuItem(
-                  value: 'history',
-                  child: Row(
-                    children: [
-                      Icon(Icons.history, size: 18),
-                      SizedBox(width: 10),
-                      Text('编辑历史'),
-                    ],
-                  ),
-                ),
-              PopupMenuItem(
-                value: 'delete',
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.delete_outline,
-                      size: 18,
-                      color: AppColors.danger,
-                    ),
-                    const SizedBox(width: 10),
-                    Text('删除', style: TextStyle(color: AppColors.danger)),
-                  ],
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -362,10 +339,9 @@ class _DetailBody extends StatelessWidget {
                                 await files.open(linkedById[id]!);
                               } catch (error) {
                                 if (context.mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(
-                                        SnackBar(content: Text('$error')),
-                                      );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('$error')),
+                                  );
                                 }
                               }
                             },

@@ -2,13 +2,18 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/models/entry.dart';
+import '../../data/share/entry_share.dart';
 import 'lan_controller.dart';
 
 class NearbyPage extends StatefulWidget {
-  const NearbyPage({super.key});
+  const NearbyPage({super.key, this.shareEntry});
+
+  final Entry? shareEntry;
 
   @override
   State<NearbyPage> createState() => _NearbyPageState();
@@ -17,6 +22,7 @@ class NearbyPage extends StatefulWidget {
 class _NearbyPageState extends State<NearbyPage> {
   LanController? _lan;
   bool _started = false;
+  bool _sendingEntry = false;
 
   @override
   void didChangeDependencies() {
@@ -189,6 +195,41 @@ class _NearbyPageState extends State<NearbyPage> {
     ).showSnackBar(SnackBar(content: Text(error ?? '已发送 ${files.length} 个文件')));
   }
 
+  Future<void> _sendEntry() async {
+    final lan = _lan;
+    final entry = widget.shareEntry;
+    if (lan == null || entry == null || _sendingEntry) return;
+    setState(() => _sendingEntry = true);
+    File? temporary;
+    try {
+      temporary = await EntrySharePayload.writeTempFile(entry);
+      final size = await temporary.length();
+      final error = await lan.sendFiles([
+        LanFileInfo(
+          path: temporary.path,
+          name: p.basename(temporary.path),
+          size: size,
+        ),
+      ]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error ?? '已发送「${entry.displayTitle}」')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('分享失败：$error')));
+      }
+    } finally {
+      try {
+        if (temporary != null && await temporary.exists()) {
+          await temporary.delete();
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _sendingEntry = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final lan = _lan;
@@ -200,7 +241,7 @@ class _NearbyPageState extends State<NearbyPage> {
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back),
         ),
-        title: const Text('附近设备'),
+        title: Text(widget.shareEntry == null ? '附近设备' : '分享条目'),
         actions: [
           IconButton(
             tooltip: '重新发现',
@@ -220,6 +261,10 @@ class _NearbyPageState extends State<NearbyPage> {
                     return ListView(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
                       children: [
+                        if (widget.shareEntry != null) ...[
+                          _ShareEntryCard(entry: widget.shareEntry!),
+                          const SizedBox(height: 12),
+                        ],
                         _LocalCard(name: lan.deviceName, code: lan.pairingCode),
                         const SizedBox(height: 14),
                         if (lan.error != null)
@@ -287,6 +332,9 @@ class _NearbyPageState extends State<NearbyPage> {
                             progress: lan.progress,
                             status: lan.status,
                             onSend: _send,
+                            entryTitle: widget.shareEntry?.displayTitle,
+                            onSendEntry: _sendEntry,
+                            sendingEntry: _sendingEntry,
                             onDisconnect: lan.disconnect,
                           ),
                         ],
@@ -478,6 +526,9 @@ class _ConnectedCard extends StatelessWidget {
     required this.progress,
     required this.status,
     required this.onSend,
+    this.entryTitle,
+    this.onSendEntry,
+    this.sendingEntry = false,
     required this.onDisconnect,
   });
 
@@ -486,6 +537,9 @@ class _ConnectedCard extends StatelessWidget {
   final double progress;
   final String status;
   final VoidCallback onSend;
+  final String? entryTitle;
+  final VoidCallback? onSendEntry;
+  final bool sendingEntry;
   final VoidCallback onDisconnect;
 
   @override
@@ -532,21 +586,32 @@ class _ConnectedCard extends StatelessWidget {
             ),
           ] else ...[
             const SizedBox(height: 8),
+            if (entryTitle != null) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.blueFill,
+                    foregroundColor: AppColors.accentDeep,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: AppColors.blueBorder),
+                    ),
+                  ),
+                  onPressed: sendingEntry ? null : onSendEntry,
+                  icon: const Icon(Icons.ios_share_outlined, size: 18),
+                  label: Text(sendingEntry ? '正在发送条目…' : '发送「$entryTitle」'),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.blueFill,
-                  foregroundColor: AppColors.accentDeep,
-                  elevation: 0,
-                  minimumSize: const Size.fromHeight(44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: AppColors.blueBorder),
-                  ),
-                ),
-                onPressed: onSend,
-                icon: const Icon(Icons.send_outlined, size: 18),
+              child: OutlinedButton.icon(
+                onPressed: sendingEntry ? null : onSend,
+                icon: const Icon(Icons.attach_file, size: 18),
                 label: const Text('选择文件发送'),
               ),
             ),
@@ -613,6 +678,57 @@ class _Notice extends StatelessWidget {
             child: Text(
               text,
               style: TextStyle(fontSize: 11, height: 1.55, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShareEntryCard extends StatelessWidget {
+  const _ShareEntryCard({required this.entry});
+
+  final Entry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.accentSoft,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.blueBorder),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.ios_share_outlined, color: AppColors.accentDeep),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '准备分享条目',
+                  style: TextStyle(fontSize: 11, color: AppColors.accentDeep),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  entry.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  '连接对方后，点下方“发送条目”；接收方在「待导入」里导入。',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+              ],
             ),
           ),
         ],

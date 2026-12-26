@@ -22,6 +22,7 @@ import '../data/models/library_file.dart';
 import '../data/repositories/entry_repository.dart';
 import '../data/repositories/file_repository.dart';
 import '../data/repositories/template_repository.dart';
+import '../data/share/entry_share.dart';
 import '../data/storage/file_store.dart';
 import 'entries_controller.dart';
 import 'files_controller.dart';
@@ -156,10 +157,7 @@ class SessionController extends ChangeNotifier {
   Future<AutoBackupResult?> backupNow() async {
     final current = _database;
     final dbPath = current?.path;
-    if (_disposed ||
-        current == null ||
-        dbPath == null ||
-        _autoBackupRunning) {
+    if (_disposed || current == null || dbPath == null || _autoBackupRunning) {
       return null;
     }
     _autoBackupRunning = true;
@@ -556,6 +554,35 @@ class SessionController extends ChangeNotifier {
     if (imported.isNotEmpty) {
       await RunLog.instance.info('导入资料文件 ${imported.length} 个');
     }
+    notifyListeners();
+    return imported;
+  }
+
+  /// 导入局域网/分享收到的条目包，返回成功导入的缓存路径。
+  Future<List<String>> importSharedEntries(List<String> paths) async {
+    final imported = <String>[];
+    for (final path in paths) {
+      try {
+        final file = File(path);
+        if (!await file.exists()) continue;
+        if (await file.length() > 2 * 1024 * 1024) {
+          await RunLog.instance.error('条目分享包过大：$path');
+          continue;
+        }
+        final payload = EntrySharePayload.tryParse(await file.readAsString());
+        if (payload == null) {
+          await RunLog.instance.error('条目分享包格式不正确：$path');
+          continue;
+        }
+        await _repository.saveEntry(payload.toEntry());
+        imported.add(path);
+      } catch (error) {
+        await RunLog.instance.error('导入分享条目失败：$path $error');
+      }
+    }
+    if (imported.isEmpty) return imported;
+    await _entries.load();
+    await RunLog.instance.info('导入分享条目 ${imported.length} 条');
     notifyListeners();
     return imported;
   }

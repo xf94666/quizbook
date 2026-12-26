@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/widgets/markdown_view.dart';
@@ -87,7 +88,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
 
     expect(controller.text, contains('第一行'));
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
     _expectSingleFocusWithKeyboard(tester, reason: '换行后应继续停留在新段落的输入框');
     _expectInputConnectionNotClosed(tester, logStart);
 
@@ -168,7 +172,8 @@ void main() {
 
   testWidgets('表格删除行列后焦点落到相邻单元格且键盘仍显示', (tester) async {
     final controller = TextEditingController(
-      text: '| A | B | C |\n| --- | --- | --- |\n'
+      text:
+          '| A | B | C |\n| --- | --- | --- |\n'
           '| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |',
     );
     await _pumpEditor(tester, controller);
@@ -252,5 +257,136 @@ void main() {
     expect(_cellField(tester, 'r:0:0').focusNode!.hasFocus, isTrue);
     _expectSingleFocusWithKeyboard(tester);
     _expectInputConnectionNotClosed(tester, logStart);
+  });
+
+  testWidgets('即时编辑器多行块内删除字符时保持焦点、光标和输入连接', (tester) async {
+    final controller = TextEditingController(text: '第一行\n第二行\n第三行');
+    await _pumpEditor(tester, controller);
+    await _activateFirstBlock(tester);
+
+    final field = find.byType(TextField);
+    await tester.showKeyboard(field);
+    await tester.pump();
+    final active = tester.widget<TextField>(field).controller!;
+    active.selection = const TextSelection.collapsed(offset: 3);
+    await tester.pump();
+
+    final logStart = tester.testTextInput.log.length;
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第一\n第二行\n第三行',
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(controller.text, '第一\n第二行\n第三行');
+    expect(active.text, '第一\n第二行\n第三行');
+    expect(active.selection.baseOffset, 2);
+    _expectSingleFocusWithKeyboard(tester, reason: '多行块内删除后应保持当前输入框焦点');
+    _expectInputConnectionNotClosed(tester, logStart);
+  });
+
+  testWidgets('连续回车会保留多个换行', (tester) async {
+    final controller = TextEditingController(text: '第一行');
+    await _pumpEditor(tester, controller);
+    await _activateFirstBlock(tester);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第一行\n',
+        selection: TextSelection.collapsed(offset: 4),
+      ),
+    );
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '\n',
+        selection: TextSelection.collapsed(offset: 1),
+      ),
+    );
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '\n',
+        selection: TextSelection.collapsed(offset: 1),
+      ),
+    );
+    await tester.pump();
+
+    expect(controller.text, '第一行\n\n\n');
+    _expectSingleFocusWithKeyboard(tester, reason: '连续换行后仍应保持焦点');
+  });
+
+  testWidgets('在第二行块首退格会并回第一行', (tester) async {
+    final controller = TextEditingController(text: '第一行');
+    await _pumpEditor(tester, controller);
+    await _activateFirstBlock(tester);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第一行\n',
+        selection: TextSelection.collapsed(offset: 4),
+      ),
+    );
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第二行',
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    final active = tester.widget<TextField>(find.byType(TextField)).controller!;
+    active.selection = const TextSelection.collapsed(offset: 0);
+    await tester.pump();
+
+    final logStart = tester.testTextInput.log.length;
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(controller.text, '第一行第二行');
+    _expectSingleFocusWithKeyboard(tester, reason: '块首退格合并后应保持焦点');
+    _expectInputConnectionNotClosed(tester, logStart);
+  });
+
+  testWidgets('删空第二行后会自动回到第一行末', (tester) async {
+    final controller = TextEditingController(text: '第一行');
+    await _pumpEditor(tester, controller);
+    await _activateFirstBlock(tester);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第一行\n',
+        selection: TextSelection.collapsed(offset: 4),
+      ),
+    );
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第二行',
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+
+    expect(controller.text, '第一行');
+    _expectSingleFocusWithKeyboard(tester, reason: '删空第二行后应回到第一行');
   });
 }

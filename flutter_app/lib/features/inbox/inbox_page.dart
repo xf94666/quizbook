@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/share/entry_share.dart';
 import '../../state/inbox_controller.dart';
 
 class InboxPage extends StatefulWidget {
@@ -83,19 +84,46 @@ class _InboxPageState extends State<InboxPage> {
         .where((item) => _selected.contains(item.path))
         .toList();
     if (items.isEmpty) return;
-    final category = await _pickCategory();
-    if (category == null || !mounted) return;
+    final entryItems = items
+        .where((item) => EntrySharePayload.isEntryShareName(item.name))
+        .toList();
+    final fileItems = items
+        .where((item) => !EntrySharePayload.isEntryShareName(item.name))
+        .toList();
+    var category = '';
+    if (fileItems.isNotEmpty) {
+      final picked = await _pickCategory();
+      if (picked == null || !mounted) return;
+      category = picked;
+    }
     setState(() => _busy = true);
     try {
-      final count = await AppScope.of(context).session.importFiles(
-        items.map((item) => item.path).toList(),
-        category: category,
+      final session = AppScope.of(context).session;
+      final importedEntries = await session.importSharedEntries(
+        entryItems.map((item) => item.path).toList(),
       );
-      await inbox.removePaths(items.map((item) => item.path));
+      final importedFiles = fileItems.isEmpty
+          ? 0
+          : await session.importFiles(
+              fileItems.map((item) => item.path).toList(),
+              category: category,
+            );
+      final importedPaths = <String>{
+        ...importedEntries,
+        if (fileItems.isNotEmpty) ...fileItems.map((item) => item.path),
+      };
+      await inbox.removePaths(importedPaths);
       if (!mounted) return;
-      setState(() => _selected.clear());
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已导入 $count 份资料')));
+      setState(() => _selected.removeWhere(importedPaths.contains));
+      final parts = <String>[
+        if (importedEntries.isNotEmpty) '${importedEntries.length} 条条目',
+        if (importedFiles > 0) '$importedFiles 份资料',
+      ];
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(parts.isEmpty ? '没有可导入的内容' : '已导入 ${parts.join('、')}'),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -283,6 +311,15 @@ class _InboxTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isEntry = EntrySharePayload.isEntryShareName(item.name);
+    final title = isEntry
+        ? item.name
+              .replaceFirst(
+                RegExp(r'\.shijian-entry$', caseSensitive: false),
+                '',
+              )
+              .replaceFirst(RegExp(r'-\d{10,}$'), '')
+        : item.name;
     return Material(
       color: AppColors.card,
       borderRadius: BorderRadius.circular(14),
@@ -305,12 +342,20 @@ class _InboxTile extends StatelessWidget {
                 size: 21,
               ),
               const SizedBox(width: 9),
+              if (isEntry) ...[
+                const Icon(
+                  Icons.sticky_note_2_outlined,
+                  size: 18,
+                  color: AppColors.accentDeep,
+                ),
+                const SizedBox(width: 7),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.name,
+                      title.isEmpty ? '未命名条目' : title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -321,6 +366,7 @@ class _InboxTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
+                      '${isEntry ? '条目 · ' : ''}'
                       '${_sizeLabel(item.size)} · ${formatFullDate(item.receivedAt)}',
                       style: const TextStyle(
                         fontSize: 11,
@@ -390,7 +436,7 @@ class _EmptyInbox extends StatelessWidget {
             Icon(Icons.inbox_outlined, size: 40, color: AppColors.muted),
             SizedBox(height: 12),
             Text(
-              '没有待导入文件',
+              '没有待导入内容',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -399,7 +445,7 @@ class _EmptyInbox extends StatelessWidget {
             ),
             SizedBox(height: 6),
             Text(
-              '从别的应用分享过来，或局域网接收到的文件会先放在这里。',
+              '从别的应用分享、局域网收到的条目或文件会先放在这里。',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
