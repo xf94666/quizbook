@@ -233,8 +233,13 @@ void main() {
       accountName: '本机',
     );
     expect(await File(result.path).exists(), isTrue);
+    expect(result.publicPath, isNull);
     expect(result.export.manifest.entryCount, 1);
     expect(result.export.warnings, isEmpty);
+    final listed = await AutoBackupService.list(backupDir);
+    expect(listed, hasLength(1));
+    expect(listed.single.name, result.path.split(Platform.pathSeparator).last);
+    expect(listed.single.size, await File(result.path).length());
     await temp.delete(recursive: true);
   });
 }

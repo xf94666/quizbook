@@ -1,16 +1,28 @@
 package com.quizbook.shijian
 
+import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
 
 class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
+    private var backupChannel: MethodChannel? = null
+    private val backupFolderName = "拾笺备份"
+    private val backupRelativePath = "${Environment.DIRECTORY_DOWNLOADS}/$backupFolderName/"
+    private val backupKeepCount = 5
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +41,185 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "shijian/share",
         )
+        backupChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "shijian/backup",
+        )
+        backupChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveBackup" -> {
+                    val name = call.argument<String>("name")
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (name.isNullOrBlank() || bytes == null) {
+                        result.success(null)
+                    } else {
+                        Thread {
+                            val saved = saveBackupToDownloads(name, bytes)
+                            runOnUiThread { result.success(saved) }
+                        }.start()
+                    }
+                }
+                "listBackups" -> {
+                    Thread {
+                        val items = listBackupsFromDownloads()
+                        runOnUiThread { result.success(items) }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun saveBackupToDownloads(name: String, bytes: ByteArray): String? {
+        val safe = safeName(name)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, backupRelativePath)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = try {
+                resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            } catch (_: Exception) {
+                null
+            } ?: return null
+            try {
+                val stream = resolver.openOutputStream(uri)
+                    ?: throw IOException("open backup stream failed")
+                stream.use { it.write(bytes) }
+                val done = ContentValues().apply {
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+                pruneMediaBackups(resolver)
+                return "$backupRelativePath$safe"
+            } catch (_: Exception) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {
+                }
+                return null
+            }
+        }
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runOnUiThread {
+                requestPermissions(
+                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    9001,
+                )
+            }
+            return null
+        }
+        return try {
+            val dir = backupPublicDir()
+            if (!dir.exists() && !dir.mkdirs()) return null
+            val file = File(dir, safe)
+            file.writeBytes(bytes)
+            pruneFileBackups(dir)
+            file.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun listBackupsFromDownloads(): List<Map<String, Any>> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val items = mutableListOf<Map<String, Any>>()
+            try {
+                val projection = arrayOf(
+                    MediaStore.Downloads.DISPLAY_NAME,
+                    MediaStore.Downloads.SIZE,
+                    MediaStore.Downloads.DATE_MODIFIED,
+                )
+                contentResolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    projection,
+                    "${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                    arrayOf(backupRelativePath),
+                    "${MediaStore.Downloads.DISPLAY_NAME} DESC",
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(0) ?: continue
+                        if (!name.startsWith("auto-") || !name.endsWith(".zip")) continue
+                        items.add(
+                            mapOf(
+                                "name" to name,
+                                "location" to "$backupRelativePath$name",
+                                "size" to cursor.getLong(1),
+                                "modified" to cursor.getLong(2) * 1000L,
+                            ),
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return items
+        }
+        val dir = backupPublicDir()
+        if (!dir.exists()) return emptyList()
+        return dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("auto-") && it.name.endsWith(".zip") }
+            ?.sortedByDescending { it.name }
+            ?.map {
+                mapOf(
+                    "name" to it.name,
+                    "location" to it.absolutePath,
+                    "size" to it.length(),
+                    "modified" to it.lastModified(),
+                )
+            } ?: emptyList()
+    }
+
+    private fun pruneMediaBackups(resolver: android.content.ContentResolver) {
+        try {
+            val ids = mutableListOf<Long>()
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
+                "${MediaStore.Downloads.RELATIVE_PATH} = ?",
+                arrayOf(backupRelativePath),
+                "${MediaStore.Downloads.DISPLAY_NAME} DESC",
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(1) ?: continue
+                    if (!name.startsWith("auto-") || !name.endsWith(".zip")) continue
+                    ids.add(cursor.getLong(0))
+                }
+            }
+            for (id in ids.drop(backupKeepCount)) {
+                val uri = ContentUris.withAppendedId(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    id,
+                )
+                resolver.delete(uri, null, null)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun backupPublicDir(): File {
+        @Suppress("DEPRECATION")
+        val downloads = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_DOWNLOADS,
+        )
+        return File(downloads, backupFolderName)
+    }
+
+    private fun pruneFileBackups(dir: File) {
+        val files = dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("auto-") && it.name.endsWith(".zip") }
+            ?.sortedByDescending { it.name }
+            ?: return
+        for (file in files.drop(backupKeepCount)) {
+            try {
+                file.delete()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun handleShareIntent(intent: Intent?) {

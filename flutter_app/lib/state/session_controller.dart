@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import '../core/logging/run_log.dart';
 import '../data/api/api_client.dart';
 import '../data/backup/auto_backup.dart';
+import '../data/backup/backup_bridge.dart';
 import '../data/db/app_database.dart';
 import '../data/legacy/legacy_importer.dart';
 import '../data/models/account.dart';
@@ -62,6 +63,7 @@ class SessionController extends ChangeNotifier {
   static const String _accountKey = 'account.v1';
   static const String _deviceKey = 'device.v1';
   static const String _autoBackupKey = 'auto_backup.v1.last';
+  static const String _autoBackupLocationKey = 'auto_backup.v1.location';
 
   final SharedPreferences _preferences;
   AppDatabase? _database;
@@ -78,6 +80,7 @@ class SessionController extends ChangeNotifier {
   bool _autoBackupRunning = false;
   bool _disposed = false;
   DateTime? _lastAutoBackupAt;
+  String? _autoBackupLocation;
 
   static Future<SessionController> create(SharedPreferences preferences) async {
     final database = await AppDatabase.open();
@@ -105,6 +108,9 @@ class SessionController extends ChangeNotifier {
     controller._lastAutoBackupAt = DateTime.tryParse(
       preferences.getString(_autoBackupKey) ?? '',
     );
+    controller._autoBackupLocation = preferences.getString(
+      _autoBackupLocationKey,
+    );
     controller._startAutoBackup();
     return controller;
   }
@@ -122,6 +128,7 @@ class SessionController extends ChangeNotifier {
   String get draftPrefix => _account?.id ?? 'local';
   DateTime? get lastAutoBackupAt => _lastAutoBackupAt;
   bool get autoBackupRunning => _autoBackupRunning;
+  String? get autoBackupLocation => _autoBackupLocation;
 
   void _startAutoBackup() {
     _autoBackupTimer?.cancel();
@@ -168,19 +175,56 @@ class SessionController extends ChangeNotifier {
         accountName: _account?.name ?? '本机',
       );
       _lastAutoBackupAt = DateTime.now();
+      final location = Platform.isAndroid
+          ? (result.publicPath != null
+                ? BackupBridge.androidPublicLocation
+                : p.dirname(result.path))
+          : p.dirname(result.path);
+      _autoBackupLocation = location;
       await _preferences.setString(
         _autoBackupKey,
         _lastAutoBackupAt!.toIso8601String(),
       );
+      await _preferences.setString(_autoBackupLocationKey, location);
       await RunLog.instance.info(
         '自动备份完成：${result.export.manifest.entryCount} 条条目，'
-        '${result.export.manifest.originalCount} 份原件',
+        '${result.export.manifest.originalCount} 份原件，位置：$location',
       );
       return result;
     } finally {
       _autoBackupRunning = false;
       notifyListeners();
     }
+  }
+
+  Future<List<AutoBackupEntry>> listAutoBackups() async {
+    if (Platform.isAndroid) {
+      final public = await BackupBridge.list();
+      if (public.isNotEmpty) return public;
+    }
+    final dbPath = _database?.path;
+    if (dbPath == null) return const [];
+    return AutoBackupService.list(
+      Directory(p.join(p.dirname(dbPath), 'backups')),
+    );
+  }
+
+  Future<String> autoBackupDirectoryDisplay() async {
+    if (Platform.isAndroid) {
+      final public = await BackupBridge.list();
+      if (public.isNotEmpty) return BackupBridge.androidPublicLocation;
+      final dbPath = _database?.path;
+      if (dbPath != null) {
+        final local = Directory(p.join(p.dirname(dbPath), 'backups'));
+        if ((await AutoBackupService.list(local)).isNotEmpty) {
+          return local.path;
+        }
+      }
+      return BackupBridge.androidPublicLocation;
+    }
+    final dbPath = _database?.path;
+    if (dbPath == null) return _autoBackupLocation ?? '';
+    return p.join(p.dirname(dbPath), 'backups');
   }
 
   String get deviceName {
