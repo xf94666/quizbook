@@ -21,7 +21,6 @@ Entry entry(
     category: category,
     tags: tags,
     linkedFileIds: const [],
-    kind: EntryKind.note,
     createdAt: now,
     updatedAt: now,
     history: const [],

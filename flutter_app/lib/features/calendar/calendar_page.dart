@@ -374,11 +374,7 @@ class _DayEntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (dot, badge) = switch (entry.kind) {
-      EntryKind.note => (AppColors.accent, AppColors.accentSoft),
-      EntryKind.paper => (AppColors.indigo, AppColors.indigoSoft),
-      EntryKind.file => (AppColors.amber, AppColors.amberSoft),
-    };
+    const dot = AppColors.accent;
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Material(
@@ -464,22 +460,7 @@ class _DayEntryTile extends StatelessWidget {
                       const SizedBox(height: 5),
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badge,
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              entry.kind.label,
-                              style: TextStyle(fontSize: 9, color: dot),
-                            ),
-                          ),
                           if (entry.category.trim().isNotEmpty) ...[
-                            const SizedBox(width: 6),
                             Flexible(
                               child: Text(
                                 entry.category,

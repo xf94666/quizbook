@@ -188,16 +188,9 @@ class _DetailBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final files = AppScope.of(context).files;
-    LibraryFile? linkedFile;
-    for (final id in entry.linkedFileIds) {
-      for (final file in files.files) {
-        if (file.id == id) {
-          linkedFile = file;
-          break;
-        }
-      }
-      if (linkedFile != null) break;
-    }
+    final linkedById = <String, LibraryFile>{
+      for (final file in files.files) file.id: file,
+    };
     return Scaffold(
       backgroundColor: AppColors.paper,
       floatingActionButton: FloatingActionButton(
@@ -327,15 +320,8 @@ class _DetailBody extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                   ],
-                  Text(
-                    entry.kind.label,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
-                  ),
                   if (entry.history.isNotEmpty) ...[
-                    const SizedBox(width: 10),
+                    if (entry.pinned) const SizedBox(width: 6),
                     Text(
                       entry.history.length == 1 && entry.history.first.first
                           ? '首次写入'
@@ -361,20 +347,67 @@ class _DetailBody extends StatelessWidget {
               const SizedBox(height: 14),
               const Divider(height: 1),
               const SizedBox(height: 18),
-              if (linkedFile != null) ...[
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    try {
-                      await files.open(linkedFile!);
-                    } catch (error) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text('$error')));
-                      }
-                    }
-                  },
-                  icon: const Icon(Icons.open_in_new, size: 18),
-                  label: const Text('打开资料原件'),
+              if (entry.linkedFileIds.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final id in entry.linkedFileIds)
+                      if (linkedById[id] != null)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 240),
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              try {
+                                await files.open(linkedById[id]!);
+                              } catch (error) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                        SnackBar(content: Text('$error')),
+                                      );
+                                }
+                              }
+                            },
+                            icon: const Icon(Icons.open_in_new, size: 18),
+                            label: Text(
+                              linkedById[id]!.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.paper,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.line),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.link_off,
+                                size: 15,
+                                color: AppColors.muted,
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                '资料已丢失',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ],
                 ),
                 const SizedBox(height: 14),
               ],
@@ -398,7 +431,10 @@ class _DetailBody extends StatelessWidget {
                   ),
                 )
               else
-                MarkdownView(data: entry.body),
+                MarkdownView(
+                  data: entry.body,
+                  resolveLocalImage: files.localFile,
+                ),
               if (entry.tags.isNotEmpty) ...[
                 const SizedBox(height: 22),
                 Wrap(

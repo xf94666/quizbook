@@ -1,19 +1,23 @@
 // ignore_for_file: prefer_initializing_formals
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/logging/run_log.dart';
 import '../data/api/api_client.dart';
+import '../data/backup/auto_backup.dart';
 import '../data/db/app_database.dart';
 import '../data/legacy/legacy_importer.dart';
 import '../data/models/account.dart';
 import '../data/models/entry.dart';
+import '../data/models/library_file.dart';
 import '../data/repositories/entry_repository.dart';
 import '../data/repositories/file_repository.dart';
 import '../data/repositories/template_repository.dart';
@@ -57,6 +61,7 @@ class SessionController extends ChangeNotifier {
 
   static const String _accountKey = 'account.v1';
   static const String _deviceKey = 'device.v1';
+  static const String _autoBackupKey = 'auto_backup.v1.last';
 
   final SharedPreferences _preferences;
   AppDatabase? _database;
@@ -69,6 +74,10 @@ class SessionController extends ChangeNotifier {
   SyncState _sync = const SyncState();
   bool _syncBusy = false;
   String _syncError = '';
+  Timer? _autoBackupTimer;
+  bool _autoBackupRunning = false;
+  bool _disposed = false;
+  DateTime? _lastAutoBackupAt;
 
   static Future<SessionController> create(SharedPreferences preferences) async {
     final database = await AppDatabase.open();
@@ -93,6 +102,10 @@ class SessionController extends ChangeNotifier {
       templates: templates,
     );
     await controller._restoreAccount();
+    controller._lastAutoBackupAt = DateTime.tryParse(
+      preferences.getString(_autoBackupKey) ?? '',
+    );
+    controller._startAutoBackup();
     return controller;
   }
 
@@ -107,6 +120,68 @@ class SessionController extends ChangeNotifier {
   bool get syncBusy => _syncBusy;
   String get syncError => _syncError;
   String get draftPrefix => _account?.id ?? 'local';
+  DateTime? get lastAutoBackupAt => _lastAutoBackupAt;
+  bool get autoBackupRunning => _autoBackupRunning;
+
+  void _startAutoBackup() {
+    _autoBackupTimer?.cancel();
+    _autoBackupTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      _maybeAutoBackup();
+    });
+    Future<void>.delayed(const Duration(seconds: 5), _maybeAutoBackup);
+  }
+
+  Future<void> _maybeAutoBackup() async {
+    if (_disposed || _database == null || _autoBackupRunning) return;
+    final last = _lastAutoBackupAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(hours: 24)) {
+      return;
+    }
+    try {
+      await backupNow();
+    } catch (error) {
+      await RunLog.instance.error('自动备份失败：$error');
+    }
+  }
+
+  /// 立即生成一份带 manifest 校验的 ZIP 自动备份。
+  Future<AutoBackupResult?> backupNow() async {
+    final current = _database;
+    final dbPath = current?.path;
+    if (_disposed ||
+        current == null ||
+        dbPath == null ||
+        _autoBackupRunning) {
+      return null;
+    }
+    _autoBackupRunning = true;
+    notifyListeners();
+    try {
+      final result = await AutoBackupService.run(
+        directory: Directory(p.join(p.dirname(dbPath), 'backups')),
+        entries: _entries.all,
+        files: _files.files,
+        categories: _entries.categories,
+        templates: _templates.templates,
+        store: FileStore.instance,
+        accountName: _account?.name ?? '本机',
+      );
+      _lastAutoBackupAt = DateTime.now();
+      await _preferences.setString(
+        _autoBackupKey,
+        _lastAutoBackupAt!.toIso8601String(),
+      );
+      await RunLog.instance.info(
+        '自动备份完成：${result.export.manifest.entryCount} 条条目，'
+        '${result.export.manifest.originalCount} 份原件',
+      );
+      return result;
+    } finally {
+      _autoBackupRunning = false;
+      notifyListeners();
+    }
+  }
 
   String get deviceName {
     final raw = _preferences.getString(_deviceKey);
@@ -159,7 +234,6 @@ class SessionController extends ChangeNotifier {
       'body': entry.body,
       'category': entry.category,
       'tags': entry.tags,
-      'kind': entry.kind.storage,
       'createdAt': entry.createdAt.toIso8601String(),
       'updatedAt': entry.updatedAt.toIso8601String(),
       'pinned': entry.pinned,
@@ -410,6 +484,14 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<int> importFiles(List<String> paths, {String category = ''}) async {
+    final imported = await importFilesDetailed(paths, category: category);
+    return imported.length;
+  }
+
+  Future<List<LibraryFile>> importFilesDetailed(
+    List<String> paths, {
+    String category = '',
+  }) async {
     final imported = await _files.importPaths(paths, category: category);
     for (final file in imported) {
       await _repository.saveEntry(
@@ -420,7 +502,6 @@ class SessionController extends ChangeNotifier {
           category: file.category,
           tags: file.tags,
           linkedFileIds: [file.id],
-          kind: EntryKind.file,
           createdAt: file.createdAt,
           updatedAt: file.updatedAt,
           history: const [],
@@ -432,11 +513,13 @@ class SessionController extends ChangeNotifier {
       await RunLog.instance.info('导入资料文件 ${imported.length} 个');
     }
     notifyListeners();
-    return imported.length;
+    return imported;
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _autoBackupTimer?.cancel();
     _entries.dispose();
     _files.dispose();
     _inbox.dispose();

@@ -164,6 +164,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('新建条目'), findsWidgets);
+    await tester.tap(find.text('用 Markdown 写点什么…'));
+    await tester.pump();
     final fields = find.byType(TextField);
     await tester.enterText(fields.first, '测试标题');
     await tester.enterText(fields.last, '# 正文\n\n- 列表');

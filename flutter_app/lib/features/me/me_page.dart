@@ -1,19 +1,13 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
-import '../../data/backup/data_exporter.dart';
-import '../../data/models/entry.dart';
-import '../../data/models/entry_template.dart';
-import '../../data/models/library_file.dart';
-import '../../data/storage/file_store.dart';
 import '../../state/session_controller.dart';
 import '../../widgets/name_input_dialog.dart';
 import '../account/account_page.dart';
+import '../backup/backup_page.dart';
 import '../categories/category_manager_page.dart';
 import '../inbox/inbox_page.dart';
-import '../legacy/legacy_import_page.dart';
 import '../logs/run_log_page.dart';
 import '../nearby/nearby_page.dart';
 import '../tags/tag_manager_page.dart';
@@ -23,40 +17,6 @@ import '../update/update_page.dart';
 
 class MePage extends StatelessWidget {
   const MePage({super.key});
-
-  Future<void> _exportAll(
-    BuildContext context,
-    SessionController session,
-    List<Entry> entries,
-    List<LibraryFile> files,
-    List<String> categories,
-    List<EntryTemplate> templates,
-  ) async {
-    try {
-      final exporter = DataExporter(
-        entries: entries,
-        files: files,
-        categories: categories,
-        templates: templates,
-        store: FileStore.instance,
-        accountName: session.account?.name ?? '本机',
-      );
-      final bytes = await exporter.build();
-      final uri = await FilePicker.saveFile(
-        fileName: exporter.fileName,
-        bytes: bytes,
-        mimeType: 'application/zip',
-        dialogTitle: '导出全部数据',
-      );
-      if (uri == null || !context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已导出 ${exporter.fileName}')));
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('导出失败：$error')));
-    }
-  }
 
   Future<void> _renameDevice(
     BuildContext context,
@@ -217,27 +177,13 @@ class MePage extends StatelessWidget {
                         ),
                         const Divider(height: 1, indent: 44),
                         _InfoRow(
-                          icon: Icons.file_download_outlined,
-                          title: '导入旧版',
+                          icon: Icons.import_export_outlined,
+                          title: '导入 / 导出',
                           value: 'ZIP',
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => const LegacyImportPage(),
+                              builder: (_) => const BackupPage(),
                             ),
-                          ),
-                        ),
-                        const Divider(height: 1, indent: 44),
-                        _InfoRow(
-                          icon: Icons.file_upload_outlined,
-                          title: '导出',
-                          value: 'ZIP',
-                          onTap: () => _exportAll(
-                            context,
-                            session,
-                            entries.all,
-                            files.files,
-                            entries.categories,
-                            templates.templates,
                           ),
                         ),
                         const Divider(height: 1, indent: 44),

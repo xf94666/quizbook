@@ -2,27 +2,6 @@ import 'dart:convert';
 
 import '../../core/utils/formatters.dart';
 
-enum EntryKind {
-  note,
-  paper,
-  file;
-
-  String get label => switch (this) {
-    EntryKind.note => '笔记',
-    EntryKind.paper => '试卷',
-    EntryKind.file => '资料',
-  };
-
-  String get storage => name;
-
-  static EntryKind fromStorage(String? value) {
-    for (final kind in EntryKind.values) {
-      if (kind.name == value) return kind;
-    }
-    return EntryKind.note;
-  }
-}
-
 class EntryHistory {
   const EntryHistory({
     required this.at,
@@ -59,7 +38,6 @@ class Entry {
     required this.category,
     required this.tags,
     required this.linkedFileIds,
-    required this.kind,
     required this.createdAt,
     required this.updatedAt,
     required this.history,
@@ -75,7 +53,6 @@ class Entry {
   final String category;
   final List<String> tags;
   final List<String> linkedFileIds;
-  final EntryKind kind;
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<EntryHistory> history;
@@ -93,7 +70,6 @@ class Entry {
     String? category,
     List<String>? tags,
     List<String>? linkedFileIds,
-    EntryKind? kind,
     DateTime? createdAt,
     DateTime? updatedAt,
     List<EntryHistory>? history,
@@ -107,7 +83,6 @@ class Entry {
       category: category ?? this.category,
       tags: tags ?? this.tags,
       linkedFileIds: linkedFileIds ?? this.linkedFileIds,
-      kind: kind ?? this.kind,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       history: history ?? this.history,
@@ -125,7 +100,6 @@ class Entry {
     'category': category,
     'tags': jsonEncode(tags),
     'linked_file_ids': jsonEncode(linkedFileIds),
-    'kind': kind.storage,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
     'history': jsonEncode(history.map((h) => h.toJson()).toList()),
@@ -167,7 +141,6 @@ class Entry {
       category: '${map['category'] ?? ''}',
       tags: readList(map['tags']),
       linkedFileIds: readList(map['linked_file_ids']),
-      kind: EntryKind.fromStorage(map['kind'] as String?),
       createdAt:
           DateTime.tryParse('${map['created_at'] ?? ''}') ?? DateTime.now(),
       updatedAt:

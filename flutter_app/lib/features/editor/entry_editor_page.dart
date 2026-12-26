@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -9,9 +10,10 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_template.dart';
 import '../../state/draft_store.dart';
-import '../../widgets/markdown_view.dart';
 import '../../widgets/name_input_dialog.dart';
+import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
+import 'live_markdown_editor.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryEditorPage extends StatefulWidget {
@@ -28,10 +30,16 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   late final TextEditingController _titleController;
   late final TextEditingController _bodyController;
   late final FocusNode _bodyFocus;
+  late TextEditingController _activeBodyController;
+  late FocusNode _activeBodyFocus;
   late String _category;
   late List<String> _tags;
+  late List<String> _linkedFileIds;
+  final GlobalKey<LiveMarkdownEditorState> _liveEditorKey =
+      GlobalKey<LiveMarkdownEditorState>();
 
-  bool _preview = false;
+  bool _sourceMode = false;
+  bool _liveEditing = false;
   bool _dirty = false;
   bool _saving = false;
   bool _draftRestored = false;
@@ -52,9 +60,12 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       text: widget.entry?.body ?? template?.body ?? '',
     );
     _bodyFocus = FocusNode();
+    _activeBodyController = _bodyController;
+    _activeBodyFocus = _bodyFocus;
     _category = widget.entry?.category ?? template?.category ?? '';
     final templateTags = widget.entry?.tags ?? template?.tags;
     _tags = [...?templateTags];
+    _linkedFileIds = [...?widget.entry?.linkedFileIds];
     _titleController.addListener(_onTitleChanged);
     _bodyController.addListener(_onBodyChanged);
     if (template != null) {
@@ -152,6 +163,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     setState(() {
       _category = widget.entry?.category ?? '';
       _tags = [...?widget.entry?.tags];
+      _linkedFileIds = [...?widget.entry?.linkedFileIds];
       _draftRestored = false;
       _dirty = false;
     });
@@ -199,8 +211,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       body: body,
       category: _category,
       tags: [..._tags]..sort(),
-      linkedFileIds: base?.linkedFileIds ?? const [],
-      kind: base?.kind ?? EntryKind.note,
+      linkedFileIds: [..._linkedFileIds],
       createdAt: base?.createdAt ?? now,
       updatedAt: now,
       history: history,
@@ -432,127 +443,354 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     });
   }
 
-  Widget _buildEditor() {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _titleController,
-                maxLength: 80,
-                style: const TextStyle(
-                  fontSize: 24,
-                  height: 1.3,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-                decoration: const InputDecoration(
-                  hintText: '标题',
-                  counterText: '',
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                children: [
-                  _EditorPill(
-                    label: _category.isEmpty ? '分类' : _category,
-                    selected: _category.isNotEmpty,
-                    icon: Icons.folder_outlined,
-                    onTap: _pickCategory,
+  String _imageAlt(String name) {
+    final clean = name
+        .replaceAll('[', '（')
+        .replaceAll(']', '）')
+        .replaceAll(RegExp(r'[\r\n]+'), ' ')
+        .trim();
+    return clean.isEmpty ? '图片' : clean;
+  }
+
+  Future<void> _pickImage() async {
+    List<String> paths;
+    try {
+      final picked = await FilePicker.pickFiles(type: FileType.image);
+      paths = picked.map((file) => file.path).whereType<String>().toList();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      }
+      return;
+    }
+    if (paths.isEmpty || !mounted) return;
+    final imported = await AppScope.of(context).files.importPaths(paths);
+    if (!mounted) return;
+    if (imported.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('图片导入失败')));
+      return;
+    }
+    final snippets = imported
+        .map(
+          (file) =>
+              '![${_imageAlt(file.name)}](shijian-file://${file.id})',
+        )
+        .toList();
+    final controller = _sourceMode ? _bodyController : _activeBodyController;
+    MarkdownEditing.block(controller, snippets.join('\n'));
+    if (_sourceMode) {
+      _bodyFocus.requestFocus();
+      setState(() {});
+    } else {
+      _liveEditorKey.currentState?.finishEditing();
+    }
+  }
+
+  Future<void> _pickLinkedFiles() async {
+    final scope = AppScope.of(context);
+    final files = scope.files;
+    final selected = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final current = <String>{..._linkedFileIds};
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> addLocal() async {
+              try {
+                final picked = await FilePicker.pickFiles();
+                final paths = picked
+                    .map((file) => file.path)
+                    .whereType<String>()
+                    .toList();
+                if (paths.isEmpty) return;
+                final imported = await scope.session.importFilesDetailed(paths);
+                if (imported.isEmpty) return;
+                current.addAll(imported.map((file) => file.id));
+                if (sheetContext.mounted) setSheetState(() {});
+              } catch (error) {
+                if (sheetContext.mounted) {
+                  ScaffoldMessenger.of(sheetContext)
+                      .showSnackBar(SnackBar(content: Text('$error')));
+                }
+              }
+            }
+
+            final height = MediaQuery.sizeOf(sheetContext).height * 0.7;
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              '关联资料',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: addLocal,
+                            child: const Text('从本机添加'),
+                          ),
+                        ],
+                      ),
+                      Flexible(
+                        child: ListenableBuilder(
+                          listenable: files,
+                          builder: (context, _) {
+                            final all = files.files;
+                            final knownIds = {
+                              for (final file in all) file.id,
+                            };
+                            final missing = current
+                                .where((id) => !knownIds.contains(id))
+                                .toList();
+                            if (all.isEmpty && missing.isEmpty) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 14),
+                                child: Text(
+                                  '还没有资料，可以点「从本机添加」。',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              );
+                            }
+                            return ListView(
+                              shrinkWrap: true,
+                              children: [
+                                for (final file in all)
+                                  CheckboxListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    value: current.contains(file.id),
+                                    title: Text(
+                                      file.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    subtitle: file.category.trim().isEmpty
+                                        ? null
+                                        : Text(
+                                            file.category,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.muted,
+                                            ),
+                                          ),
+                                    onChanged: (checked) {
+                                      setSheetState(() {
+                                        if (checked == true) {
+                                          current.add(file.id);
+                                        } else {
+                                          current.remove(file.id);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                if (missing.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      '另有 ${missing.length} 份关联资料已不在文件库中',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(sheetContext).pop(),
+                            child: const Text('取消'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(sheetContext).pop(current),
+                            child: const Text('完成'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  _EditorPill(
-                    label: _tags.isEmpty ? '标签' : '标签 ${_tags.length}',
-                    selected: _tags.isNotEmpty,
-                    icon: Icons.local_offer_outlined,
-                    onTap: _pickTags,
-                  ),
-                ],
+                ),
               ),
-              const SizedBox(height: 8),
-              const Divider(height: 1),
-            ],
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-            child: TextField(
-              controller: _bodyController,
-              focusNode: _bodyFocus,
-              expands: true,
-              maxLines: null,
-              minLines: null,
-              textAlignVertical: TextAlignVertical.top,
-              keyboardType: TextInputType.multiline,
-              style: const TextStyle(
-                fontSize: 16,
-                height: 1.75,
-                color: AppColors.ink,
-              ),
-              decoration: const InputDecoration(
-                hintText: '用 Markdown 写点什么…',
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                contentPadding: EdgeInsets.zero,
-              ),
+            );
+          },
+        );
+      },
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _linkedFileIds = selected.toList();
+      _dirty = true;
+    });
+  }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _titleController,
+            maxLength: 80,
+            style: const TextStyle(
+              fontSize: 24,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+            decoration: const InputDecoration(
+              hintText: '标题',
+              counterText: '',
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
-          child: Row(
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
             children: [
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _bodyController,
-                builder: (context, value, _) {
-                  return Text(
-                    '${value.text.length} 字',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                    ),
-                  );
-                },
+              _EditorPill(
+                label: _category.isEmpty ? '分类' : _category,
+                selected: _category.isNotEmpty,
+                icon: Icons.folder_outlined,
+                onTap: _pickCategory,
               ),
-              const Spacer(),
-              const Text(
-                'Markdown',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+              _EditorPill(
+                label: _tags.isEmpty ? '标签' : '标签 ${_tags.length}',
+                selected: _tags.isNotEmpty,
+                icon: Icons.local_offer_outlined,
+                onTap: _pickTags,
+              ),
+              _EditorPill(
+                label: _linkedFileIds.isEmpty
+                    ? '关联资料'
+                    : '资料 ${_linkedFileIds.length}',
+                selected: _linkedFileIds.isNotEmpty,
+                icon: Icons.attach_file,
+                onTap: _pickLinkedFiles,
               ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 8),
+          const Divider(height: 1),
+        ],
+      ),
     );
   }
 
-  Widget _buildPreview() {
-    final text = _bodyController.text.trim();
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
-      child: text.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: Text(
-                  '还没有内容。',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted),
-                ),
-              ),
-            )
-          : MarkdownView(data: _bodyController.text),
+  Widget _buildSourceBody() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: TextField(
+        controller: _bodyController,
+        focusNode: _bodyFocus,
+        expands: true,
+        maxLines: null,
+        minLines: null,
+        textAlignVertical: TextAlignVertical.top,
+        keyboardType: TextInputType.multiline,
+        style: const TextStyle(
+          fontSize: 16,
+          height: 1.75,
+          color: AppColors.ink,
+        ),
+        decoration: const InputDecoration(
+          hintText: '用 Markdown 写点什么…',
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          filled: false,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    );
+  }
+
+  void _onLiveActiveChanged(
+    TextEditingController? controller,
+    FocusNode? focusNode,
+  ) {
+    if (!mounted) return;
+    final editing = controller != null;
+    if (editing == _liveEditing &&
+        (controller == null || controller == _activeBodyController)) {
+      return;
+    }
+    setState(() {
+      _activeBodyController = controller ?? _bodyController;
+      _activeBodyFocus = focusNode ?? _bodyFocus;
+      _liveEditing = editing;
+    });
+  }
+
+  Widget _buildBody() {
+    if (_sourceMode) return _buildSourceBody();
+    final files = AppScope.of(context).files;
+    return LiveMarkdownEditor(
+      key: _liveEditorKey,
+      controller: _bodyController,
+      onActiveEditorChanged: _onLiveActiveChanged,
+      resolveLocalImage: files.localFile,
+    );
+  }
+
+  Widget _buildCountRow() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+      child: Row(
+        children: [
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _bodyController,
+            builder: (context, value, _) {
+              return Text(
+                '${value.text.length} 字',
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              );
+            },
+          ),
+          const Spacer(),
+          Text(
+            _sourceMode ? 'Markdown 原文' : '即时渲染',
+            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          ),
+        ],
+      ),
     );
   }
 
@@ -592,9 +830,16 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
               ),
             ),
             IconButton(
-              tooltip: _preview ? '原文' : '渲染',
-              onPressed: () => setState(() => _preview = !_preview),
-              icon: Icon(_preview ? Icons.code : Icons.visibility_outlined),
+              tooltip: _sourceMode ? '渲染' : '原文',
+              onPressed: () => setState(() {
+                _sourceMode = !_sourceMode;
+                _liveEditing = false;
+                _activeBodyController = _bodyController;
+                _activeBodyFocus = _bodyFocus;
+              }),
+              icon: Icon(
+                _sourceMode ? Icons.visibility_outlined : Icons.code,
+              ),
             ),
             TextButton(
               onPressed: _saving ? null : _save,
@@ -645,11 +890,22 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     ],
                   ),
                 ),
-              Expanded(child: _preview ? _buildPreview() : _buildEditor()),
-              if (!_preview)
+              Expanded(
+                child: Column(
+                  children: [
+                    _buildHeader(),
+                    Expanded(child: _buildBody()),
+                    _buildCountRow(),
+                  ],
+                ),
+              ),
+              if (_sourceMode || _liveEditing)
                 MarkdownToolbar(
-                  controller: _bodyController,
-                  focusNode: _bodyFocus,
+                  controller: _sourceMode
+                      ? _bodyController
+                      : _activeBodyController,
+                  focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
+                  onPickImage: _pickImage,
                 ),
             ],
           ),

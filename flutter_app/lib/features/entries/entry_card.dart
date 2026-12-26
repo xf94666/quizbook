@@ -62,13 +62,8 @@ class EntryCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 5),
                           ],
-                          _KindBadge(kind: entry.kind),
-                          if (entry.category.trim().isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: _CategoryBadge(name: entry.category),
-                            ),
-                          ],
+                          if (entry.category.trim().isNotEmpty)
+                            Flexible(child: _CategoryBadge(name: entry.category)),
                         ],
                       ),
                     ),
@@ -222,32 +217,6 @@ class EntryCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _KindBadge extends StatelessWidget {
-  const _KindBadge({required this.kind});
-
-  final EntryKind kind;
-
-  @override
-  Widget build(BuildContext context) {
-    final (bg, fg) = switch (kind) {
-      EntryKind.note => (AppColors.accentSoft, AppColors.accentDeep),
-      EntryKind.paper => (AppColors.indigoSoft, AppColors.indigo),
-      EntryKind.file => (AppColors.amberSoft, AppColors.amber),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        kind.label,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }

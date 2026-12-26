@@ -39,16 +39,33 @@ void main() {
         updatedAt: now,
       ),
     );
+    final secondStored = await store.writeBytes(
+      'f2_参考图.png',
+      Uint8List.fromList([4, 5, 6]),
+    );
+    await sourceFiles.saveFile(
+      LibraryFile(
+        id: 'f2',
+        name: '参考图',
+        category: '数学',
+        ext: '.png',
+        size: 3,
+        storedName: secondStored,
+        tags: const [],
+        note: '',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
     await sourceEntries.saveCategory('数学');
     await sourceEntries.saveEntry(
       Entry(
         id: 'r1',
         title: '记录',
-        body: '正文',
+        body: '正文\n\n![参考图](shijian-file://f2)',
         category: '数学',
         tags: const ['重点'],
-        linkedFileIds: const ['f1'],
-        kind: EntryKind.paper,
+        linkedFileIds: const ['f1', 'f2'],
         createdAt: now,
         updatedAt: now,
         history: const [],
@@ -62,7 +79,6 @@ void main() {
         category: '数学',
         tags: const [],
         linkedFileIds: const ['f1'],
-        kind: EntryKind.file,
         createdAt: now,
         updatedAt: now,
         history: const [],
@@ -93,20 +109,28 @@ void main() {
     final report = await importer.import(zip);
 
     expect(report.records, 1);
-    expect(report.files, 1);
+    expect(report.files, 2);
     expect(report.failed, 0);
     final imported = await targetEntries.listEntries();
-    expect(imported.where((entry) => entry.id == 'r1'), hasLength(1));
-    expect(
-      imported.where((entry) => entry.kind == EntryKind.file),
-      hasLength(1),
-    );
+    final record = imported.firstWhere((entry) => entry.id == 'r1');
+    expect(record.linkedFileIds, ['f1', 'f2']);
+    expect(record.body, contains('shijian-file://f2'));
+    expect(imported.where((entry) => entry.id == 'file_f1'), hasLength(1));
+    expect(imported.where((entry) => entry.id == 'file_f2'), isEmpty);
     expect(imported, hasLength(2));
-    final file = (await targetFiles.listFiles()).single;
+    final files = await targetFiles.listFiles();
+    expect(files.map((file) => file.id).toSet(), {'f1', 'f2'});
+    final file = files.firstWhere((file) => file.id == 'f1');
     expect(await (await store.fileFor(file.storedName)).readAsBytes(), [
       1,
       2,
       3,
+    ]);
+    final second = files.firstWhere((file) => file.id == 'f2');
+    expect(await (await store.fileFor(second.storedName)).readAsBytes(), [
+      4,
+      5,
+      6,
     ]);
 
     await targetDb.close();

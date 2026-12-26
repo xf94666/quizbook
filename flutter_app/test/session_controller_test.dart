@@ -15,7 +15,6 @@ Entry sample(String id) {
     category: '数学',
     tags: const ['重点'],
     linkedFileIds: const [],
-    kind: EntryKind.note,
     createdAt: now,
     updatedAt: now,
     history: const [],

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/widgets/markdown_view.dart';
@@ -20,5 +23,64 @@ void main() {
     );
     final value = text.textSpan?.toPlainText() ?? text.data ?? '';
     expect(value, contains('\n'));
+  });
+
+  testWidgets('本地图片引用按 id 解析渲染，缺失时回退占位', (tester) async {
+    late Directory temp;
+    late File file;
+    await tester.runAsync(() async {
+      temp = await Directory.systemTemp.createTemp('shijian-image-');
+      file = File('${temp.path}/a.png');
+      await file.writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        ),
+      );
+    });
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        try {
+          await temp.delete(recursive: true);
+        } on FileSystemException {
+          // Windows 上图片解码可能仍占用临时文件，测试结束后忽略清理失败。
+        }
+      });
+    });
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MarkdownView(
+              data: '![示例](shijian-file://file-1)',
+              selectable: false,
+              resolveLocalImage: (id) async => id == 'file-1' ? file : null,
+            ),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await tester.pump();
+    });
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.textContaining('图片：示例'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('本地图片缺失时回退占位', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(
+            data: '![示例](shijian-file://file-1)',
+            selectable: false,
+            resolveLocalImage: (_) async => null,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('图片：示例'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
