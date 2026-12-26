@@ -200,6 +200,12 @@ class _UpdateCard extends StatelessWidget {
     final release = update.latest!;
     final asset = update.pendingAsset;
     final downloaded = update.downloadedPath != null;
+    final downloadedInstaller =
+        Platform.isWindows &&
+        (update.downloadedPath?.toLowerCase().endsWith('.exe') ?? false);
+    final installerAsset =
+        Platform.isWindows &&
+        (asset?.name.toLowerCase().endsWith('.exe') ?? false);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
       decoration: BoxDecoration(
@@ -280,8 +286,19 @@ class _UpdateCard extends StatelessWidget {
                   ),
                 ),
                 onPressed: update.openDownloaded,
-                icon: const Icon(Icons.install_mobile, size: 19),
-                label: Text(Platform.isAndroid ? '打开安装包' : '打开所在文件夹'),
+                icon: Icon(
+                  downloadedInstaller
+                      ? Icons.system_update_alt
+                      : Icons.install_mobile,
+                  size: 19,
+                ),
+                label: Text(
+                  Platform.isAndroid
+                      ? '打开安装包'
+                      : downloadedInstaller
+                      ? '安装更新'
+                      : '打开所在文件夹',
+                ),
               ),
             )
           else
@@ -302,6 +319,8 @@ class _UpdateCard extends StatelessWidget {
                 icon: Icon(
                   Platform.isAndroid
                       ? Icons.download
+                      : installerAsset
+                      ? Icons.system_update_alt
                       : Icons.folder_zip_outlined,
                   size: 19,
                 ),
@@ -310,6 +329,8 @@ class _UpdateCard extends StatelessWidget {
                       ? '这个版本没有可用安装包'
                       : Platform.isAndroid
                       ? '下载并安装'
+                      : installerAsset
+                      ? '下载并安装更新'
                       : '下载更新包',
                 ),
               ),

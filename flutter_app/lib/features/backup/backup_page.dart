@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/backup/auto_backup.dart';
 import '../../data/backup/data_exporter.dart';
 import '../../data/storage/file_store.dart';
 import '../legacy/legacy_import_page.dart';
@@ -18,6 +21,28 @@ class _BackupPageState extends State<BackupPage> {
   bool _busy = false;
   ExportResult? _result;
   String? _error;
+  List<AutoBackupEntry> _backups = const [];
+  String _backupLocation = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBackupState());
+  }
+
+  Future<void> _refreshBackupState() async {
+    if (!mounted) return;
+    final session = AppScope.of(context).session;
+    try {
+      final location = await session.autoBackupDirectoryDisplay();
+      final backups = await session.listAutoBackups();
+      if (!mounted) return;
+      setState(() {
+        _backupLocation = location;
+        _backups = backups;
+      });
+    } catch (_) {}
+  }
 
   Future<void> _exportAll() async {
     if (_busy) return;
@@ -73,6 +98,7 @@ class _BackupPageState extends State<BackupPage> {
     try {
       final session = AppScope.of(context).session;
       final result = await session.backupNow();
+      await _refreshBackupState();
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -142,7 +168,7 @@ class _BackupPageState extends State<BackupPage> {
                     title: '当前数据',
                     child: Column(
                       children: [
-                        _StatRow(label: '条目', value: entries.all.length),
+                        _StatRow(label: '条目数', value: entries.all.length),
                         _StatRow(label: '资料', value: files.files.length),
                         _StatRow(label: '分类', value: entries.categoryCount),
                         _StatRow(label: '标签', value: entries.tagCount),
@@ -234,6 +260,17 @@ class _BackupPageState extends State<BackupPage> {
                             color: AppColors.muted,
                           ),
                         ),
+                        const SizedBox(height: 4),
+                        SelectableText(
+                          _backupLocation.isEmpty
+                              ? '保存位置：读取中…'
+                              : '保存位置：$_backupLocation',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
                           onPressed: _busy || scope.session.autoBackupRunning
@@ -244,6 +281,53 @@ class _BackupPageState extends State<BackupPage> {
                             scope.session.autoBackupRunning ? '正在备份…' : '立即备份',
                           ),
                         ),
+                        if (_backups.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          const Divider(height: 1),
+                          const SizedBox(height: 10),
+                          const Text(
+                            '备份记录',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          for (final backup in _backups)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              leading: const Icon(
+                                Icons.archive_outlined,
+                                size: 20,
+                                color: AppColors.accent,
+                              ),
+                              title: Text(
+                                backup.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${_formatTime(backup.modified)} · ${_formatSize(backup.size)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              trailing: const Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: AppColors.muted,
+                              ),
+                              onTap: () => _showBackupInfo(backup),
+                            ),
+                        ],
                       ],
                     ),
                   ),
@@ -260,6 +344,114 @@ class _BackupPageState extends State<BackupPage> {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${value.year}-${two(value.month)}-${two(value.day)} '
         '${two(value.hour)}:${two(value.minute)}';
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  void _showBackupInfo(AutoBackupEntry backup) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '备份详情',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _InfoLine(label: '文件', value: backup.name),
+              _InfoLine(label: '时间', value: _formatTime(backup.modified)),
+              _InfoLine(label: '大小', value: _formatSize(backup.size)),
+              const SizedBox(height: 6),
+              const Text(
+                '保存位置',
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+              const SizedBox(height: 2),
+              SelectableText(
+                backup.location,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: AppColors.ink2,
+                ),
+              ),
+              if (Platform.isWindows && File(backup.location).existsSync()) ...[
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Process.start('explorer.exe', [
+                      '/select,',
+                      backup.location,
+                    ], mode: ProcessStartMode.detached);
+                    Navigator.of(sheetContext).pop();
+                  },
+                  icon: const Icon(Icons.folder_open_outlined, size: 18),
+                  label: const Text('打开所在位置'),
+                ),
+              ] else if (Platform.isAndroid) ...[
+                const SizedBox(height: 10),
+                const Text(
+                  '可在手机「文件管理 → 下载 → 拾笺备份」中找到，卸载应用后仍会保留。',
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.5,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 48,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, color: AppColors.ink),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

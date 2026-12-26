@@ -6,16 +6,21 @@ import '../models/entry.dart';
 import '../models/entry_template.dart';
 import '../models/library_file.dart';
 import '../storage/file_store.dart';
+import 'backup_bridge.dart';
 import 'data_exporter.dart';
+
+export 'backup_bridge.dart' show AutoBackupEntry;
 
 class AutoBackupResult {
   const AutoBackupResult({
     required this.path,
     required this.export,
+    this.publicPath,
   });
 
   final String path;
   final ExportResult export;
+  final String? publicPath;
 }
 
 /// 自动备份：生成带 manifest 校验的 ZIP，写入应用数据目录并只保留最近几份。
@@ -55,8 +60,45 @@ class AutoBackupService {
       await target.delete();
       throw StateError('自动备份写入不完整，已删除损坏文件');
     }
+    String? publicPath;
+    if (Platform.isAndroid) {
+      publicPath = await BackupBridge.publish(
+        name: p.basename(target.path),
+        bytes: export.bytes,
+      );
+    }
     await _prune(directory);
-    return AutoBackupResult(path: target.path, export: export);
+    return AutoBackupResult(
+      path: target.path,
+      export: export,
+      publicPath: publicPath,
+    );
+  }
+
+  /// 列出本地目录中的自动备份，按修改时间倒序。
+  static Future<List<AutoBackupEntry>> list(Directory directory) async {
+    if (!await directory.exists()) return const [];
+    final files = await directory
+        .list()
+        .where((item) => item is File && p.basename(item.path).startsWith('auto-'))
+        .cast<File>()
+        .toList();
+    final entries = <AutoBackupEntry>[];
+    for (final file in files) {
+      try {
+        final stat = await file.stat();
+        entries.add(
+          AutoBackupEntry(
+            name: p.basename(file.path),
+            location: file.path,
+            size: stat.size,
+            modified: stat.modified,
+          ),
+        );
+      } catch (_) {}
+    }
+    entries.sort((a, b) => b.modified.compareTo(a.modified));
+    return entries;
   }
 
   static Future<void> _prune(Directory directory) async {

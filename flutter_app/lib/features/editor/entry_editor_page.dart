@@ -11,6 +11,7 @@ import '../../data/models/entry.dart';
 import '../../data/models/entry_template.dart';
 import '../../state/draft_store.dart';
 import '../../widgets/name_input_dialog.dart';
+import 'edit_history.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
@@ -35,6 +36,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   late String _category;
   late List<String> _tags;
   late List<String> _linkedFileIds;
+  late final EditHistory _bodyHistory;
   final GlobalKey<LiveMarkdownEditorState> _liveEditorKey =
       GlobalKey<LiveMarkdownEditorState>();
 
@@ -45,6 +47,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   bool _draftRestored = false;
   bool _draftReady = false;
   bool _leaving = false;
+  bool _applyingHistory = false;
+  bool _lastCanUndo = false;
+  bool _lastCanRedo = false;
   Timer? _draftTimer;
 
   String get _draftKey => 'entry:${widget.entry?.id ?? 'new'}';
@@ -59,6 +64,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     _bodyController = TextEditingController(
       text: widget.entry?.body ?? template?.body ?? '',
     );
+    _bodyHistory = EditHistory()..reset(_bodyController.value);
     _bodyFocus = FocusNode();
     _activeBodyController = _bodyController;
     _activeBodyFocus = _bodyFocus;
@@ -95,7 +101,38 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   void _onBodyChanged() {
-    if (!_dirty && mounted) setState(() => _dirty = true);
+    if (!_applyingHistory) _bodyHistory.record(_bodyController.value);
+    final canUndo = _bodyHistory.canUndo;
+    final canRedo = _bodyHistory.canRedo;
+    final historyChanged =
+        canUndo != _lastCanUndo || canRedo != _lastCanRedo;
+    _lastCanUndo = canUndo;
+    _lastCanRedo = canRedo;
+    if ((!_dirty || historyChanged) && mounted) {
+      setState(() => _dirty = true);
+    }
+    _scheduleDraft();
+  }
+
+  void _undo() {
+    final value = _bodyHistory.undo();
+    if (value == null) return;
+    _applyHistory(value);
+  }
+
+  void _redo() {
+    final value = _bodyHistory.redo();
+    if (value == null) return;
+    _applyHistory(value);
+  }
+
+  void _applyHistory(TextEditingValue value) {
+    _applyingHistory = true;
+    _bodyController.value = value;
+    _applyingHistory = false;
+    _lastCanUndo = _bodyHistory.canUndo;
+    _lastCanRedo = _bodyHistory.canRedo;
+    if (mounted) setState(() => _dirty = true);
     _scheduleDraft();
   }
 
@@ -112,6 +149,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       if (!same) {
         _titleController.text = draft.title;
         _bodyController.text = draft.body;
+        _bodyHistory.reset(_bodyController.value);
         setState(() {
           _category = draft.category;
           _tags = [...draft.tags];
@@ -160,6 +198,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   Future<void> _resetDraft() async {
     _titleController.text = widget.entry?.title ?? '';
     _bodyController.text = widget.entry?.body ?? '';
+    _bodyHistory.reset(_bodyController.value);
+    _lastCanUndo = false;
+    _lastCanRedo = false;
     setState(() {
       _category = widget.entry?.category ?? '';
       _tags = [...?widget.entry?.tags];
@@ -376,6 +417,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     }
     _titleController.text = selected.title;
     _bodyController.text = selected.body;
+    _bodyHistory.reset(_bodyController.value);
+    _lastCanUndo = false;
+    _lastCanRedo = false;
     setState(() {
       _category = selected.category;
       _tags = [...selected.tags];
@@ -767,6 +811,11 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       controller: _bodyController,
       onActiveEditorChanged: _onLiveActiveChanged,
       resolveLocalImage: files.localFile,
+      canUndo: _bodyHistory.canUndo,
+      canRedo: _bodyHistory.canRedo,
+      onUndo: _undo,
+      onRedo: _redo,
+      onBeforeStructureChange: _bodyHistory.breakCoalescing,
     );
   }
 
@@ -785,6 +834,25 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             },
           ),
           const Spacer(),
+          IconButton(
+            tooltip: '撤销',
+            onPressed: _bodyHistory.canUndo ? _undo : null,
+            icon: const Icon(Icons.undo, size: 18),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            visualDensity: VisualDensity.compact,
+            color: AppColors.ink2,
+          ),
+          IconButton(
+            tooltip: '重做',
+            onPressed: _bodyHistory.canRedo ? _redo : null,
+            icon: const Icon(Icons.redo, size: 18),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            visualDensity: VisualDensity.compact,
+            color: AppColors.ink2,
+          ),
+          const SizedBox(width: 6),
           Text(
             _sourceMode ? 'Markdown 原文' : '即时渲染',
             style: const TextStyle(fontSize: 11, color: AppColors.muted),
@@ -906,6 +974,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                       : _activeBodyController,
                   focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
                   onPickImage: _pickImage,
+                  canUndo: _bodyHistory.canUndo,
+                  canRedo: _bodyHistory.canRedo,
+                  onUndo: _undo,
+                  onRedo: _redo,
                 ),
             ],
           ),

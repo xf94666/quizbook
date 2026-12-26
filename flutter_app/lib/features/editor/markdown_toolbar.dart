@@ -11,6 +11,10 @@ class MarkdownToolbar extends StatelessWidget {
     required this.controller,
     this.focusNode,
     this.onPickImage,
+    this.canUndo = false,
+    this.canRedo = false,
+    this.onUndo,
+    this.onRedo,
   });
 
   static const List<String> defaultOrder = [
@@ -35,6 +39,10 @@ class MarkdownToolbar extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode? focusNode;
   final VoidCallback? onPickImage;
+  final bool canUndo;
+  final bool canRedo;
+  final VoidCallback? onUndo;
+  final VoidCallback? onRedo;
 
   static final List<_ToolDef> _allTools = [
     _ToolDef(
@@ -372,6 +380,18 @@ class MarkdownToolbar extends StatelessWidget {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       children: [
+                        if (onUndo != null)
+                          _ToolButton(
+                            icon: Icons.undo,
+                            tooltip: '撤销',
+                            onTap: canUndo ? onUndo : null,
+                          ),
+                        if (onRedo != null)
+                          _ToolButton(
+                            icon: Icons.redo,
+                            tooltip: '重做',
+                            onTap: canRedo ? onRedo : null,
+                          ),
                         for (final tool in top)
                           if (tool.text != null)
                             _TextToolButton(
@@ -484,7 +504,7 @@ class _ToolButton extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -498,7 +518,13 @@ class _ToolButton extends StatelessWidget {
             width: 38,
             height: 36,
             alignment: Alignment.center,
-            child: Icon(icon, size: 20, color: AppColors.ink2),
+            child: Icon(
+              icon,
+              size: 20,
+              color: onTap == null
+                  ? AppColors.muted.withValues(alpha: 0.35)
+                  : AppColors.ink2,
+            ),
           ),
         ),
       ),

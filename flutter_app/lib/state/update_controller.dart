@@ -85,6 +85,17 @@ class AppRelease {
     }
     return null;
   }
+
+  ReleaseAsset? get windowsInstallerAsset {
+    for (final asset in assets) {
+      final name = asset.name.toLowerCase();
+      if (name.contains('windows') && name.endsWith('.exe')) return asset;
+    }
+    for (final asset in assets) {
+      if (asset.name.toLowerCase().endsWith('.exe')) return asset;
+    }
+    return null;
+  }
 }
 
 String normalizeVersion(String tag) {
@@ -161,7 +172,7 @@ class UpdateController extends ChangeNotifier {
   ReleaseAsset? get pendingAsset {
     if (latest == null) return null;
     if (Platform.isAndroid) return latest!.androidAsset;
-    return latest!.windowsAsset;
+    return latest!.windowsInstallerAsset ?? latest!.windowsAsset;
   }
 
   Future<void> init() async {
@@ -241,7 +252,7 @@ class UpdateController extends ChangeNotifier {
     if (downloading) return;
     final asset = pendingAsset;
     if (asset == null) {
-      error = Platform.isAndroid ? '这个版本没有 APK' : '这个版本没有 Windows 压缩包';
+      error = Platform.isAndroid ? '这个版本没有 APK' : '这个版本没有 Windows 安装包';
       notifyListeners();
       return;
     }
@@ -306,6 +317,25 @@ class UpdateController extends ChangeNotifier {
     final path = downloadedPath;
     if (path == null) return;
     if (Platform.isWindows) {
+      if (path.toLowerCase().endsWith('.exe')) {
+        try {
+          await Process.start(
+            path,
+            const [
+              '/VERYSILENT',
+              '/SUPPRESSMSGBOXES',
+              '/NORESTART',
+              '/CLOSEAPPLICATIONS',
+              '/RESTARTAPPLICATIONS',
+            ],
+            mode: ProcessStartMode.detached,
+          );
+        } catch (error) {
+          this.error = '启动安装程序失败：$error';
+          notifyListeners();
+        }
+        return;
+      }
       await Process.start('explorer.exe', [
         '/select,',
         path,
