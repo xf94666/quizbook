@@ -3,6 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
+TextField _cellField(WidgetTester tester, String key) {
+  return tester.widget<TextField>(
+    find.descendant(
+      of: find.byKey(ValueKey('cell:$key')),
+      matching: find.byType(TextField),
+    ),
+  );
+}
+
 void main() {
   testWidgets('即时编辑器：未激活渲染、点击进入源码、任务可勾选、回车拆块', (tester) async {
     final controller = TextEditingController(
@@ -113,7 +122,7 @@ void main() {
     await tester.tap(find.text('添加列'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNWidgets(9));
-    expect(controller.text, contains('| 名称 | 数量 | 新列 |'));
+    expect(controller.text, contains('| 名称 | 新列 | 数量 |'));
 
     await tester.tap(find.text('删除行'));
     await tester.pumpAndSettle();
@@ -125,6 +134,113 @@ void main() {
     expect(find.byType(TextField), findsNWidgets(4));
     expect(controller.text, contains('| 名称 | 数量 |'));
     expect(controller.text, isNot(contains('新列')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('表格可选择任意行列删除，最后一列删除后整张表格移除且焦点保持', (tester) async {
+    final controller = TextEditingController(
+      text: '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |',
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            canUndo: true,
+            onUndo: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Scrollbar), findsOneWidget);
+    final cellFields = tester.widgetList<TextField>(find.byType(TextField));
+    expect(cellFields.every((field) => field.enableInteractiveSelection), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('row-select:2')));
+    await tester.pump();
+    await tester.tap(find.text('删除行'));
+    await tester.pumpAndSettle();
+    expect(controller.text, isNot(contains('| 5 | 6 |')));
+    expect(controller.text, contains('| 1 | 2 |'));
+    final focusAfterRow = _cellField(tester, 'r:1:0').focusNode!.hasFocus;
+    expect(focusAfterRow, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('col-select:0')));
+    await tester.pump();
+    await tester.tap(find.text('删除列'));
+    await tester.pumpAndSettle();
+    expect(controller.text, contains('| B |'));
+    expect(controller.text, isNot(contains('| A |')));
+    expect(controller.text, contains('| 2 |'));
+    expect(controller.text, contains('| 4 |'));
+    final focusAfterColumn = _cellField(tester, 'h:0').focusNode!.hasFocus;
+    expect(focusAfterColumn, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('col-select:0')));
+    await tester.pump();
+    await tester.tap(find.text('删除列'));
+    await tester.pumpAndSettle();
+    expect(controller.text, '');
+    expect(find.byType(Table), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('表格对齐与撤销按钮可用，连续编辑不会丢焦点', (tester) async {
+    final controller = TextEditingController(
+      text: '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |',
+    );
+    addTearDown(controller.dispose);
+    var undoCount = 0;
+    var redoCount = 0;
+    var structureBreak = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            canUndo: true,
+            canRedo: true,
+            onUndo: () => undoCount++,
+            onRedo: () => redoCount++,
+            onBeforeStructureChange: () => structureBreak++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('cell:r:0:0')),
+      '橘子',
+    );
+    await tester.pump();
+    expect(controller.text, contains('| 橘子 | 3 |'));
+    expect(
+      _cellField(tester, 'r:0:0').focusNode!.hasFocus,
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('col-select:1')));
+    await tester.pump();
+    await tester.tap(find.text('居中'));
+    await tester.pumpAndSettle();
+    expect(controller.text, contains('| --- | :---: |'));
+    expect(structureBreak, 1);
+    expect(find.text('撤销'), findsOneWidget);
+    expect(find.text('重做'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pump();
+    await tester.tap(find.text('重做'));
+    await tester.pump();
+    expect(undoCount, 1);
+    expect(redoCount, 1);
     expect(tester.takeException(), isNull);
   });
 }

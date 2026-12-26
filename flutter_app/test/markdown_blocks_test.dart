@@ -68,6 +68,45 @@ void main() {
     expect(empty.headers, hasLength(2));
     expect(empty.rows, hasLength(1));
     expect(empty.removeColumn(), isTrue);
+    expect(empty.removeColumn(), isTrue);
+    expect(empty.headers, isEmpty);
+    expect(empty.toMarkdown(), '');
     expect(empty.removeColumn(), isFalse);
+  });
+
+  test('Markdown 表格支持按任意行列删除、插入与对齐', () {
+    final table = MarkdownTable.parse(
+      '| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |',
+    );
+    expect(table.removeRow(0), isTrue);
+    expect(table.rows, [
+      ['4', '5', '6'],
+    ]);
+    expect(table.removeRow(5), isFalse);
+    table.insertRow(0);
+    expect(table.rows.first, ['', '', '']);
+    table.setCell(0, 0, '上');
+    table.setCell(0, 1, '插入');
+    table.setCell(0, 2, '行');
+
+    expect(table.removeColumn(1), isTrue);
+    expect(table.headers, ['A', 'C']);
+    expect(table.alignments, ['left', 'left']);
+    expect(table.rows.first, ['上', '行']);
+    expect(table.rows.last, ['4', '6']);
+    table.insertColumn(1);
+    expect(table.headers, ['A', '新列', 'C']);
+    table.setHeader(1, 'B');
+    expect(table.rows.first, ['上', '', '行']);
+
+    table.setAlignment(1, 'center');
+    expect(table.alignments[1], 'center');
+    expect(table.toMarkdown(), contains('| --- | :---: | --- |'));
+    table.setAlignment(1, 'right');
+    expect(table.toMarkdown(), contains('| --- | ---: | --- |'));
+    table.setAlignment(1, 'unknown');
+    expect(table.alignments[1], 'left');
+    expect(table.removeColumn(99), isFalse);
+    expect(table.removeRow(-1), isFalse);
   });
 }

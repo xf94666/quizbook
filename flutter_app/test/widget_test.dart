@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
+import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
 import 'package:shijian/state/draft_store.dart';
 import 'package:shijian/state/entries_controller.dart';
 import 'package:shijian/state/session_controller.dart';
 import 'package:shijian/state/settings_controller.dart';
 import 'package:shijian/state/update_controller.dart';
+import 'package:shijian/widgets/markdown_view.dart';
 
 class _FakeRepository implements EntryRepository {
   final List<Entry> entries = [];
@@ -281,6 +283,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.categories, contains('数学'));
     expect(find.text('数学'), findsOneWidget);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('编辑页可撤销和重做表格删除操作', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 26, 18);
+    repository.entries.add(
+      Entry(
+        id: 'e-undo',
+        title: '撤销测试',
+        body: '| A | B |\n| --- | --- |\n| 1 | 2 |',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('撤销测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('row-select:0')));
+    await tester.pump();
+    await tester.tap(find.text('删除行'));
+    await tester.pumpAndSettle();
+    final editor = tester.widget<LiveMarkdownEditor>(
+      find.byType(LiveMarkdownEditor),
+    );
+    expect(editor.controller.text, isNot(contains('| 1 | 2 |')));
+
+    await tester.tap(find.byTooltip('撤销'));
+    await tester.pumpAndSettle();
+    expect(editor.controller.text, contains('| 1 | 2 |'));
+    expect(find.byType(Table), findsOneWidget);
+
+    await tester.tap(find.byTooltip('重做'));
+    await tester.pumpAndSettle();
+    expect(editor.controller.text, isNot(contains('| 1 | 2 |')));
+
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('col-select:0')));
+    await tester.pump();
+    await tester.tap(find.text('删除列'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('col-select:0')));
+    await tester.pump();
+    await tester.tap(find.text('删除列'));
+    await tester.pumpAndSettle();
+    expect(editor.controller.text, isEmpty);
+    expect(find.byType(Table), findsNothing);
+
+    await tester.tap(find.byTooltip('撤销'));
+    await tester.pumpAndSettle();
+    expect(editor.controller.text, contains('| B |'));
+    expect(find.byType(Table), findsOneWidget);
+
+    await tester.tap(find.byTooltip('撤销'));
+    await tester.pumpAndSettle();
+    expect(editor.controller.text, contains('| A | B |'));
 
     entries.dispose();
     settings.dispose();

@@ -268,6 +268,7 @@ class MarkdownTable {
       value.replaceAll('|', '｜').replaceAll('\n', ' ').trim();
 
   String toMarkdown() {
+    if (headers.isEmpty) return '';
     String marker(String alignment) => switch (alignment) {
       'center' => ':---:',
       'right' => '---:',
@@ -289,31 +290,51 @@ class MarkdownTable {
   }
 
   void addRow() {
-    rows.add(List<String>.filled(headers.length, '', growable: true));
+    insertRow(rows.length);
   }
 
-  bool removeRow() {
-    if (rows.isEmpty) return false;
-    rows.removeLast();
+  void insertRow(int index) {
+    final at = index.clamp(0, rows.length);
+    rows.insert(at, List<String>.filled(headers.length, '', growable: true));
+  }
+
+  bool removeRow([int? index]) {
+    final at = index ?? rows.length - 1;
+    if (at < 0 || at >= rows.length) return false;
+    rows.removeAt(at);
     return true;
   }
 
   void addColumn() {
-    headers.add('新列');
-    alignments.add('left');
+    insertColumn(headers.length);
+  }
+
+  void insertColumn(int index) {
+    final at = index.clamp(0, headers.length);
+    headers.insert(at, '新列');
+    alignments.insert(at, 'left');
     for (final row in rows) {
-      row.add('');
+      row.insert(at, '');
     }
   }
 
-  bool removeColumn() {
-    if (headers.length <= 1) return false;
-    headers.removeLast();
-    alignments.removeLast();
+  bool removeColumn([int? index]) {
+    final at = index ?? headers.length - 1;
+    if (at < 0 || at >= headers.length) return false;
+    headers.removeAt(at);
+    alignments.removeAt(at);
     for (final row in rows) {
-      if (row.length > headers.length) row.removeLast();
+      if (at < row.length) row.removeAt(at);
     }
     return true;
+  }
+
+  void setAlignment(int column, String alignment) {
+    if (column < 0 || column >= alignments.length) return;
+    alignments[column] = switch (alignment) {
+      'center' || 'right' => alignment,
+      _ => 'left',
+    };
   }
 
   void setHeader(int column, String value) {
