@@ -142,6 +142,32 @@ void main() {
     expect(joinMarkdownBlocks(blocks), source);
   });
 
+  test('同类型连续列表行合并成一块，类型变化或空行才断开（B3）', () {
+    final blocks = splitMarkdownBlocks(
+      '- a\n- b\n  - c\n\n- [ ] 一\n- [x] 二\n1. 编号\n1. 二\n> 引用',
+    );
+    final typed = blocks.where((b) => b.raw.trim().isNotEmpty).toList();
+    expect(typed.map((b) => b.type).toList(), [
+      'bullet',
+      'task',
+      'ordered',
+      'quote',
+    ]);
+    expect(typed[0].raw, '- a\n- b\n  - c');
+    expect(typed[1].raw, '- [ ] 一\n- [x] 二');
+    expect(typed[2].raw, '1. 编号\n1. 二');
+    expect(joinMarkdownBlocks(blocks), contains('- a\n- b\n  - c'));
+  });
+
+  test('多行任务块按块内序号切换，只改对应的那一行', () {
+    const raw = '- [ ] 一\n- [x] 二';
+    expect(toggleTaskRawAt(raw, 0, true), '- [x] 一\n- [x] 二');
+    expect(toggleTaskRawAt(raw, 1, false), '- [ ] 一\n- [ ] 二');
+    expect(toggleTaskRawAt(raw, 2, false), raw);
+    expect(toggleTaskRawAt(raw, -1, false), raw);
+    expect(toggleTaskRawAt('- 普通列表', 0, true), '- 普通列表');
+  });
+
   test('按出现顺序切换正文里的第 N 个任务项，代码块里的不算', () {
     const source = '- [ ] 一\n- [x] 二\n```\n- [ ] 代码里\n```\n- [ ] 三';
     expect(toggleTaskAtIndex(source, 0, true), contains('- [x] 一'));

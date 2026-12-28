@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
@@ -140,6 +141,22 @@ void main() {
     await tester.pump();
     expect(find.byType(Checkbox), findsNothing);
     expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+  });
+
+  testWidgets('渲染样式里的块间距等于对外暴露的 blockSpacing（详情页与编辑页共用）', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(data: '第一段\n\n第二段', selectable: false),
+        ),
+      ),
+    );
+    await tester.pump();
+    final body = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+    expect(MarkdownView.blockSpacing, 12);
+    expect(body.styleSheet?.blockSpacing, MarkdownView.blockSpacing);
   });
 
   group('separateImageLines 让相邻图片各自成段', () {

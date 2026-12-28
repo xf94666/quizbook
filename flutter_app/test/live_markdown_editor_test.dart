@@ -293,7 +293,7 @@ void main() {
     expect(controller.text, '# \n\n正文');
   });
 
-  testWidgets('空任务块文字区可点击进入编辑', (tester) async {
+  testWidgets('连续任务项合并成一块渲染，点文字区可编辑整块', (tester) async {
     final controller = TextEditingController(text: '- [ ] \n- [ ] 待办');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -303,13 +303,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     final views = find.byType(MarkdownView);
-    expect(views, findsNWidgets(2));
+    expect(views, findsOneWidget, reason: '同类型连续列表行合成一块（B3）');
+    expect(find.byType(Checkbox), findsNWidgets(2));
     await tester.tap(views.first, warnIfMissed: false);
     await tester.pump();
     expect(find.byType(TextField), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '- [ ] ',
+      '- [ ] \n- [ ] 待办',
     );
   });
 
@@ -353,5 +354,54 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '   ',
     );
+  });
+
+  testWidgets('多行任务块逐个勾选只改对应那一行，且用与详情页相同的勾选框（B3）', (
+    tester,
+  ) async {
+    final controller = TextEditingController(text: '- [ ] 一\n- [x] 二\n- [ ] 三');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownView), findsOneWidget);
+    final boxes = find.byType(Checkbox);
+    expect(boxes, findsNWidgets(3));
+
+    await tester.tap(boxes.at(1));
+    await tester.pump();
+    expect(controller.text, '- [ ] 一\n- [ ] 二\n- [ ] 三');
+
+    await tester.tap(boxes.at(2));
+    await tester.pump();
+    expect(controller.text, '- [ ] 一\n- [ ] 二\n- [x] 三');
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('列表块回车新增一项，离开编辑后重新合并为一块渲染（B3）', (tester) async {
+    final controller = TextEditingController(text: '- 第一项');
+    addTearDown(controller.dispose);
+    final editorKey = GlobalKey<LiveMarkdownEditorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(key: editorKey, controller: controller),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '- 第一项\n- 第二项\n');
+    await tester.pump();
+    expect(controller.text, '- 第一项\n- 第二项\n- ');
+
+    editorKey.currentState!.finishEditing();
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownView), findsOneWidget);
+    expect(find.byType(Checkbox), findsNothing);
   });
 }
