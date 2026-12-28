@@ -16,7 +16,7 @@ import 'edit_history.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
-import '../nearby/nearby_page.dart';
+import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryEditorPage extends StatefulWidget {
@@ -359,7 +359,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       updatedAt: DateTime.now(),
     );
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => NearbyPage(shareEntry: entry)),
+      MaterialPageRoute<void>(
+        builder: (_) => SharePage(initialEntryId: entry.id),
+      ),
     );
   }
 
@@ -982,15 +984,19 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 if (value == 'share') _share();
               },
             ),
-            IconButton(
-              tooltip: _sourceMode ? '渲染' : '原文',
+            TextButton.icon(
               onPressed: () => setState(() {
                 _sourceMode = !_sourceMode;
                 _liveEditing = false;
                 _activeBodyController = _bodyController;
                 _activeBodyFocus = _bodyFocus;
               }),
-              icon: Icon(_sourceMode ? Icons.visibility_outlined : Icons.code),
+              icon: Icon(
+                _sourceMode ? Icons.visibility_outlined : Icons.code,
+                size: 18,
+              ),
+              label: Text(_sourceMode ? '渲染' : '原文'),
+              style: TextButton.styleFrom(foregroundColor: AppColors.ink2),
             ),
             TextButton(
               onPressed: _saving ? null : _save,

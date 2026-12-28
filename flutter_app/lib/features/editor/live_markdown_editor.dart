@@ -274,14 +274,89 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     return _plainContent(block.type, block.raw).trim().isEmpty;
   }
 
-  Widget _tapToEdit(int index, Widget child) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _activate(index),
-      onLongPress: widget.onSelectRange == null
-          ? null
-          : () => _requestSelection(index),
-      child: child,
+  /// 把渲染块上的点击位置换算成块内字符 offset（“点哪落哪”）。
+  /// 排版按 `MarkdownView` compact 态的字号近似：正文 16/1.75、标题按层级、
+  /// 引用 16/1.65，列表左侧有 22 的缩进。含行内标记（`**`、链接）时按纯文本
+  /// 前缀回推；测不出来就退回块尾，保持旧行为不会更差。
+  int _caretOffsetForTap(int index, Offset local, double width) {
+    final block = _blocks[index];
+    final raw = block.raw;
+    if (raw.isEmpty) return 0;
+    final plain = _plainContent(block.type, raw);
+    if (plain.isEmpty) return raw.length;
+    final prefix = raw.length - plain.length;
+    final leftInset = switch (block.type) {
+      'bullet' || 'ordered' => 22.0,
+      'quote' => 14.0,
+      _ => 0.0,
+    };
+    final maxWidth = width > leftInset ? width - leftInset : width;
+    if (maxWidth <= 0) return raw.length;
+    final painter = TextPainter(
+      text: TextSpan(text: plain, style: _measureStyle(block)),
+      textDirection: TextDirection.ltr,
+      maxLines: null,
+    )..layout(maxWidth: maxWidth);
+    final dx = local.dx - leftInset;
+    final position = painter.getPositionForOffset(
+      Offset(dx < 0 ? 0 : dx, local.dy < 0 ? 0 : local.dy),
+    );
+    return (prefix + position.offset).clamp(0, raw.length);
+  }
+
+  TextStyle _measureStyle(MarkdownBlock block) {
+    if (block.type == 'heading') {
+      final level =
+          RegExp(r'^\s{0,3}(#{1,6})').firstMatch(block.raw)?.group(1)?.length ??
+              1;
+      final size = switch (level) {
+        1 => 25.0,
+        2 => 21.0,
+        3 => 18.0,
+        4 => 16.0,
+        5 => 15.0,
+        _ => 14.0,
+      };
+      final height = switch (level) {
+        1 => 1.35,
+        2 => 1.4,
+        3 => 1.45,
+        _ => 1.5,
+      };
+      return TextStyle(
+        fontSize: size,
+        height: height,
+        fontWeight: level <= 4 ? FontWeight.w700 : FontWeight.w600,
+      );
+    }
+    if (block.type == 'quote') return const TextStyle(fontSize: 16, height: 1.65);
+    return const TextStyle(fontSize: 16, height: 1.75);
+  }
+
+  Widget _tapToEdit(int index, Widget child, {bool locateCaret = true}) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        Offset? tappedAt;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: locateCaret
+              ? (details) => tappedAt = details.localPosition
+              : null,
+          onTap: () {
+            final at = tappedAt;
+            _activate(
+              index,
+              offset: locateCaret && at != null
+                  ? _caretOffsetForTap(index, at, constraints.maxWidth)
+                  : null,
+            );
+          },
+          onLongPress: widget.onSelectRange == null
+              ? null
+              : () => _requestSelection(index),
+          child: child,
+        );
+      },
     );
   }
 
@@ -311,9 +386,15 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     );
   }
 
-  void _activate(int index) {
+  void _activate(int index, {int? offset}) {
     if (index < 0 || index >= _blocks.length) return;
     if (_active == index) {
+      if (offset != null) {
+        final raw = _blocks[index].raw;
+        _activeController.selection = TextSelection.collapsed(
+          offset: offset.clamp(0, raw.length),
+        );
+      }
       _activeFocus.requestFocus();
       return;
     }
@@ -322,7 +403,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     final raw = _blocks[index].raw;
     _activeController.value = TextEditingValue(
       text: raw,
-      selection: TextSelection.collapsed(offset: raw.length),
+      selection: TextSelection.collapsed(
+        offset: (offset ?? raw.length).clamp(0, raw.length),
+      ),
     );
     _syncing = false;
     _notifyActive();
@@ -487,11 +570,13 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
             ),
           ),
         ),
+        locateCaret: false,
       );
     } else if (block.raw.trim().isEmpty) {
       content = _tapToEdit(
         index,
         const SizedBox(height: _minBlockHeight, width: double.infinity),
+        locateCaret: false,
       );
     } else {
       content = _tapToEdit(
