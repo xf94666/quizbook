@@ -67,19 +67,20 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 
 | 功能 | 主要用户行为/风险 | 自动化测试 | 说明 |
 | --- | --- | --- | --- |
-| 条目 CRUD、时间轴排序、搜索/筛选、置顶、回收站 | 新增/保存/列表排序/筛选/还原/过期清理 | `entry_repository_test.dart`、`widget_test.dart` | 假仓库与真实 SQLite 仓库都有 |
+| 条目 CRUD、时间轴排序、搜索/筛选、置顶、回收站 | 新增/保存/列表排序/筛选/还原/过期清理；编辑保存保留置顶；无改动保存不刷新 `updatedAt`/不加历史 | `entry_repository_test.dart`、`widget_test.dart` | 假仓库与真实 SQLite 仓库都有 |
 | 卡片布局 | 分类名长短不改变右侧三个点位置 | `entry_card_alignment_test.dart` | 组件级布局回归 |
 | 分类/标签管理 | 新建、改名、删除、联动条目与模板 | `entry_repository_test.dart`、`widget_test.dart`、`template_repository_test.dart` | 管理页与选择弹层 |
 | 模板 | 新建/编辑/删除、JSON 往返、分类标签联动 | `template_repository_test.dart` | 模板入口页面级流程用于后续继续补 widget 用例 |
 | 旧数据库兼容 | 旧 `kind` 列保留、v5 升级 v6 | `entry_db_compat_test.dart`、`template_repository_test.dart` | 使用真实 SQLite 迁移 |
 | 本地资料文件 | 文件元数据、缺失回退 | `files_controller_test.dart`、`entry_linked_files_test.dart` | |
 | 条目关联资料 | 编辑页多选关联、详情页打开全部关联、导入导出保留 | `entry_linked_files_test.dart` | |
-| 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片不拆碎 | `live_markdown_editor_test.dart`、`markdown_tools_all_test.dart`、`editor_focus_test.dart` | 含输入连接回归 |
-| 编辑焦点/键盘 | 回车换行、切换块、表格增删行列、单元格内输入换行后焦点和键盘保持 | `editor_focus_test.dart`、`live_markdown_editor_test.dart` | 必测三层断言见 §3 |
+| 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态保留标记并可点；纯空白行原样保留；空任务块文字区可点进编辑 | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_tools_all_test.dart`、`editor_focus_test.dart` | 含输入连接回归 |
+| 编辑焦点/键盘 | 回车换行、切换块、表格增删行列、单元格内输入换行后焦点和键盘保持；即时渲染 Ctrl+A 切原文并全选整篇 | `editor_focus_test.dart`、`live_markdown_editor_test.dart`、`widget_test.dart` | 必测三层断言见 §3 |
 | 表格编辑 | 任意行列选择/插入/删除、删最后列移除整表、对齐、横向滚动、部分选择 | `markdown_blocks_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart` | 覆盖行号选中不取消选择 |
 | 撤销/重做 | 连续输入合并、结构操作独立成步、redo 截断、编辑页/表格/字数行按钮 | `edit_history_test.dart`、`widget_test.dart`、`live_markdown_editor_test.dart` | 含整表删除后撤销恢复 |
 | Markdown 编辑命令 | 加粗/斜体/列表/标题/代码块/链接/表格等生成的 Markdown 都可解析 | `markdown_editing_test.dart`、`markdown_tools_all_test.dart`、`markdown_blocks_test.dart` | |
-| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart` | 组件渲染矩阵 |
+| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | 组件渲染矩阵；详情页任务勾选见 `widget_test.dart` |
+| 日历概览 | 按天统计与列表；按分类/标签筛选（本月统计与当天列表同步过滤） | `widget_test.dart`（日历概览可按分类筛选） | 2026-12-27 新增 |
 | 导出/导入 | manifest 校验、逐项校验、失败项、旧版 ZIP 导入、往返不重复 | `backup_verify_test.dart`、`data_exporter_test.dart`、`legacy_importer_test.dart` | 文件系统用临时目录 |
 | 自动备份 | 写出带校验 ZIP、本地列表读取、保留份数 | `backup_verify_test.dart` | 安卓公共目录/卸载保留属于真机边界，见 §5 |
 | 账号/同步 API | 地址归一化、登录、错误文案、同步检查 | `api_client_test.dart`、`session_controller_test.dart` | 网络用 mock；真实登录用 `integration_test/login_smoke_test.dart` |
@@ -97,7 +98,8 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 - **Android 分享接收 / 系统打开文件**：需要真实 `Intent` 或 `adb shell am start` 触发，当前未进入全自动回归。
 - **OEM 输入法键盘行为**：`TestTextInput` 能验证 Flutter 输入连接是否被 `clearClient/hide` 断开（本轮焦点 bug 的根因），但不同厂商键盘动画仍需模拟器/真机确认一次。
 - **真实账号登录**：按 `README.md` 的账号联调章节启动本机临时服务器后运行 `integration_test/login_smoke_test.dart`；临时账号不要写入仓库。
-- **真机/模拟器安装包**：手机用 `dist/8.3.3/QuizBook-8.3.3-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。
+- **真机/模拟器安装包**：手机用 `dist/8.3.3/QuizBook-8.3.3-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
+- **真机安装弹「允许安装」**：小米/HyperOS 上 `adb install -r` 若停下等确认，是 `adb_install_need_confirm=1`，跟「USB 调试」开关无关；判定和处理见 `docs/command-failure-playbook.md` §3.4。装完用 `adb shell dumpsys package com.quizbook.shijian | grep installerPackageName` 确认是 `null`（adb 装的）而不是文件管理器装的。
 
 ## 6. 修 Bug 的固定流程（避免反复出现）
 
