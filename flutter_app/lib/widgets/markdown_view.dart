@@ -5,8 +5,48 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme/app_theme.dart';
+import '../features/editor/markdown_blocks.dart';
 
 typedef LocalImageResolver = Future<File?> Function(String fileId);
+
+/// 图片在 Markdown 里是行内元素：连续两行 `![](...)` 会被解析成**同一个段落**，
+/// 两个图片挤在一行里，第二张往往超出可视宽度而看不见。
+/// 渲染前把「相邻的独立图片行」之间补一个空行，让每张图各自成为一个段落。
+/// 只处理围栏代码块之外的内容，不改动用户正文。
+String separateImageLines(String data) {
+  if (!data.contains('![')) return data;
+  final imageLine = RegExp(r'^\s*!\[[^\]]*\]\([^)\s]+\)\s*$');
+  final fence = RegExp(r'^\s{0,3}(```+|~~~+)');
+  final lines = data.split('\n');
+  final out = <String>[];
+  var inFence = false;
+  String? fenceMarker;
+  for (final line in lines) {
+    final match = fence.firstMatch(line);
+    if (match != null) {
+      final marker = match.group(1)!;
+      if (!inFence) {
+        inFence = true;
+        fenceMarker = marker[0];
+      } else if (line.trim().startsWith(fenceMarker!)) {
+        inFence = false;
+        fenceMarker = null;
+      }
+      out.add(line);
+      continue;
+    }
+    final previous = out.isEmpty ? null : out.last;
+    if (!inFence &&
+        previous != null &&
+        previous.trim().isNotEmpty &&
+        imageLine.hasMatch(previous) &&
+        imageLine.hasMatch(line)) {
+      out.add('');
+    }
+    out.add(line);
+  }
+  return out.join('\n');
+}
 
 class MarkdownView extends StatelessWidget {
   const MarkdownView({
@@ -36,10 +76,8 @@ class MarkdownView extends StatelessWidget {
     final onToggleTask = this.onToggleTask;
     var taskIndex = 0;
 
-    return Padding(
-      padding: padding,
-      child: MarkdownBody(
-        data: data,
+    Widget bodyFor(String text) => MarkdownBody(
+        data: text,
         selectable: selectable,
         softLineBreak: true,
         checkboxBuilder: onToggleTask == null
@@ -177,7 +215,84 @@ class MarkdownView extends StatelessWidget {
                 .showSnackBar(SnackBar(content: Text('打不开链接：$href')));
           }
         },
-      ),
+      );
+
+    final blocks = splitMarkdownBlocks(separateImageLines(data));
+    final hasImage = blocks.any((block) => block.type == 'image');
+    Widget content;
+    if (hasImage) {
+      final children = <Widget>[];
+      final buffer = StringBuffer();
+      void flush() {
+        final text = buffer.toString();
+        buffer.clear();
+        if (text.trim().isEmpty) return;
+        children.add(bodyFor(text));
+      }
+
+      for (final block in blocks) {
+        final image = block.type == 'image' ? _blockImage(block.raw) : null;
+        if (image != null) {
+          flush();
+          children.add(image);
+        } else {
+          buffer.write(block.raw);
+          buffer.write('\n');
+        }
+      }
+      flush();
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      );
+    } else {
+      content = bodyFor(data);
+    }
+    return Padding(padding: padding, child: content);
+  }
+
+  /// 把单独的图片行渲染成块级图片：宽度撑满、按比例自适应高度。
+  ///
+  /// Markdown 里的图片是行内元素，两行相邻的图片会被解析进同一个段落，
+  /// 挤在同一行里导致后一张看不见；按块渲染可以避免这个问题。
+  Widget? _blockImage(String raw) {
+    final match =
+        RegExp(r'^!\[([^\]]*)\]\(([^)\s]+)\)\s*$').firstMatch(raw.trim());
+    if (match == null) return null;
+    final alt = match.group(1);
+    final uri = Uri.tryParse(match.group(2)!);
+    if (uri == null) return null;
+    Widget child;
+    if (uri.scheme == 'shijian-file') {
+      final id = uri.host.isNotEmpty
+          ? uri.host
+          : uri.path.replaceFirst(RegExp(r'^/+'), '');
+      final resolver = resolveLocalImage;
+      if (id.isEmpty || resolver == null) {
+        child = _imagePlaceholder(alt, uri);
+      } else {
+        child = _LocalFileImage(
+          fileId: id,
+          alt: alt,
+          uri: uri,
+          resolver: resolver,
+          placeholder: _imagePlaceholder(alt, uri),
+          expandWidth: true,
+        );
+      }
+    } else if (uri.hasScheme && uri.host.isNotEmpty) {
+      child = Image.network(
+        uri.toString(),
+        width: double.infinity,
+        fit: BoxFit.fitWidth,
+        errorBuilder: (_, _, _) => _imagePlaceholder(alt, uri),
+      );
+    } else {
+      child = _imagePlaceholder(alt, uri);
+    }
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: compact ? 4 : 8),
+      child: ClipRRect(borderRadius: BorderRadius.circular(10), child: child),
     );
   }
 
@@ -237,6 +352,7 @@ class _LocalFileImage extends StatefulWidget {
     required this.uri,
     required this.resolver,
     required this.placeholder,
+    this.expandWidth = false,
   });
 
   final String fileId;
@@ -244,6 +360,8 @@ class _LocalFileImage extends StatefulWidget {
   final Uri uri;
   final LocalImageResolver resolver;
   final Widget placeholder;
+  /// 作为块级图片时撑满可用宽度并保持比例。
+  final bool expandWidth;
 
   @override
   State<_LocalFileImage> createState() => _LocalFileImageState();
@@ -276,6 +394,8 @@ class _LocalFileImageState extends State<_LocalFileImage> {
         if (snapshot.connectionState == ConnectionState.done && file != null) {
           return Image.file(
             file,
+            width: widget.expandWidth ? double.infinity : null,
+            fit: widget.expandWidth ? BoxFit.fitWidth : null,
             errorBuilder: (_, _, _) => widget.placeholder,
           );
         }
