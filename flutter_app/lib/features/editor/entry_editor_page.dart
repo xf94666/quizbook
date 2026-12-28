@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../app_scope.dart';
@@ -18,6 +19,7 @@ import 'edit_history.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
+import 'photo_picker_page.dart';
 import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -552,10 +554,22 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     List<String> paths;
     try {
       if (Platform.isAndroid) {
-        // Android 13+ 走系统 Photo Picker：界面本身带相册切换，能看到全部相册，
-        // 且不需要相册权限；Android 12 及以下由插件回退到文件选择器。
-        final picked = await ImagePicker().pickMultiImage();
-        paths = picked.map((file) => file.path).toList();
+        // 系统 Photo Picker 的「影集」只列它预置的几类相册（收藏/相机/屏幕截图/下载），
+        // 第三方目录看不到，所以有权限时走自建相册页读 MediaStore 全部相册；
+        // 权限被拒则回退系统 Photo Picker，不影响插图。
+        final permission = await PhotoManager.requestPermissionExtend();
+        if (!mounted) return;
+        if (permission.isAuth || permission.hasAccess) {
+          final picked = await Navigator.of(context).push<List<String>>(
+            MaterialPageRoute(
+              builder: (_) => const PhotoPickerPage(),
+            ),
+          );
+          paths = picked ?? const <String>[];
+        } else {
+          final picked = await ImagePicker().pickMultiImage();
+          paths = picked.map((file) => file.path).toList();
+        }
       } else {
         final picked = await FilePicker.pickFiles(type: FileType.image);
         paths = picked.map((file) => file.path).whereType<String>().toList();
