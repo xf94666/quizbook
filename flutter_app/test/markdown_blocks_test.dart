@@ -134,4 +134,23 @@ void main() {
     ]);
     expect(joinMarkdownBlocks(blocks), source);
   });
+
+  test('纯空格行保留原样，不会被归一成空串', () {
+    const source = '第一行\n   \n第二行';
+    final blocks = splitMarkdownBlocks(source);
+    expect(blocks.map((block) => block.raw).toList(), ['第一行', '   ', '第二行']);
+    expect(joinMarkdownBlocks(blocks), source);
+  });
+
+  test('按出现顺序切换正文里的第 N 个任务项，代码块里的不算', () {
+    const source = '- [ ] 一\n- [x] 二\n```\n- [ ] 代码里\n```\n- [ ] 三';
+    expect(toggleTaskAtIndex(source, 0, true), contains('- [x] 一'));
+    expect(toggleTaskAtIndex(source, 1, false), contains('- [ ] 二'));
+    expect(
+      toggleTaskAtIndex(source, 2, true),
+      '- [ ] 一\n- [x] 二\n```\n- [ ] 代码里\n```\n- [x] 三',
+    );
+    expect(toggleTaskAtIndex(source, 3, true), isNull);
+    expect(toggleTaskAtIndex('- 普通列表', 0, true), isNull);
+  });
 }

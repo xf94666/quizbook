@@ -4,6 +4,7 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
+import '../../state/entries_controller.dart';
 import '../entries/entry_detail_page.dart';
 
 class CalendarPage extends StatefulWidget {
@@ -16,6 +17,65 @@ class CalendarPage extends StatefulWidget {
 class _CalendarPageState extends State<CalendarPage> {
   late DateTime _month;
   late DateTime _selected;
+  Set<String> _filterCategories = <String>{};
+  Set<String> _filterTags = <String>{};
+
+  bool get _filterActive =>
+      _filterCategories.isNotEmpty || _filterTags.isNotEmpty;
+
+  bool _matchesFilter(Entry entry) {
+    if (_filterCategories.isNotEmpty &&
+        !_filterCategories.contains(entry.category)) {
+      return false;
+    }
+    if (_filterTags.isNotEmpty && !_filterTags.every(entry.tags.contains)) {
+      return false;
+    }
+    return true;
+  }
+
+  void _clearFilter() {
+    if (!_filterActive) return;
+    setState(() {
+      _filterCategories = <String>{};
+      _filterTags = <String>{};
+    });
+  }
+
+  void _toggleFilterCategory(String value) {
+    setState(() {
+      final next = {..._filterCategories};
+      if (!next.add(value)) next.remove(value);
+      _filterCategories = next;
+    });
+  }
+
+  void _toggleFilterTag(String value) {
+    setState(() {
+      final next = {..._filterTags};
+      if (!next.add(value)) next.remove(value);
+      _filterTags = next;
+    });
+  }
+
+  Future<void> _openFilter(EntriesController controller) async {
+    final result = await showModalBottomSheet<_CalendarFilterResult>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _CalendarFilterSheet(
+        categories: controller.categories,
+        tags: controller.tags,
+        selectedCategories: _filterCategories,
+        selectedTags: _filterTags,
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _filterCategories = result.categories;
+      _filterTags = result.tags;
+    });
+  }
 
   @override
   void initState() {
@@ -58,7 +118,7 @@ class _CalendarPageState extends State<CalendarPage> {
               listenable: controller,
               builder: (context, _) {
                 final byDay = <String, List<Entry>>{};
-                for (final entry in controller.all) {
+                for (final entry in controller.all.where(_matchesFilter)) {
                   byDay
                       .putIfAbsent(dateKey(entry.updatedAt), () => [])
                       .add(entry);
@@ -79,7 +139,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             '日历',
                             style: TextStyle(
@@ -93,13 +153,14 @@ class _CalendarPageState extends State<CalendarPage> {
                         ),
                         Text(
                           '本月 $monthCount 条 · $monthDays 天有改动',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
                           ),
                         ),
                       ],
                     ),
+                    _buildFilterBar(controller),
                     const SizedBox(height: 16),
                     _MonthCard(
                       month: _month,
@@ -117,7 +178,7 @@ class _CalendarPageState extends State<CalendarPage> {
                       children: [
                         Text(
                           _dayLabel(_selected),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
@@ -126,7 +187,7 @@ class _CalendarPageState extends State<CalendarPage> {
                         const SizedBox(width: 7),
                         Text(
                           '${selectedEntries.length} 条',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
                           ),
@@ -137,7 +198,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                     const SizedBox(height: 11),
                     if (selectedEntries.isEmpty)
-                      const _EmptyDay()
+                      _EmptyDay(filtered: _filterActive)
                     else
                       for (final entry in selectedEntries)
                         _DayEntryTile(
@@ -162,6 +223,55 @@ class _CalendarPageState extends State<CalendarPage> {
 
   String get _monthKey =>
       '${_month.year}-${_month.month.toString().padLeft(2, '0')}';
+
+  Widget _buildFilterBar(EntriesController controller) {
+    final categories = controller.quickCategories;
+    final tags = controller.tags;
+    if (categories.isEmpty && tags.isEmpty) return const SizedBox.shrink();
+    final leading = categories.take(4).toList();
+    final shown = <String>[
+      ...leading,
+      ..._filterCategories.where((category) => !leading.contains(category)),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SizedBox(
+        height: 36,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _CalendarPill(
+              label: '全部',
+              selected: !_filterActive,
+              onTap: _clearFilter,
+            ),
+            for (final category in shown) ...[
+              const SizedBox(width: 7),
+              _CalendarPill(
+                label: category,
+                selected: _filterCategories.contains(category),
+                onTap: () => _toggleFilterCategory(category),
+              ),
+            ],
+            for (final tag in _filterTags) ...[
+              const SizedBox(width: 7),
+              _CalendarPill(
+                label: '#$tag',
+                selected: true,
+                onTap: () => _toggleFilterTag(tag),
+              ),
+            ],
+            const SizedBox(width: 7),
+            _CalendarMorePill(
+              active: _filterActive,
+              count: _filterCategories.length + _filterTags.length,
+              onTap: () => _openFilter(controller),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   String _dayLabel(DateTime day) {
     const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -199,12 +309,12 @@ class _MonthCard extends StatelessWidget {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
+      padding: EdgeInsets.fromLTRB(10, 8, 10, 14),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.line),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
             color: AppColors.shadow,
             blurRadius: 18,
@@ -225,7 +335,7 @@ class _MonthCard extends StatelessWidget {
                 child: Text(
                   '${month.year}年${month.month}月',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -248,7 +358,7 @@ class _MonthCard extends StatelessWidget {
                   child: Center(
                     child: Text(
                       label,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: AppColors.muted,
@@ -354,7 +464,7 @@ class _DayCell extends StatelessWidget {
                       fontSize: 9,
                       height: 1.5,
                       fontWeight: FontWeight.w600,
-                      color: selected ? Colors.white : AppColors.accentDeep,
+                      color: selected ? AppColors.paper : AppColors.accentDeep,
                     ),
                   ),
                 ),
@@ -374,7 +484,7 @@ class _DayEntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const dot = AppColors.accent;
+    final dot = AppColors.accent;
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Material(
@@ -398,7 +508,7 @@ class _DayEntryTile extends StatelessWidget {
                     children: [
                       Text(
                         formatTime(entry.updatedAt),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: AppColors.ink2,
@@ -424,7 +534,7 @@ class _DayEntryTile extends StatelessWidget {
                       Row(
                         children: [
                           if (entry.pinned) ...[
-                            const Icon(
+                            Icon(
                               Icons.push_pin,
                               size: 12,
                               color: AppColors.accentDeep,
@@ -436,7 +546,7 @@ class _DayEntryTile extends StatelessWidget {
                               entry.displayTitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.ink,
@@ -451,7 +561,7 @@ class _DayEntryTile extends StatelessWidget {
                           entry.snippet,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
                           ),
@@ -466,7 +576,7 @@ class _DayEntryTile extends StatelessWidget {
                                 entry.category,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 10,
                                   color: AppColors.muted,
                                 ),
@@ -477,7 +587,7 @@ class _DayEntryTile extends StatelessWidget {
                             const SizedBox(width: 6),
                             Text(
                               '编辑 ${entry.history.length} 次',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 10,
                                 color: AppColors.muted,
                               ),
@@ -498,7 +608,9 @@ class _DayEntryTile extends StatelessWidget {
 }
 
 class _EmptyDay extends StatelessWidget {
-  const _EmptyDay();
+  const _EmptyDay({this.filtered = false});
+
+  final bool filtered;
 
   @override
   Widget build(BuildContext context) {
@@ -509,15 +621,307 @@ class _EmptyDay extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.line),
       ),
-      child: const Column(
+      child: Column(
         children: [
-          Icon(Icons.event_note_outlined, size: 26, color: AppColors.muted),
-          SizedBox(height: 8),
+          Icon(
+            Icons.event_note_outlined,
+            size: 26,
+            color: AppColors.muted,
+          ),
+          const SizedBox(height: 8),
           Text(
-            '这一天没有改动',
+            filtered ? '这一天没有符合筛选的条目' : '这一天没有改动',
             style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CalendarFilterResult {
+  const _CalendarFilterResult({required this.categories, required this.tags});
+
+  final Set<String> categories;
+  final Set<String> tags;
+}
+
+class _CalendarFilterSheet extends StatefulWidget {
+  const _CalendarFilterSheet({
+    required this.categories,
+    required this.tags,
+    required this.selectedCategories,
+    required this.selectedTags,
+  });
+
+  final List<String> categories;
+  final List<String> tags;
+  final Set<String> selectedCategories;
+  final Set<String> selectedTags;
+
+  @override
+  State<_CalendarFilterSheet> createState() => _CalendarFilterSheetState();
+}
+
+class _CalendarFilterSheetState extends State<_CalendarFilterSheet> {
+  late Set<String> _categories = {...widget.selectedCategories};
+  late Set<String> _tags = {...widget.selectedTags};
+
+  void _toggle(Set<String> target, String value) {
+    setState(() {
+      if (!target.add(value)) target.remove(value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '筛选',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _categories = <String>{};
+                      _tags = <String>{};
+                    }),
+                    child: const Text('重置'),
+                  ),
+                ],
+              ),
+              Text(
+                '按分类和标签筛选日历里的条目，可多选；只影响这一页的统计和列表。',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 18),
+              _FilterSectionTitle(title: '分类', count: widget.categories.length),
+              const SizedBox(height: 8),
+              if (widget.categories.isEmpty)
+                Text(
+                  '还没有分类。',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: widget.categories
+                      .map(
+                        (category) => _CalendarPill(
+                          label: category,
+                          selected: _categories.contains(category),
+                          onTap: () => _toggle(_categories, category),
+                        ),
+                      )
+                      .toList(),
+                ),
+              const SizedBox(height: 20),
+              _FilterSectionTitle(title: '标签', count: widget.tags.length),
+              const SizedBox(height: 8),
+              if (widget.tags.isEmpty)
+                Text(
+                  '还没有标签。',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: widget.tags
+                      .map(
+                        (tag) => _CalendarPill(
+                          label: '#$tag',
+                          selected: _tags.contains(tag),
+                          onTap: () => _toggle(_tags, tag),
+                        ),
+                      )
+                      .toList(),
+                ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.blueFill,
+                    foregroundColor: AppColors.accentDeep,
+                    elevation: 0,
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: AppColors.blueBorder),
+                    ),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(
+                    _CalendarFilterResult(
+                      categories: {..._categories},
+                      tags: {..._tags},
+                    ),
+                  ),
+                  child: const Text('完成'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterSectionTitle extends StatelessWidget {
+  const _FilterSectionTitle({required this.title, required this.count});
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '$count',
+          style: TextStyle(fontSize: 11, color: AppColors.muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _CalendarPill extends StatelessWidget {
+  const _CalendarPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Material(
+        color: selected ? AppColors.blueFill2 : AppColors.card,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: selected ? AppColors.blueBorder : AppColors.line,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.accentDeep : AppColors.ink2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CalendarMorePill extends StatelessWidget {
+  const _CalendarMorePill({
+    required this.active,
+    required this.count,
+    required this.onTap,
+  });
+
+  final bool active;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Tooltip(
+        message: '更多筛选',
+        child: Material(
+          color: active ? AppColors.blueFill2 : AppColors.card,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: active ? AppColors.blueBorder : AppColors.line,
+            ),
+          ),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    Icons.tune,
+                    size: 17,
+                    color: active ? AppColors.accentDeep : AppColors.ink2,
+                  ),
+                  if (active)
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.accentDeep,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            fontSize: 8,
+                            height: 1.2,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.paper,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
@@ -376,6 +379,432 @@ void main() {
     await tester.tap(find.byTooltip('撤销'));
     await tester.pumpAndSettle();
     expect(editor.controller.text, contains('| A | B |'));
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('无改动保存不刷新更新时间与历史，编辑保存保留置顶', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final old = DateTime(2026, 12, 20, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-pinned',
+        title: '置顶条目',
+        body: '正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: old,
+        updatedAt: old,
+        history: const [],
+        pinned: true,
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('置顶条目'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(repository.entries.single.updatedAt, old);
+    expect(repository.entries.single.history, isEmpty);
+    expect(find.byType(LiveMarkdownEditor), findsNothing);
+
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField).first, '置顶条目改');
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final saved = repository.entries.single;
+    expect(saved.title, '置顶条目改');
+    expect(saved.pinned, isTrue);
+    expect(saved.updatedAt.isAfter(old), isTrue);
+    expect(saved.history, hasLength(1));
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('详情页可点击任务勾选框并写回正文', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final old = DateTime(2026, 12, 20, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-task',
+        title: '任务清单',
+        body: '- [ ] 第一项\n- [x] 第二项',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: old,
+        updatedAt: old,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('任务清单'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final saved = repository.entries.single;
+    expect(saved.body, '- [x] 第一项\n- [x] 第二项');
+    expect(saved.updatedAt.isAfter(old), isTrue);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('编辑页即时渲染按 Ctrl+A 切到原文并全选', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 20, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-ctrl-a',
+        title: '全选测试',
+        body: '第一段\n\n第二段',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('全选测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    await tester.showKeyboard(find.byType(TextField).last);
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Markdown 原文'), findsOneWidget);
+    final bodyField = tester.widget<TextField>(find.byType(TextField).last);
+    expect(bodyField.controller!.text, '第一段\n\n第二段');
+    expect(bodyField.controller!.selection.baseOffset, 0);
+    expect(bodyField.controller!.selection.extentOffset, '第一段\n\n第二段'.length);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('编辑页长按渲染块切到原文并选中该块', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 20, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-long-press',
+        title: '长按选择测试',
+        body: '第一段\n\n第二段',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('长按选择测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('即时渲染'), findsOneWidget, reason: '默认是即时渲染');
+
+    await tester.longPress(
+      find.byType(MarkdownView).last,
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Markdown 原文'), findsOneWidget, reason: '长按后应切到原文模式');
+    final bodyField = tester.widget<TextField>(find.byType(TextField).last);
+    expect(bodyField.controller!.text, '第一段\n\n第二段');
+    expect(bodyField.controller!.selection.baseOffset, 5, reason: '第二段起始偏移');
+    expect(bodyField.controller!.selection.extentOffset, 8, reason: '第二段结束偏移');
+
+    await tester.pump(const Duration(seconds: 3));
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('日历概览可按分类筛选', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _FakeRepository();
+    final now = DateTime.now();
+    repository.entries.addAll([
+      Entry(
+        id: 'e-study',
+        title: '学习条目',
+        body: '内容',
+        category: '学习',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+      Entry(
+        id: 'e-work',
+        title: '工作条目',
+        body: '内容',
+        category: '工作',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    ]);
+    repository.categories.addAll(['学习', '工作']);
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byIcon(Icons.calendar_month_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.textContaining('本月 2 条'), findsOneWidget);
+    expect(find.text('学习条目'), findsOneWidget);
+    expect(find.text('工作条目'), findsOneWidget);
+
+    await tester.tap(find.text('学习').first);
+    await tester.pump();
+    expect(find.textContaining('本月 1 条'), findsOneWidget);
+    expect(find.text('学习条目'), findsOneWidget);
+    expect(find.text('工作条目'), findsNothing);
+
+    await tester.tap(find.text('全部'));
+    await tester.pump();
+    expect(find.textContaining('本月 2 条'), findsOneWidget);
+    expect(find.text('工作条目'), findsOneWidget);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('我的页可以切换浅色与深色主题', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    repository.entries.add(
+      Entry(
+        id: 'e1',
+        title: '主题测试',
+        body: '# 标题\n\n正文段落',
+        category: '学习',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: DateTime(2026, 12, 20, 9),
+        updatedAt: DateTime(2026, 12, 20, 9),
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      Theme.of(tester.element(find.byType(Scaffold).first)).brightness,
+      Brightness.light,
+    );
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(find.text('主题'), findsOneWidget);
+    expect(find.text('跟随系统'), findsOneWidget);
+
+    await tester.tap(find.text('主题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+
+    expect(settings.themeMode, ThemeMode.dark);
+    expect(AppColors.palette, AppPalette.dark);
+    expect(
+      Theme.of(tester.element(find.text('主题'))).brightness,
+      Brightness.dark,
+    );
+    expect(find.text('深色'), findsOneWidget, reason: '主题行应显示当前模式');
+
+    await tester.tap(find.byIcon(Icons.article_outlined).last);
+    await tester.pumpAndSettle();
+    expect(find.text('主题测试'), findsOneWidget);
+    final card = tester.element(find.text('主题测试'));
+    expect(Theme.of(card).scaffoldBackgroundColor, AppPalette.dark.paper);
 
     entries.dispose();
     settings.dispose();

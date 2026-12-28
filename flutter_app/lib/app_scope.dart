@@ -8,17 +8,20 @@ import 'state/session_controller.dart';
 import 'state/settings_controller.dart';
 import 'state/update_controller.dart';
 
-class AppScope extends InheritedNotifier<SessionController> {
-  const AppScope({
+class AppScope extends InheritedNotifier<Listenable> {
+  AppScope({
     super.key,
     required SessionController session,
     required this.settings,
     required this.drafts,
     required this.updates,
     required super.child,
-  }) : super(notifier: session);
+  }) : _session = session,
+       super(notifier: Listenable.merge([session, settings]));
 
-  SessionController get session => notifier!;
+  final SessionController _session;
+
+  SessionController get session => _session;
   EntriesController get entries => session.entries;
   FilesController get files => session.files;
   EntryRepository get repository => session.repository;

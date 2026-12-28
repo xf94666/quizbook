@@ -18,3 +18,4 @@
 - 用户提出新需求、新功能或改造时，先读取 `.agents/skills/feature-delivery/SKILL.md`，按“主代理需求分析→规划者方案设计与拆解→执行子代理实现+监督者巡检→独立测试者验收→主代理最终整理验收”推进，进度实时写入进度窗口。
 - 验证默认生效：任何改动开工即按 `.agents/skills/verify-quizbook/checklists.md` 的「任务类型 → 必测矩阵」与「回归哨兵」执行固定验证，无需用户手动调用 `verify-quizbook`；新发现问题或复发的老问题必须按该文件的「新问题回写规则」回写哨兵/测试/配方后再提交。
 - 执行 shell 命令、构建、测试、ADB 或 Git 操作前先阅读 `docs/command-failure-playbook.md`，按「执行前检查清单」和「高频错误速查表」规避常见失败；遇到新错误时把现象、根因和处理补回该文档。
+- Android 真机安装统一走 `pwsh -NoProfile -File flutter_app/scripts/install_android.ps1`：它定位 adb、把小米/HyperOS 的 `adb_install_need_confirm` 置 0、`adb install -r`、校验 `installerPackageName=null`、启动并查崩溃。不要用文件管理器点 APK，也不要用 `am start` 触发安装页——那两种方式一定弹「允许安装」并卡住等人工点击，事后还会被误当成「USB 调试没生效」。

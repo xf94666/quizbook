@@ -22,18 +22,28 @@ class LiveMarkdownEditor extends StatefulWidget {
     this.onActiveEditorChanged,
     this.resolveLocalImage,
     this.onBeforeStructureChange,
+    this.onSelectAll,
+    this.onSelectRange,
   });
 
   final TextEditingController controller;
   final ActiveEditorChanged? onActiveEditorChanged;
   final LocalImageResolver? resolveLocalImage;
   final VoidCallback? onBeforeStructureChange;
+  /// 按 Ctrl+A 时回调，由宿主改成整篇全选；为空时保持单块默认全选。
+  final VoidCallback? onSelectAll;
+
+  /// 长按某个渲染块时回调，参数是该块在整篇正文中的 [start, end) 偏移；
+  /// 宿主据此切到原文模式并设好选区，用户继续拖动就能跨行选择、复制或剪切。
+  final void Function(int start, int end)? onSelectRange;
 
   @override
   State<LiveMarkdownEditor> createState() => LiveMarkdownEditorState();
 }
 
 class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
+  static const double _minBlockHeight = 28;
+
   final TextEditingController _activeController = TextEditingController();
   final FocusNode _activeFocus = FocusNode();
   final GlobalKey _activeEditorKey = GlobalKey();
@@ -245,10 +255,60 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
 
   String _plainContent(String type, String raw) {
     if (type == 'task') return taskContent(raw);
+    if (type == 'heading') {
+      return raw.replaceFirst(RegExp(r'^\s{0,3}#{1,6}\s*'), '');
+    }
     if (type == 'bullet') return raw.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
     if (type == 'ordered') return raw.replaceFirst(RegExp(r'^\s*\d+\.\s+'), '');
     if (type == 'quote') return raw.replaceFirst(RegExp(r'^\s{0,3}>\s?'), '');
     return raw;
+  }
+
+  /// 只有标记没有正文的块（如 `# `、`## `、`- `、`1. `、`> `）。
+  /// 这类块直接交给 Markdown 渲染会变成 0 高度（标题完全不可见、点不到），
+  /// 所以在渲染态保留标记本身，并给一个最小高度。
+  bool _isMarkerOnly(MarkdownBlock block) {
+    if (block.isAtomic) return false;
+    if (block.type == 'paragraph' || block.type == 'task') return false;
+    if (block.raw.trim().isEmpty) return false;
+    return _plainContent(block.type, block.raw).trim().isEmpty;
+  }
+
+  Widget _tapToEdit(int index, Widget child) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _activate(index),
+      onLongPress: widget.onSelectRange == null
+          ? null
+          : () => _requestSelection(index),
+      child: child,
+    );
+  }
+
+  /// 第 [index] 块在整篇正文里的起始偏移（块之间用 `\n` 拼接）。
+  int _blockStartOffset(int index) {
+    var offset = 0;
+    for (var i = 0; i < index && i < _blocks.length; i++) {
+      offset += _blocks[i].raw.length + 1;
+    }
+    return offset;
+  }
+
+  /// 长按渲染块：把该块的正文区间交给宿主去设选区（宿主通常切到原文模式）。
+  void _requestSelection(int index) {
+    final onSelectRange = widget.onSelectRange;
+    if (onSelectRange == null) return;
+    if (index < 0 || index >= _blocks.length) return;
+    final start = _blockStartOffset(index);
+    final raw = _blocks[index].raw;
+    onSelectRange(start, raw.isEmpty ? start : start + raw.length);
+  }
+
+  Widget _renderedBlock(Widget child) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _minBlockHeight),
+      child: Align(alignment: Alignment.centerLeft, child: child),
+    );
   }
 
   void _activate(int index) {
@@ -356,7 +416,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
             maxLines: null,
             minLines: 1,
             keyboardType: TextInputType.multiline,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               height: 1.75,
               color: AppColors.ink,
@@ -398,30 +458,51 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
           ),
           const SizedBox(width: 4),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _activate(index),
-              child: MarkdownView(
-                data: taskContent(block.raw).isEmpty
-                    ? ' '
-                    : taskContent(block.raw),
-                selectable: false,
-                compact: true,
-                resolveLocalImage: widget.resolveLocalImage,
+            child: _tapToEdit(
+              index,
+              _renderedBlock(
+                MarkdownView(
+                  data: taskContent(block.raw).isEmpty
+                      ? ' '
+                      : taskContent(block.raw),
+                  selectable: false,
+                  compact: true,
+                  resolveLocalImage: widget.resolveLocalImage,
+                ),
               ),
             ),
           ),
         ],
       );
+    } else if (_isMarkerOnly(block)) {
+      content = _tapToEdit(
+        index,
+        _renderedBlock(
+          Text(
+            block.raw.trimRight(),
+            style: TextStyle(
+              fontSize: 16,
+              height: 1.75,
+              color: AppColors.muted,
+            ),
+          ),
+        ),
+      );
+    } else if (block.raw.trim().isEmpty) {
+      content = _tapToEdit(
+        index,
+        const SizedBox(height: _minBlockHeight, width: double.infinity),
+      );
     } else {
-      content = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _activate(index),
-        child: MarkdownView(
-          data: block.raw.isEmpty ? ' ' : block.raw,
-          selectable: false,
-          compact: true,
-          resolveLocalImage: widget.resolveLocalImage,
+      content = _tapToEdit(
+        index,
+        _renderedBlock(
+          MarkdownView(
+            data: block.raw,
+            selectable: false,
+            compact: true,
+            resolveLocalImage: widget.resolveLocalImage,
+          ),
         ),
       );
     }
@@ -436,18 +517,35 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final onSelectAll = widget.onSelectAll;
+    final Widget body = _buildBody();
+    if (onSelectAll == null) return body;
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        SelectAllTextIntent: CallbackAction<SelectAllTextIntent>(
+          onInvoke: (intent) {
+            onSelectAll();
+            return null;
+          },
+        ),
+      },
+      child: body,
+    );
+  }
+
+  Widget _buildBody() {
     if (_blocks.isEmpty) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _addBlock,
-        child: const SizedBox.expand(
+        child: SizedBox.expand(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 14, 20, 30),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
             child: Align(
               alignment: Alignment.topLeft,
               child: Text(
                 '用 Markdown 写点什么…',
-                style: TextStyle(fontSize: 16, color: Color(0xFF9AAAB5)),
+                style: TextStyle(fontSize: 16, color: AppColors.muted),
               ),
             ),
           ),
@@ -651,7 +749,7 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
               focusedBorder: InputBorder.none,
               filled: false,
               hintText: header ? '列名' : '内容',
-              hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
+              hintStyle: TextStyle(fontSize: 13, color: AppColors.muted),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 8,
                 vertical: 7,
@@ -676,7 +774,7 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
         height: 28,
         alignment: Alignment.center,
         color: AppColors.paper,
-        child: const Icon(
+        child: Icon(
           Icons.table_chart_outlined,
           size: 14,
           color: AppColors.muted,
@@ -897,7 +995,7 @@ class _TableBlockEditorState extends State<_TableBlockEditor> {
               height: 36,
               alignment: Alignment.center,
               color: AppColors.accentSoft,
-              child: const Icon(
+              child: Icon(
                 Icons.view_column_outlined,
                 size: 14,
                 color: AppColors.muted,

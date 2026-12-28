@@ -86,7 +86,7 @@ class _RunLogPageState extends State<RunLogPage> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                   children: [
-                    const Text(
+                    Text(
                       '只记录启动、账号操作和报错，不记录条目正文。'
                       '单文件超过 512 KB 时自动只保留最新部分。',
                       style: TextStyle(fontSize: 11, color: AppColors.muted),
@@ -102,7 +102,7 @@ class _RunLogPageState extends State<RunLogPage> {
                       child: SelectionArea(
                         child: Text(
                           _text.trim().isEmpty ? '还没有日志' : _text,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 11,
                             height: 1.5,

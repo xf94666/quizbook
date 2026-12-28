@@ -48,6 +48,12 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 构建后仍核对：版本与 `android/version.txt` 一致；APK 包含 `assets/server-cert.cer`；签名证书 SHA-256 与本机规范一致。
 - `android/server-cert.cer` 是内置的服务器 **TLS 公钥证书**（用于 HTTPS 证书固定），不是 APK 签名密钥。新 worktree 缺失时可从主仓库复制到 worktree 的 `android/server-cert.cer`，但不要提交它。
 
+## Flutter App（`flutter_app/`）真机安装
+
+- 安装**只用** `pwsh -NoProfile -File flutter_app/scripts/install_android.ps1`（可选 `-Apk`、`-Serial`、`-NoLaunch`、`-KeepConfirm`）。脚本会定位 adb、读并修正 `adb_install_need_confirm`、`adb install -r`、校验 `installerPackageName=null`、启动应用并检查 FATAL EXCEPTION / ANR。
+- **不要**用文件管理器点 APK，也**不要**用 `am start -a android.intent.action.VIEW -d ...apk` 触发安装。这两种都会走系统安装页，必须人工点「允许」；小米/HyperOS 上真正控制弹不弹的是 `adb_install_need_confirm`（1 = 每次弹，0 = 静默），不是「USB 调试」或「允许通过 USB 安装应用」开关。机制与实测日志见 `docs/command-failure-playbook.md` §3.4。
+- 只连到平板时，平板只能证明平板行为，不能证明手机布局。
+
 ## Windows 构建与打包
 
 - 脚本：`windows/build-install.ps1`；产物：`dist/QuizBook-Windows.zip`。

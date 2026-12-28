@@ -140,7 +140,7 @@ class _TemplateEditorPageState extends State<TemplateEditorPage> {
                   TextField(
                     controller: _titleController,
                     maxLength: 80,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       color: AppColors.ink,
@@ -181,7 +181,7 @@ class _TemplateEditorPageState extends State<TemplateEditorPage> {
                   maxLines: null,
                   minLines: null,
                   textAlignVertical: TextAlignVertical.top,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     height: 1.75,
                     color: AppColors.ink,
@@ -219,7 +219,7 @@ class _TemplateMetaPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.card,
-      shape: const StadiumBorder(side: BorderSide(color: AppColors.line)),
+      shape: StadiumBorder(side: BorderSide(color: AppColors.line)),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
@@ -232,7 +232,7 @@ class _TemplateMetaPill extends StatelessWidget {
               const SizedBox(width: 5),
               Text(
                 label,
-                style: const TextStyle(fontSize: 12, color: AppColors.ink2),
+                style: TextStyle(fontSize: 12, color: AppColors.ink2),
               ),
             ],
           ),

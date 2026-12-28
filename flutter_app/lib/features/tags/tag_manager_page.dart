@@ -100,7 +100,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
         builder: (context, _) {
           final tags = controller.tags;
           if (tags.isEmpty) {
-            return const Center(
+            return Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 30),
                 child: Text(
@@ -129,7 +129,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.local_offer_outlined,
                       size: 19,
                       color: AppColors.accent,
@@ -141,7 +141,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
                         children: [
                           Text(
                             '#$name',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                               color: AppColors.ink,
@@ -149,7 +149,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
                           ),
                           Text(
                             '$count 条',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.muted,
                             ),
@@ -165,7 +165,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
                     IconButton(
                       tooltip: '删除',
                       onPressed: () => _delete(name, count),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.delete_outline,
                         size: 18,
                         color: AppColors.danger,

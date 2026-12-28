@@ -27,14 +27,14 @@ class EntryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasTitle = entry.title.trim().isNotEmpty;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: entry.pinned ? AppColors.blueBorder : AppColors.line,
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
             color: AppColors.shadow,
             blurRadius: 18,
@@ -58,7 +58,7 @@ class EntryCard extends StatelessWidget {
                       child: Row(
                         children: [
                           if (entry.pinned) ...[
-                            const Icon(
+                            Icon(
                               Icons.push_pin,
                               size: 14,
                               color: AppColors.accentDeep,
@@ -75,7 +75,7 @@ class EntryCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       formatTime(entry.updatedAt),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
@@ -109,7 +109,7 @@ class EntryCard extends StatelessWidget {
                     entry.snippet,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       height: 1.55,
                       color: AppColors.muted,
@@ -136,7 +136,7 @@ class EntryCard extends StatelessWidget {
                       else
                         const Spacer(),
                       if (entry.linkedFileIds.isNotEmpty) ...[
-                        const Icon(
+                        Icon(
                           Icons.attach_file,
                           size: 13,
                           color: AppColors.muted,
@@ -144,7 +144,7 @@ class EntryCard extends StatelessWidget {
                         const SizedBox(width: 2),
                         Text(
                           '${entry.linkedFileIds.length}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
                           ),
@@ -156,7 +156,7 @@ class EntryCard extends StatelessWidget {
                           entry.history.length == 1 && entry.history.first.first
                               ? '首次写入'
                               : '编辑 ${entry.history.length} 次',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
                           ),
@@ -190,7 +190,7 @@ class _CategoryBadge extends StatelessWidget {
         name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w500,
           color: AppColors.accentDeep,
@@ -216,7 +216,7 @@ class _TagBadge extends StatelessWidget {
       ),
       child: Text(
         '#$tag',
-        style: const TextStyle(fontSize: 10, color: AppColors.muted),
+        style: TextStyle(fontSize: 10, color: AppColors.muted),
       ),
     );
   }

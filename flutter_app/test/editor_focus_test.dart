@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -388,5 +389,35 @@ void main() {
 
     expect(controller.text, '第一行');
     _expectSingleFocusWithKeyboard(tester, reason: '删空第二行后应回到第一行');
+  });
+
+  testWidgets('即时渲染里 Ctrl+A 交给宿主做整篇全选', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final controller = TextEditingController(text: '第一行\n\n第二行');
+    addTearDown(controller.dispose);
+    var selectAll = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            onSelectAll: () => selectAll++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _activateFirstBlock(tester);
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+
+    expect(selectAll, 1);
   });
 }

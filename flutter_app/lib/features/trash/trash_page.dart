@@ -66,7 +66,7 @@ class TrashPage extends StatelessWidget {
             builder: (context, _) {
               final list = entries.trash;
               if (list.isEmpty) {
-                return const Center(
+                return Center(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Column(
@@ -124,7 +124,7 @@ class TrashPage extends StatelessWidget {
                                 entry.displayTitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.ink,

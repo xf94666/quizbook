@@ -140,6 +140,12 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-25 | 编辑页支持连续输入合并撤销、结构操作独立成步、重做分支截断；删除表格行/列或整表后可撤销恢复 | `test/edit_history_test.dart`、`test/widget_test.dart`、`test/live_markdown_editor_test.dart` | Flutter/编辑器 | 2026-12-26 撤销实现 |
 | S-26 | Android 发布默认只构建 arm64-v8a 单架构包，不含其他架构 Flutter 引擎/业务库；模拟器另用 x86_64 | `flutter_app/scripts/verify.ps1 -BuildApk` / `-BuildEmulator` 的 ABI 断言与固定 `dist/` 产物 | Flutter/Android | 2026-12-26 包体积优化 |
 | S-27 | 导出/导入/自动备份必须保留 manifest 校验与逐项校验；自动备份 ZIP 写出完整 | `test/backup_verify_test.dart`、`test/data_exporter_test.dart`、`test/legacy_importer_test.dart` | Flutter/备份 | 2026-12-26 备份与校验 |
+| S-28 | 即时渲染里只有标记没有正文的块（`# `、`## `、`- `、`1. `、`> `）在渲染态仍显示标记、有最小高度且可点击回到编辑；纯空白行原样保留不被归一成空串 | `flutter test --no-pub test/live_markdown_editor_test.dart test/markdown_blocks_test.dart` | Flutter/编辑器 | 2026-12-27 P0 反馈（空标题 `#` 消失） |
+| S-29 | 空任务块（`- [ ] `）文字区可点击进入编辑；空段落/空白块也有最小高度可点 | `test/live_markdown_editor_test.dart`（空任务块文字区可点击进入编辑） | Flutter/编辑器 | 2026-12-27 P0 反馈（空勾选框点不进去） |
+| S-30 | 编辑页保存保留置顶（及回收站等未改字段）；没有任何改动的保存不写库、不刷新 `updatedAt`、不加编辑历史；详情页重选同一分类/标签不保存 | `test/widget_test.dart`（无改动保存不刷新更新时间与历史，编辑保存保留置顶） | Flutter/数据 | 2026-12-27 P0 反馈（置顶丢失 / 只看没改进概览） |
+| S-31 | 详情页任务勾选框可点击并按出现顺序写回正文；`MarkdownView` 不传 `onToggleTask` 时仍是只读图标 | `test/markdown_view_test.dart`、`test/widget_test.dart`（详情页可点击任务勾选框并写回正文） | Flutter/渲染 | 2026-12-27 P0 反馈（查看页不能点按钮） |
+| S-32 | 即时渲染里按 Ctrl+A 交给宿主切原文模式并全选整篇（不是只选当前块） | `test/editor_focus_test.dart`、`test/widget_test.dart`（编辑页即时渲染按 Ctrl+A 切到原文并全选） | Flutter/编辑器 | 2026-12-27 P0 反馈（Ctrl+A 只选一行） |
+| S-33 | 日历概览可按分类/标签筛选，本月统计与当天列表同步过滤，「全部」可清空筛选 | `test/widget_test.dart`（日历概览可按分类筛选） | Flutter/日历 | 2026-12-27 P0 反馈（概览可过滤） |
 
 ## 4. 新问题回写规则（验证中发现的问题必须沉淀）
 

@@ -68,7 +68,8 @@ List<MarkdownBlock> splitMarkdownBlocks(String source) {
   while (i < lines.length) {
     final line = lines[i];
     if (line.trim().isEmpty) {
-      blocks.add(const MarkdownBlock(raw: '', type: 'paragraph'));
+      // 纯空白行原样保留（只有真正空行才是空串），否则用空格排版的缩进/空行会被吞掉。
+      blocks.add(MarkdownBlock(raw: line, type: 'paragraph'));
       i++;
       continue;
     }
@@ -172,6 +173,26 @@ String toggleTaskRaw(String raw, bool checked) {
     match.end,
     '${match.group(1)}${checked ? 'x' : ' '}]',
   );
+}
+
+/// 切换正文里第 [index] 个任务项（按渲染顺序）的勾选状态；找不到返回 null。
+String? toggleTaskAtIndex(String source, int index, bool checked) {
+  if (index < 0) return null;
+  final blocks = splitMarkdownBlocks(source);
+  var seen = 0;
+  for (var i = 0; i < blocks.length; i++) {
+    final block = blocks[i];
+    if (block.type != 'task') continue;
+    if (seen == index) {
+      blocks[i] = MarkdownBlock(
+        raw: toggleTaskRaw(block.raw, checked),
+        type: 'task',
+      );
+      return joinMarkdownBlocks(blocks);
+    }
+    seen++;
+  }
+  return null;
 }
 
 /// 当前块按回车后，新块应继承的前缀。

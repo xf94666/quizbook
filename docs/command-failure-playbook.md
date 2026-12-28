@@ -114,6 +114,7 @@
 - [ ] `INSTALL_FAILED_USER_RESTRICTED`：在手机上允许 USB 安装/确认弹窗，或改用模拟器。
 - [ ] `INSTALL_FAILED_UPDATE_INCOMPATIBLE`：已安装包与当前 APK 签名不一致。**不要为了装上就静默卸载用户数据**；应使用原始 keystore 重新构建，或先备份并与用户确认后再卸载。
 - [ ] 模拟器内 `ping` 不通不代表服务不可达；测试本机服务优先用 `adb reverse tcp:<port> tcp:<port>` 后访问 `127.0.0.1:<port>`。
+- [ ] 小米/HyperOS 上 `adb install` 弹「允许安装」时，先查 `adb shell settings get global adb_install_need_confirm`（1=每次弹，0=静默），**不要先去怀疑 USB 调试开关**；机制与实测见 3.4。
 
 ---
 
@@ -129,6 +130,8 @@
 | `adb: more than one device/emulator` | 同时连接了真机和模拟器 | 所有命令加 `-s <serial>` |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | APK 签名与已安装版本不一致 | 用原始签名 keystore 重打；不要静默卸载用户数据 |
 | `INSTALL_FAILED_USER_RESTRICTED` | 手机禁止 USB 安装/未确认 | 手机上允许安装，或改用模拟器 |
+| `adb install` 弹出「允许安装」，但已开 USB 调试 +「通过 USB 安装应用」 | 小米/HyperOS 的 `adb_install_need_confirm=1`；这两个开关只放行权限，不控制确认页 | 查 `adb shell settings get global adb_install_need_confirm` 并置 0，见 3.4 |
+| `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`（开关已是 0、包签名也对） | 流式安装（`install -r` / `install -t -r`）被小米安全中心判定成用户取消 | 改 `adb install --no-streaming -r`（先 push 再 `pm install`），实测 1.4s 成功；`flutter test/drive` 内部走流式安装，同样会卡在这里 |
 | `cat: .../PortableGit/sdcard/window.xml` | Git Bash 把设备路径当成 Windows 路径 | 加 `MSYS_NO_PATHCONV=1`；用 `adb exec-out cat /sdcard/...` 或 `adb pull` |
 | `adb: command not found` | PATH 没有 platform-tools | 用 `$ANDROID_HOME/platform-tools/adb.exe` 或显式加入 PATH |
 | `Building with plugins ...` 后接 `Developer Mode` | 同 symlink 问题 | 开 Developer Mode 后重跑 |
@@ -210,6 +213,31 @@
 
 **处理**：见 1.8 与速查表。尤其注意：**签名不一致时不要静默卸载旧包**，这会清掉用户数据；必须用原 keystore 重打或先备份并得到用户确认。
 
+**adb install 弹「允许安装」的真实机制（2026-12-27 实测：小米平板 23043RP34C / Android 14）**
+
+用户已开「USB 调试」和「允许通过 USB 安装应用」仍然弹窗，是因为这两个开关只负责**允许 adb 把安装请求递给系统**，管不到后面会不会再弹确认页。
+
+- 小米/HyperOS 上决定弹不弹的是 `adb_install_need_confirm`：
+  ```powershell
+  & "$env:ANDROID_HOME\platform-tools\adb.exe" shell settings get global adb_install_need_confirm   # 1 = 每次弹，0 = 静默
+  ```
+- 不管是 1 还是 0，`pm` 都会在安装流程里走 `PackageManagerServiceImpl.verifyInstallFromShell` → `PmInjector.installVerify`，拉起 `com.miui.securitycenter/com.miui.permcenter.install.AdbInstallActivity`：
+  - 为 **1**：这个 Activity 真正显示，停在「允许/拒绝」等你点，装不上就是等在这。
+  - 为 **0**：Activity 照样被拉起，但立刻自行结束，屏幕上看不到，`adb install` 直接返回 `Success`。
+- 实测证据（`adb_install_need_confirm=0`，一次 `adb install -r` 耗时 1.74s）：
+  ```
+  ActivityTaskManager: START ... cmp=com.miui.securitycenter/com.miui.permcenter.install.AdbInstallActivity ... callingPackage pm
+  D PackageInstallerSession: Marking session 2139224769 as applied
+  ```
+  同一时间段 `dumpsys window` 的前台焦点没有变化，说明确认页确实没有显示出来。
+- 另外两个相关开关是安装校验：`verifier_verify_adb_installs`、`package_verifier_enable`。三者都为 0 才是完整静默。
+- 用户点一次「允许」只放行当次，**不会把开关改成永久**；要长期静默得改 `adb_install_need_confirm`（adb shell 有写权限），或者干脆别用文件管理器点 APK。
+- 判断这次到底是 adb 装还是文件管理器装：
+  ```powershell
+  & "$env:ANDROID_HOME\platform-tools\adb.exe" shell dumpsys package com.quizbook.shijian | Select-String installerPackageName
+  ```
+  `null` = adb/shell 直接安装；带包名（如 `com.miui.packageinstaller`、`com.android.documentsui`）= 从文件管理器或商店点开的，那一定会走系统安装页。
+
 ### 3.5 超时/挂起（15 次）
 
 典型：全量测试 600s、组件测试 120s 超时、`git push` 180s、`git credential fill` 60/120s、`start "" exe` 60s、`du -sh *` 120s、`rm -rf build` 60s、`template_flow_test` 300s。
@@ -254,6 +282,13 @@
 - `win32_window.cpp` 编码 → C4819，随后 C2220 把警告当错误。
 
 **处理**：构建日志完整落盘再检索；不要用 `| tail -3` 隐藏第一条根因；Windows C++ 文件统一 UTF-8。
+
+### 3.8.1 Release 构建报找不到 `IntegrationTestPlugin`（2026-12-28）
+
+- 现象：`flutter build apk --release` 在 `:app:compileReleaseJavaWithJavac` 失败，`GeneratedPluginRegistrant.java:24` 找不到 `dev.flutter.plugins.integration_test.IntegrationTestPlugin`。
+- 根因：`flutter_app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java` 是 `.gitignore` 的生成文件；跑过 `flutter test integration_test` 后它被写成含 `integration_test` 的 debug 版本，而 Flutter 3.50 在 release 构建时发现文件存在就不再重建。
+- 处理：把该文件改写成只注册 release 依赖（filepicker / jni / jni_flutter / open_filex / package_info_plus / shared_preferences / sqflite / url_launcher），**不要直接删掉了事**——文件缺失时 Flutter 3.50 不会自动重建，打出来的 APK 没有插件注册，启动即闪退（崩溃栈 `libdartjni.so FindClassUnchecked`）。
+- 判断方法：`adb logcat -b crash -d` 出现 `FindClassUnchecked` / 启动后前台立刻回到桌面，基本就是缺注册文件。
 
 ### 3.9 脚本/数据/校验杂项（4 次）
 

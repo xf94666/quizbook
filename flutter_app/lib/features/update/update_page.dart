@@ -137,11 +137,11 @@ class _VersionCard extends StatelessWidget {
           Container(
             width: 44,
             height: 44,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.accentSoft,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.auto_stories_outlined,
               color: AppColors.accentDeep,
             ),
@@ -151,7 +151,7 @@ class _VersionCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '拾笺',
                   style: TextStyle(
                     fontSize: 15,
@@ -163,7 +163,7 @@ class _VersionCard extends StatelessWidget {
                 Text(
                   '当前 ${update.currentVersion}'
                   '${update.currentBuild.isEmpty ? '' : ' · ${update.currentBuild}'}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               ],
             ),
@@ -177,7 +177,7 @@ class _VersionCard extends StatelessWidget {
               ),
               child: Text(
                 '有新版本',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   color: AppColors.amber,
@@ -218,7 +218,7 @@ class _UpdateCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.system_update_alt,
                 size: 19,
                 color: AppColors.accentDeep,
@@ -227,7 +227,7 @@ class _UpdateCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '发现 ${release.version}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
@@ -236,7 +236,7 @@ class _UpdateCard extends StatelessWidget {
               ),
               Text(
                 release.tag,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ),
@@ -247,7 +247,7 @@ class _UpdateCard extends StatelessWidget {
               child: SingleChildScrollView(
                 child: Text(
                   release.notes,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     height: 1.6,
                     color: AppColors.ink2,
@@ -269,7 +269,7 @@ class _UpdateCard extends StatelessWidget {
               update.progress > 0
                   ? '正在下载 ${(update.progress * 100).toStringAsFixed(0)}%'
                   : '正在连接…',
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
             ),
           ] else if (downloaded)
             SizedBox(
@@ -282,7 +282,7 @@ class _UpdateCard extends StatelessWidget {
                   minimumSize: const Size.fromHeight(46),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: AppColors.blueBorder),
+                    side: BorderSide(color: AppColors.blueBorder),
                   ),
                 ),
                 onPressed: update.openDownloaded,
@@ -312,7 +312,7 @@ class _UpdateCard extends StatelessWidget {
                   minimumSize: const Size.fromHeight(46),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: AppColors.blueBorder),
+                    side: BorderSide(color: AppColors.blueBorder),
                   ),
                 ),
                 onPressed: asset == null ? null : update.download,
@@ -339,7 +339,7 @@ class _UpdateCard extends StatelessWidget {
             const SizedBox(height: 9),
             Text(
               update.error!,
-              style: const TextStyle(fontSize: 11, color: AppColors.danger),
+              style: TextStyle(fontSize: 11, color: AppColors.danger),
             ),
           ],
         ],
@@ -382,7 +382,7 @@ class _StatusCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -391,7 +391,7 @@ class _StatusCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   text,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     height: 1.5,
                     color: AppColors.muted,
@@ -428,7 +428,7 @@ class _Note extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 height: 1.55,
                 color: AppColors.accentDeep,

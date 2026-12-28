@@ -8,6 +8,7 @@ import '../../data/models/library_file.dart';
 import '../../widgets/markdown_view.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../editor/entry_editor_page.dart';
+import '../editor/markdown_blocks.dart';
 import '../nearby/nearby_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -78,15 +79,49 @@ class _DetailBody extends StatelessWidget {
       selected: entry.category,
     );
     if (selected == null || !context.mounted) return;
+    if (selected == entry.category) return;
     await _saveCategory(context, selected);
   }
 
   Future<void> _pickTags(BuildContext context) async {
     final result = await showTagPicker(context, selected: entry.tags.toSet());
     if (result == null || !context.mounted) return;
+    final next = result.toList()..sort();
+    if (_sameTags(next, entry.tags)) return;
     final entries = AppScope.of(context).entries;
     await entries.saveEntry(
-      entry.copyWith(tags: result.toList()..sort(), updatedAt: DateTime.now()),
+      entry.copyWith(tags: next, updatedAt: DateTime.now()),
+    );
+  }
+
+  bool _sameTags(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    final left = [...a]..sort();
+    final right = [...b]..sort();
+    for (var i = 0; i < left.length; i++) {
+      if (left[i] != right[i]) return false;
+    }
+    return true;
+  }
+
+  /// 查看页直接点任务勾选框：切换正文里第 index 个任务项并保存。
+  Future<void> _toggleTask(BuildContext context, int index, bool checked) async {
+    final next = toggleTaskAtIndex(entry.body, index, checked);
+    if (next == null || next == entry.body) return;
+    final now = DateTime.now();
+    final history = [
+      ...entry.history,
+      EntryHistory(
+        at: now,
+        delta: next.length - entry.body.length,
+        size: next.length,
+      ),
+    ];
+    if (history.length > 60) {
+      history.removeRange(0, history.length - 60);
+    }
+    await AppScope.of(context).entries.saveEntry(
+      entry.copyWith(body: next, updatedAt: now, history: history),
     );
   }
 
@@ -137,7 +172,7 @@ class _DetailBody extends StatelessWidget {
             children: [
               Text(
                 '编辑历史 · ${list.length} 次',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -145,7 +180,7 @@ class _DetailBody extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               if (list.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Text(
                     '还没有编辑历史。',
@@ -169,7 +204,7 @@ class _DetailBody extends StatelessWidget {
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           delta,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
                             color: AppColors.ink,
@@ -177,7 +212,7 @@ class _DetailBody extends StatelessWidget {
                         ),
                         subtitle: Text(
                           '${formatFullDate(item.at)} · 共 ${item.size} 字',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
                           ),
@@ -278,7 +313,7 @@ class _DetailBody extends StatelessWidget {
               const SizedBox(height: 18),
               Text(
                 entry.displayTitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 27,
                   height: 1.3,
                   fontWeight: FontWeight.w700,
@@ -290,7 +325,7 @@ class _DetailBody extends StatelessWidget {
               Row(
                 children: [
                   if (entry.pinned) ...[
-                    const Icon(
+                    Icon(
                       Icons.push_pin,
                       size: 13,
                       color: AppColors.accentDeep,
@@ -303,7 +338,7 @@ class _DetailBody extends StatelessWidget {
                       entry.history.length == 1 && entry.history.first.first
                           ? '首次写入'
                           : '编辑 ${entry.history.length} 次',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -313,7 +348,7 @@ class _DetailBody extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text(
                       '关联资料 ${entry.linkedFileIds.length} 篇',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -364,7 +399,7 @@ class _DetailBody extends StatelessWidget {
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: AppColors.line),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
@@ -388,7 +423,7 @@ class _DetailBody extends StatelessWidget {
                 const SizedBox(height: 14),
               ],
               if (entry.body.trim().isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 30),
                   child: Center(
                     child: Text(
@@ -400,7 +435,7 @@ class _DetailBody extends StatelessWidget {
               else if (raw)
                 SelectableText(
                   entry.body,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     height: 1.75,
                     color: AppColors.ink,
@@ -410,6 +445,8 @@ class _DetailBody extends StatelessWidget {
                 MarkdownView(
                   data: entry.body,
                   resolveLocalImage: files.localFile,
+                  onToggleTask: (index, checked) =>
+                      _toggleTask(context, index, checked),
                 ),
               if (entry.tags.isNotEmpty) ...[
                 const SizedBox(height: 22),
@@ -430,7 +467,7 @@ class _DetailBody extends StatelessWidget {
                           ),
                           child: Text(
                             '#$tag',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.muted,
                             ),
@@ -476,11 +513,11 @@ class _MetaPill extends StatelessWidget {
               const SizedBox(width: 5),
               Text(
                 label,
-                style: const TextStyle(fontSize: 12, color: AppColors.ink2),
+                style: TextStyle(fontSize: 12, color: AppColors.ink2),
               ),
               if (onTap != null) ...[
                 const SizedBox(width: 3),
-                const Icon(
+                Icon(
                   Icons.keyboard_arrow_down,
                   size: 15,
                   color: AppColors.muted,

@@ -59,7 +59,7 @@ class TemplateManagerPage extends StatelessWidget {
         builder: (context, _) {
           final list = templates.templates;
           if (list.isEmpty) {
-            return const Center(
+            return Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 30),
                 child: Text(
@@ -104,7 +104,7 @@ class TemplateManagerPage extends StatelessWidget {
                             children: [
                               Text(
                                 template.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.ink,
@@ -116,7 +116,7 @@ class TemplateManagerPage extends StatelessWidget {
                                   preview,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: AppColors.muted,
                                   ),
@@ -153,7 +153,7 @@ class TemplateManagerPage extends StatelessWidget {
                     IconButton(
                       tooltip: '删除',
                       onPressed: () => _delete(context, template),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.delete_outline,
                         size: 18,
                         color: AppColors.danger,
@@ -185,7 +185,7 @@ class _MiniTag extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(fontSize: 10, color: AppColors.accentDeep),
+        style: TextStyle(fontSize: 10, color: AppColors.accentDeep),
       ),
     );
   }

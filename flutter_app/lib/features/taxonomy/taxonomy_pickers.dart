@@ -35,7 +35,7 @@ Future<String?> showCategoryPicker(
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '分类',
                       style: TextStyle(
@@ -50,7 +50,7 @@ Future<String?> showCategoryPicker(
               ),
               const SizedBox(height: 8),
               if (controller.categories.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     '还没有分类，点「新建」添加。',
@@ -123,7 +123,7 @@ Future<Set<String>?> showTagPicker(
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           '标签',
                           style: TextStyle(
@@ -137,7 +137,7 @@ Future<Set<String>?> showTagPicker(
                     ],
                   ),
                   if (controller.tags.isEmpty && result.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Text(
                         '还没有标签，点「新建」添加。',
@@ -180,7 +180,7 @@ Future<Set<String>?> showTagPicker(
                         minimumSize: const Size.fromHeight(46),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: AppColors.blueBorder),
+                          side: BorderSide(color: AppColors.blueBorder),
                         ),
                       ),
                       onPressed: () => Navigator.of(sheetContext).pop(result),

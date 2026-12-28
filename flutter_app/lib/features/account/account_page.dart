@@ -182,13 +182,13 @@ class _LoggedIn extends StatelessWidget {
                 width: 50,
                 height: 50,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.accentSoft,
                   shape: BoxShape.circle,
                 ),
                 child: Text(
                   account.name.isEmpty ? '账' : account.name.characters.first,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 21,
                     fontWeight: FontWeight.w700,
                     color: AppColors.accentDeep,
@@ -202,7 +202,7 @@ class _LoggedIn extends StatelessWidget {
                   children: [
                     Text(
                       account.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
@@ -213,7 +213,7 @@ class _LoggedIn extends StatelessWidget {
                       account.server,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -221,7 +221,7 @@ class _LoggedIn extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.verified_user_outlined,
                 color: AppColors.accent,
                 size: 20,
@@ -230,7 +230,7 @@ class _LoggedIn extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        const Text(
+        Text(
           '同步指针',
           style: TextStyle(
             fontSize: 12,
@@ -287,13 +287,13 @@ class _LoggedIn extends StatelessWidget {
                 latest == null
                     ? '这个账号还没有同步记录。'
                     : '最近：${latest['deviceName'] ?? '设备'} · ${_time('${latest['at'] ?? ''}')}',
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
               if (sync.error.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
                   sync.error,
-                  style: const TextStyle(fontSize: 11, color: AppColors.danger),
+                  style: TextStyle(fontSize: 11, color: AppColors.danger),
                 ),
               ],
               const SizedBox(height: 12),
@@ -314,7 +314,7 @@ class _LoggedIn extends StatelessWidget {
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: AppColors.blueBorder),
+                          side: BorderSide(color: AppColors.blueBorder),
                         ),
                       ),
                       onPressed: busy ? null : onCommit,
@@ -324,7 +324,7 @@ class _LoggedIn extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 '服务器只比对谁更新了，不搬运正文和文件。',
                 style: TextStyle(fontSize: 10, color: AppColors.muted),
               ),
@@ -335,7 +335,7 @@ class _LoggedIn extends StatelessWidget {
         OutlinedButton(
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.danger,
-            side: const BorderSide(color: AppColors.danger),
+            side: BorderSide(color: AppColors.danger),
             minimumSize: const Size.fromHeight(44),
           ),
           onPressed: busy ? null : onLogout,
@@ -378,7 +378,7 @@ class _LoginForm extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           '登录或注册',
           style: TextStyle(
             fontSize: 25,
@@ -387,7 +387,7 @@ class _LoginForm extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           '不登录也能用，数据只在本机。登录后不同账号的数据分开保存。',
           style: TextStyle(fontSize: 12, color: AppColors.muted),
         ),
@@ -438,7 +438,7 @@ class _LoginForm extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             error,
-            style: const TextStyle(fontSize: 12, color: AppColors.danger),
+            style: TextStyle(fontSize: 12, color: AppColors.danger),
           ),
         ],
         const SizedBox(height: 18),
@@ -452,7 +452,7 @@ class _LoginForm extends StatelessWidget {
               minimumSize: const Size.fromHeight(46),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: AppColors.blueBorder),
+                side: BorderSide(color: AppColors.blueBorder),
               ),
             ),
             onPressed: busy ? null : onSubmit,

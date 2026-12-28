@@ -16,6 +16,7 @@ class MarkdownView extends StatelessWidget {
     this.selectable = true,
     this.compact = false,
     this.resolveLocalImage,
+    this.onToggleTask,
   });
 
   final String data;
@@ -23,12 +24,17 @@ class MarkdownView extends StatelessWidget {
   final bool selectable;
   final bool compact;
   final LocalImageResolver? resolveLocalImage;
+  /// 任务列表勾选框被点时回调（下标按任务项在正文中出现的顺序，从 0 开始）；
+  /// 为空时保持只读的静态图标。
+  final void Function(int index, bool checked)? onToggleTask;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final body = theme.textTheme.bodyLarge ?? const TextStyle(fontSize: 16);
     final codeBackground = AppColors.accentSoft;
+    final onToggleTask = this.onToggleTask;
+    var taskIndex = 0;
 
     return Padding(
       padding: padding,
@@ -36,6 +42,15 @@ class MarkdownView extends StatelessWidget {
         data: data,
         selectable: selectable,
         softLineBreak: true,
+        checkboxBuilder: onToggleTask == null
+            ? null
+            : (checked) {
+                final index = taskIndex++;
+                return _TaskCheckbox(
+                  checked: checked,
+                  onChanged: (value) => onToggleTask(index, value),
+                );
+              },
         imageBuilder: (uri, title, alt) {
           if (uri.scheme == 'shijian-file') {
             final id = uri.host.isNotEmpty
@@ -63,7 +78,7 @@ class MarkdownView extends StatelessWidget {
         },
         styleSheet: MarkdownStyleSheet(
           p: body.copyWith(height: 1.75, color: AppColors.ink),
-          a: const TextStyle(
+          a: TextStyle(
             color: AppColors.accentDeep,
             decoration: TextDecoration.underline,
             decorationColor: AppColors.blueBorder,
@@ -71,37 +86,37 @@ class MarkdownView extends StatelessWidget {
           em: const TextStyle(fontStyle: FontStyle.italic),
           strong: const TextStyle(fontWeight: FontWeight.w700),
           del: const TextStyle(decoration: TextDecoration.lineThrough),
-          h1: const TextStyle(
+          h1: TextStyle(
             fontSize: 25,
             height: 1.35,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
           ),
-          h2: const TextStyle(
+          h2: TextStyle(
             fontSize: 21,
             height: 1.4,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
           ),
-          h3: const TextStyle(
+          h3: TextStyle(
             fontSize: 18,
             height: 1.45,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
-          h4: const TextStyle(
+          h4: TextStyle(
             fontSize: 16,
             height: 1.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
-          h5: const TextStyle(
+          h5: TextStyle(
             fontSize: 15,
             height: 1.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
-          h6: const TextStyle(
+          h6: TextStyle(
             fontSize: 14,
             height: 1.5,
             fontWeight: FontWeight.w600,
@@ -110,7 +125,7 @@ class MarkdownView extends StatelessWidget {
           blockSpacing: compact ? 0 : 12,
           listIndent: 22,
           listBullet: body.copyWith(color: AppColors.accent),
-          code: const TextStyle(
+          code: TextStyle(
             fontFamily: 'monospace',
             fontSize: 13,
             height: 1.55,
@@ -125,32 +140,32 @@ class MarkdownView extends StatelessWidget {
           ),
           blockquote: body.copyWith(color: AppColors.muted, height: 1.65),
           blockquotePadding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-          blockquoteDecoration: const BoxDecoration(
+          blockquoteDecoration: BoxDecoration(
             color: AppColors.accentSoft,
             border: Border(
               left: BorderSide(color: AppColors.blueBorder, width: 3),
             ),
           ),
-          horizontalRuleDecoration: const BoxDecoration(
+          horizontalRuleDecoration: BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.line)),
           ),
-          tableHead: const TextStyle(
+          tableHead: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
           ),
-          tableBody: const TextStyle(fontSize: 13, color: AppColors.ink),
+          tableBody: TextStyle(fontSize: 13, color: AppColors.ink),
           tableBorder: TableBorder.all(color: AppColors.line, width: 1),
           tableCellsPadding: const EdgeInsets.symmetric(
             horizontal: 10,
             vertical: 7,
           ),
-          tableHeadCellsDecoration: const BoxDecoration(
+          tableHeadCellsDecoration: BoxDecoration(
             color: AppColors.accentSoft,
           ),
           tableColumnWidth: const IntrinsicColumnWidth(),
           tableScrollbarThumbVisibility: true,
-          checkbox: const TextStyle(color: AppColors.accent),
+          checkbox: TextStyle(color: AppColors.accent),
           img: body,
         ),
         onTapLink: (text, href, title) async {
@@ -178,18 +193,38 @@ class MarkdownView extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.image_outlined, size: 18, color: AppColors.accent),
+          Icon(Icons.image_outlined, size: 18, color: AppColors.accent),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
               label.isEmpty ? uri.toString() : '图片：$label',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 color: AppColors.accentDeep,
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TaskCheckbox extends StatelessWidget {
+  const _TaskCheckbox({required this.checked, required this.onChanged});
+
+  final bool checked;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.scale(
+      scale: 0.86,
+      child: Checkbox(
+        value: checked,
+        onChanged: (value) => onChanged(value ?? false),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
       ),
     );
   }
