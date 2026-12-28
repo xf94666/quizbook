@@ -220,7 +220,7 @@ class MarkdownToolbar extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '前 8 个显示在工具栏，其余收在这里。',
+                    '工具栏可左右滑动查看全部工具，点这里也能调整顺序。',
                     style: TextStyle(fontSize: 11, color: AppColors.muted),
                   ),
                 ],
@@ -328,7 +328,7 @@ class MarkdownToolbar extends StatelessWidget {
                     Padding(
                       padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
                       child: Text(
-                        '前 8 个显示在工具栏，其余收在“更多”里。',
+                        '工具栏可左右滑动查看全部工具。',
                         style: TextStyle(fontSize: 11, color: AppColors.muted),
                       ),
                     ),
@@ -349,7 +349,6 @@ class MarkdownToolbar extends StatelessWidget {
       listenable: settings,
       builder: (context, _) {
         final tools = _orderedTools(settings);
-        final top = tools.take(8).toList();
         return Container(
           decoration: BoxDecoration(
             color: AppColors.card,
@@ -366,7 +365,7 @@ class MarkdownToolbar extends StatelessWidget {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       children: [
-                        for (final tool in top)
+                        for (final tool in tools)
                           if (tool.id == 'heading')
                             _HeadingToolButton(
                               controller: controller,
