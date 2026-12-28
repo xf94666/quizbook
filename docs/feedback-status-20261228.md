@@ -29,13 +29,13 @@
 | 模板 | 模板编辑进的是另一套简易页面 | ✅ | PR #47（待合并）；`template_editor_page.dart` |
 | **B1** | **编辑器工具栏只显示前 8 个工具** | ✅ | 8.4.1；`markdown_toolbar.dart` 去掉 `take(8)`，15 个工具全部进横向列表（见 §B1 实施记录） |
 | **B2** | **选图时只能看到部分相册** | ✅ | 8.4.2；`photo_manager` 自建选图页 `photo_picker_page.dart`，列出 MediaStore 全部相册（平板实测 24 个）（见 §B2 第二次修正） |
-| **B3** | **详情页与编辑页同一份内容看起来不一样** | 🚧 | 8.4.1 只修了「图片」这一类：详情页图片改块级渲染，尺寸/间距与编辑页一致；列表、段落间距差异仍在（§B3）。**2026-12-28 再次反馈：预览页与编辑页渲染仍不一样**（见 §十二） |
+| **B3** | **详情页与编辑页同一份内容看起来不一样** | 🚧 | 8.4.1 只修了「图片」这一类：详情页图片改块级渲染，尺寸/间距与编辑页一致；**8.5.0 完成一档**：列表连续行合并成块、块间距统一 `MarkdownView.blockSpacing=12`、任务块直接用 `MarkdownView` 的勾选框（尺寸/基线同源）、编辑器去掉额外 10/4/0 padding（见 §十三）。剩余：空行数量保真（B4 剩余）、嵌套混合列表类型边界、标题重复 |
 | **B4** | **图片之间打多个换行，渲染后空行被吞** | 🚧 | 8.4.1 修了最严重的一半：相邻两行图片不再挤进同一段、后一张不再消失（§B4 实施记录）；「多个空行」仍按段落间距渲染，不按空行个数放大 |
 | **B5** | **图片导入不能选压缩/原图，希望默认压缩** | 🚧 | 8.5.0；`data/storage/image_processor.dart`（长边 1600、JPEG 80、小图不动、透明图铺白底），`我的 → 图片导入` 可切压缩/原图（见 §十） |
 | **B6** | **批量导入图片看不到选中顺序** | 🚧 | 8.5.0；`features/editor/image_import_page.dart` 导入确认页（序号 + 拖动排序 + 单张删除）（见 §十） |
 | **B7** | **选图时不能逐张选「原图」（微信式：默认压缩，勾了才原图）** | ⬜ | 待做，见 §十一；8.5.0 只有全局开关（我的 → 图片导入），选图页/确认页无逐张入口 |
 | **B8** | **选图时点不开大图预览（微信式）** | ⬜ | 待做，见 §十一；`photo_picker_page.dart` 点缩略图只做选中/取消 |
-| **B9** | **自动备份周期不能选（固定 24 小时一次）** | ⬜ | 待做，见 §十二；`session_controller.dart:146` 硬编码 24 小时，`backup_page.dart` 无设置入口 |
+| **B9** | **自动备份周期不能选（固定 24 小时一次）** | ✅ | 8.5.0；`SettingsController.autoBackupIntervalHours`（1/3/6/12/24，默认 24）+ 备份页「备份周期」弹窗 + 检查定时器 5 分钟 + 保留份数 `keepCountFor`（24/12/6h→5，3h→8，1h→10）+ `isDue` 判定（见 §十三，单测 `auto_backup_interval_test.dart`） |
 
 补充事实（2026-12-28 更新）：PR #47（#3/#16/#6/#7 第一步/模板/分享）已推送；B1、B2、B4 的相邻图片问题已在本分支修完并真机验证，随 **8.4.1** 一起交付。
 
@@ -262,7 +262,7 @@
 | **B5** 图片压缩 / 原图，默认压缩 | 纯本地逻辑，不依赖任何外部条件；导入链路已确认（`_pickImage()` → `files.importPaths()` → `FileStore.copyIn()` 字节级原样复制） | 新增 `data/storage/image_processor.dart`；`FilesController.importPaths()` 落盘前处理并把 `size` 改成实际落盘字节；`SettingsController` 加 `imageImportQuality`；`me_page.dart`「数据」组加入口；导入完成提示带压缩信息 | 平板导入一张 4–8 MB 的原图 → 我的/资料列表看大小是否降到几百 KB；切「原图」再导一张 → 大小不变；详情页图片正常显示 |
 | **B6** 批量导入顺序可见 / 可调 | 顺序本来就保序（`importPaths` 是 for 循环），缺的只是「让用户看见并确认」；B5 的缩略图工具可共用 | 新增导入确认页：缩略图 + 序号 + 拖动排序 + 单张删除，确认后再插入；`entry_editor_page._pickImage()` 在导入前插入这一步 | 平板一次选 5 张 → 面板序号 1–5 可见 → 拖第 5 张到第 1 位 → 插入后正文顺序与面板一致 |
 | **#13** 外部选中文字导入 | 系统分享已通（PR #47），补 intent-filter + 一个落地页即可；不涉及协议变更 | `AndroidManifest.xml` 加 `ACTION_PROCESS_TEXT` / `ACTION_SEND(text/plain)`；原生侧取 `EXTRA_PROCESS_TEXT` → MethodChannel → 新建条目草稿；再加「从剪贴板新建」入口 | 平板在别的 App 选中一段文字 → 系统菜单出现「拾笺」→ 点开进入新建条目且正文已填充 |
-| **#18** 局域网配对记忆 + 发现改造 | **本轮条件变了**：用户平板与电脑在同一局域网，电脑也装了 Flutter 版（`D:\Download\quzibook\shijian.exe`），双设备同时在场，可以做真实验收 | ① 配对记忆：`paired_peers` 持久表（peerId/name/lastHost/port/sharedSecret），配对码改设备级持久，二次 `/connect` 带 HMAC 自动建会话不弹确认；② 发现改「扫描请求→单播应答」+ 多网卡广播 + 手动 IP 兜底；③ Android 加 `MulticastLock` | 平板与电脑同时开「附近设备」→ 首次配对 → 关页面重开 → 直接连上不弹确认；平板能否列出电脑（当前反过来只能电脑发现平板）；手动 IP 兜底可用 |
+| **#18** 局域网配对记忆 + 发现改造 | **本轮条件变了**：用户平板与电脑在同一局域网，电脑也装了 Windows 版拾笺，双设备同时在场，可以做真实验收 | ① 配对记忆：`paired_peers` 持久表（peerId/name/lastHost/port/sharedSecret），配对码改设备级持久，二次 `/connect` 带 HMAC 自动建会话不弹确认；② 发现改「扫描请求→单播应答」+ 多网卡广播 + 手动 IP 兜底；③ Android 加 `MulticastLock` | 平板与电脑同时开「附近设备」→ 首次配对 → 关页面重开 → 直接连上不弹确认；平板能否列出电脑（当前反过来只能电脑发现平板）；手动 IP 兜底可用 |
 
 这四项互不冲突，但按主题拆成三个分支推进：**B5+B6 一起**（同属图片导入链路）、**#13 单独**、**#18 单独**。
 
@@ -427,3 +427,54 @@ A 档四项 →（B5+B6 一个分支 → #13 一个分支 → #18 一个分支�
 - 不算 P0：现状 24 小时一备份能用，不是坏了不能用的高频痛点，是「功能缺一个可选项」；
 - 不算 P2：改动小（3 个文件 + 一个设置项）、无外部依赖、当天可做完可验证；
 - 风险点：间隔调短后备份更频繁，每次要打包整库 ZIP，写盘与存储占用会上升，所以档位下限建议 1 小时且份数联动。
+## 十三、8.5.0 追加：B9 自动备份周期可选 + B3 一档实施记录（2026-12-28）
+
+### B9 自动备份周期可选
+
+- `lib/state/settings_controller.dart`：
+  - 新增 `autoBackupIntervalKey = 'auto_backup.v1.interval_hours'`，可选档位 `autoBackupIntervalOptions = [1, 3, 6, 12, 24]`，默认 `24`（保持原来的“每天一次”）；
+  - `normalizeAutoBackupInterval()` 把存储值归一，认不出来的值（字符串脏值、不在档位里的数字）一律回退 24；
+  - `readAutoBackupInterval(prefs)` 静态读取（`SessionController` 只有 prefs，没有 SettingsController）；
+  - 实例 getter `autoBackupIntervalHours` + `setAutoBackupIntervalHours()`（写入并 notify）；
+  - `autoBackupIntervalLabel(hours)`：24 → `每天`，其余 → `每 N 小时`。
+- `lib/data/backup/auto_backup.dart`：
+  - `AutoBackupService.keepCountFor(intervalHours)`：`(24 / hours).ceil().clamp(5, 10)` → 24/12/6h 保留 5 份、3h 保留 8 份、1h 保留 10 份；
+  - `AutoBackupService.run(..., keepCount)` 可选参数，`_prune(directory, keep)` 按传入份数清理；
+  - `AutoBackupService.isDue(last, now, intervalHours)` 纯函数：从未备份过立即到期；否则看 `now - last >= intervalHours`。
+- `lib/state/session_controller.dart`：
+  - `_maybeAutoBackup()` 用 `SettingsController.readAutoBackupInterval(_preferences)` + `AutoBackupService.isDue(...)` 判定，不再硬编码 24 小时；
+  - 检查定时器 `30 分钟 → 5 分钟`（否则选 1 小时档最坏要等 1.5 小时）；
+  - `backupNow()` 传 `keepCount: AutoBackupService.keepCountFor(hours)`。
+- `lib/features/backup/backup_page.dart`：
+  - 自动备份卡片：文案改为动态「{每天|每 N 小时}自动备份一次，保留最近 K 份。」/「… · 最近：…」；
+  - 新增「备份周期」一行（时钟图标 + 当前档位 + 右箭头），点开 `SimpleDialog` 单选 1/3/6/12/24 小时，每项下写「保留最近 K 份」；`Listenable.merge` 加入 `scope.settings` 保证切换后立即刷新。
+- 单测 `test/auto_backup_interval_test.dart`（5 项）：默认 24、切 3 小时跨启动保留且 Session 侧读到同值、非法值回退 24、`keepCountFor` 映射、`isDue` 各档判定。
+
+### B3 一档（详情页 / 编辑页渲染一致）
+
+- `lib/features/editor/markdown_blocks.dart`：
+  - 新增 `listLineType(line)`（任务 → 无序 → 有序的判定顺序，任务优先），`parseBlockType` 复用它；
+  - `splitMarkdownBlocks()`：**同类型连续的列表行合成一块**（`- a\n- b\n  - c` 一块、`- [ ] a\n- [x] b` 一块、`1. a\n2. b` 一块），类型变化或空行才断开 —— 与详情页整篇渲染成同一个 `<ul>/<ol>` 的结构一致；
+  - 新增 `toggleTaskRawAt(raw, taskIndex, checked)`：多行任务块里只切第 N 个任务项；
+  - `toggleTaskAtIndex()` 改为遍历任务块内每一行任务行计数，合并后的多行任务块也能定位到正确项。
+- `lib/widgets/markdown_view.dart`：
+  - 新增 `MarkdownView.blockSpacing = 12` 常量，样式表与编辑页共用；
+  - 删除 `compact` 参数：块间距、图片上下内边距不再因 compact 变成 0 / 4，详情页与编辑页完全同值。
+- `lib/features/editor/live_markdown_editor.dart`：
+  - 任务块不再自绘 `Row(Checkbox + taskContent)`，改为 `MarkdownView(data: block.raw, onToggleTask: ...)`，勾选框、缩进（`listIndent: 22`）、列表行距全部与详情页同源；勾选回调 `_toggleTaskAt(index, taskIndex, checked)` 用 `toggleTaskRawAt` 只改对应那一行；
+  - 去掉每块底部的 `10 / 4 / 0` 手工 padding 与 `_groupKind`，块间距统一由 `MarkdownView.blockSpacing` 提供（ListView 里相邻块之间插 `SizedBox(height: MarkdownView.blockSpacing)`）；
+  - `finishEditing()`：离开编辑时按整篇重新 `splitMarkdownBlocks` 一次，把编辑期间回车拆出来的相邻同类列表块合并回一块（结构一致才替换，避免无谓重建）。
+- 测试更新：
+  - `test/markdown_blocks_test.dart`：新增「同类型连续列表行合并成一块、类型变化或空行断开」「多行任务块按块内序号切换只改对应行」；
+  - `test/live_markdown_editor_test.dart`：原「空任务块文字区可点击进入编辑」改为「连续任务项合并成一块渲染，点文字区可编辑整块」；新增「多行任务块逐个勾选只改对应那一行」「列表块回车新增一项，离开编辑后重新合并为一块渲染」；
+  - `test/markdown_view_test.dart`：新增「渲染样式里的块间距等于对外暴露的 blockSpacing」。
+- 已知仍不一致（未在本轮做）：
+  - 空行数量：编辑页空行块是 28px 占位、详情页按 CommonMark 折叠成一次段落间距（B4 剩余，跟 B3 三档走）；
+  - `- [ ] 任务` 紧跟 `  - 子项` 这种“类型不同但有嵌套关系”的相邻行仍会拆成两块（只合并同类型）；
+  - 详情页页头用条目标题、正文里再写 `# 标题` 会重复显示（原有行为）。
+
+### 验证
+
+- `flutter analyze lib test`：0 issues。
+- `flutter test --timeout 60s`：**130 passed, 5 skipped**（5 skipped 是 `image_import_page_test.dart` 里依赖真实磁盘的用例，仍保留 skip）。
+- 真机（平板）验收 B9 备份周期弹窗与 B3 列表/任务渲染对比：待做。
