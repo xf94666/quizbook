@@ -290,6 +290,15 @@
 - 处理：把该文件改写成只注册 release 依赖（filepicker / jni / jni_flutter / open_filex / package_info_plus / shared_preferences / sqflite / url_launcher），**不要直接删掉了事**——文件缺失时 Flutter 3.50 不会自动重建，打出来的 APK 没有插件注册，启动即闪退（崩溃栈 `libdartjni.so FindClassUnchecked`）。
 - 判断方法：`adb logcat -b crash -d` 出现 `FindClassUnchecked` / 启动后前台立刻回到桌面，基本就是缺注册文件。
 
+### 3.8.2 真机 `adb shell input tap` 点了没反应（2026-12-28）
+
+- 现象：按 `adb exec-out screencap` 截图换算坐标点「我的 → 主题」，连点两次页面毫无变化，也没报错。
+- 根因：截图是等比预览（2880×1800 显示成 1200×750，系数 2.4），目测换算有 10~20px 误差；该行实际 bounds 是 `[540,995][2340,1113]`，换算后 y=1111 距下沿只剩 2px，误差一偏就落到行外。列表滚动后同一行整体平移，旧坐标全部失效。
+- 处理：交互前先取真实坐标，不要目测——
+  - `adb shell uiautomator dump /sdcard/ui.xml` → `adb pull /sdcard/ui.xml`
+  - Flutter 的文字在 `content-desc` 里（`text` 常为空），换行是 `&#10;`；取 `bounds="[x1,y1][x2,y2]"` 的中心点再做 tap。
+- 判断方法：点完 dump 一次，若节点树没出现弹窗/新页面节点，就是没点中，别重复盲点同一个坐标。
+
 ### 3.9 脚本/数据/校验杂项（4 次）
 
 - 工具超时参数超过 1200 被拒绝。
