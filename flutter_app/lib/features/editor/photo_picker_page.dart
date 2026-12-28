@@ -71,6 +71,13 @@ class _PhotoPickerPageState extends State<PhotoPickerPage> {
       final albums = await PhotoManager.getAssetPathList(
         type: RequestType.image,
         onlyAll: false,
+        // 必须带上排序：不传 filterOption 时底层不会生成 ORDER BY，
+        // MediaStore 按主键升序返回，就成了「最旧的排最前」，新图要一直往下翻。
+        filterOption: FilterOptionGroup(
+          orders: const [
+            OrderOption(type: OrderOptionType.createDate, asc: false),
+          ],
+        ),
       );
       final nonEmpty = <AssetPathEntity>[];
       final counts = <String, int>{};
