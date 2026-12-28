@@ -1,5 +1,5 @@
 ﻿#define MyAppName "拾笺"
-#define MyAppVersion "8.4.2"
+#define MyAppVersion "8.5.0"
 #define MyAppPublisher "QuizBook"
 #define MyAppExeName "shijian.exe"
 
@@ -16,7 +16,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\dist\8.4.2
-OutputBaseFilename=QuizBook-8.4.2-Windows-Setup
+OutputBaseFilename=QuizBook-8.5.0-Windows-Setup
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -25,7 +25,7 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=yes
-VersionInfoVersion=8.4.2.0
+VersionInfoVersion=8.5.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} 安装程序
 VersionInfoCompany={#MyAppPublisher}
