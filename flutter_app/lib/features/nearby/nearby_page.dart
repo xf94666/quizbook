@@ -11,9 +11,12 @@ import '../../data/share/entry_share.dart';
 import 'lan_controller.dart';
 
 class NearbyPage extends StatefulWidget {
-  const NearbyPage({super.key, this.shareEntry});
+  const NearbyPage({super.key, this.shareEntry, this.shareEntries});
 
   final Entry? shareEntry;
+
+  /// 多选分享时传这一组；与 [shareEntry] 二选一，都不传就是纯「附近设备」页。
+  final List<Entry>? shareEntries;
 
   @override
   State<NearbyPage> createState() => _NearbyPageState();
@@ -23,6 +26,14 @@ class _NearbyPageState extends State<NearbyPage> {
   LanController? _lan;
   bool _started = false;
   bool _sendingEntry = false;
+
+  /// 需要发送的条目（0/1/N 条统一走这里）。
+  List<Entry> get _entries {
+    final list = widget.shareEntries;
+    if (list != null) return list;
+    final single = widget.shareEntry;
+    return single == null ? const <Entry>[] : <Entry>[single];
+  }
 
   @override
   void didChangeDependencies() {
@@ -197,35 +208,42 @@ class _NearbyPageState extends State<NearbyPage> {
 
   Future<void> _sendEntry() async {
     final lan = _lan;
-    final entry = widget.shareEntry;
-    if (lan == null || entry == null || _sendingEntry) return;
+    final entries = _entries;
+    if (lan == null || entries.isEmpty || _sendingEntry) return;
     setState(() => _sendingEntry = true);
-    File? temporary;
+    final temporaries = <File>[];
     try {
-      temporary = await EntrySharePayload.writeTempFile(entry);
-      final size = await temporary.length();
-      final error = await lan.sendFiles([
-        LanFileInfo(
-          path: temporary.path,
-          name: p.basename(temporary.path),
-          size: size,
-        ),
-      ]);
+      final files = <LanFileInfo>[];
+      for (final entry in entries) {
+        final temporary = await EntrySharePayload.writeTempFile(entry);
+        temporaries.add(temporary);
+        files.add(
+          LanFileInfo(
+            path: temporary.path,
+            name: p.basename(temporary.path),
+            size: await temporary.length(),
+          ),
+        );
+      }
+      final error = await lan.sendFiles(files);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error ?? '已发送「${entry.displayTitle}」')),
-      );
+      final label = entries.length == 1
+          ? '「${entries.first.displayTitle}」'
+          : '${entries.length} 条条目';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error ?? '已发送$label')));
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('分享失败：$error')));
       }
     } finally {
-      try {
-        if (temporary != null && await temporary.exists()) {
-          await temporary.delete();
-        }
-      } catch (_) {}
+      for (final temporary in temporaries) {
+        try {
+          if (await temporary.exists()) await temporary.delete();
+        } catch (_) {}
+      }
       if (mounted) setState(() => _sendingEntry = false);
     }
   }
@@ -241,7 +259,7 @@ class _NearbyPageState extends State<NearbyPage> {
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back),
         ),
-        title: Text(widget.shareEntry == null ? '附近设备' : '分享条目'),
+        title: Text(_entries.isEmpty ? '附近设备' : '分享条目'),
         actions: [
           IconButton(
             tooltip: '重新发现',
@@ -261,8 +279,17 @@ class _NearbyPageState extends State<NearbyPage> {
                     return ListView(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
                       children: [
-                        if (widget.shareEntry != null) ...[
-                          _ShareEntryCard(entry: widget.shareEntry!),
+                        if (_entries.length == 1) ...[
+                          _ShareEntryCard(entry: _entries.first),
+                          const SizedBox(height: 12),
+                        ] else if (_entries.isNotEmpty) ...[
+                          _Notice(
+                            icon: Icons.layers_outlined,
+                            color: AppColors.accent,
+                            text: '本次一起发送 ${_entries.length} 条条目：'
+                                '${_entries.take(3).map((e) => e.displayTitle).join('、')}'
+                                '${_entries.length > 3 ? ' 等' : ''}',
+                          ),
                           const SizedBox(height: 12),
                         ],
                         _LocalCard(name: lan.deviceName, code: lan.pairingCode),
@@ -332,7 +359,11 @@ class _NearbyPageState extends State<NearbyPage> {
                             progress: lan.progress,
                             status: lan.status,
                             onSend: _send,
-                            entryTitle: widget.shareEntry?.displayTitle,
+                            entryTitle: _entries.isEmpty
+                                ? null
+                                : (_entries.length == 1
+                                      ? _entries.first.displayTitle
+                                      : '${_entries.length} 条条目'),
                             onSendEntry: _sendEntry,
                             sendingEntry: _sendingEntry,
                             onDisconnect: lan.disconnect,

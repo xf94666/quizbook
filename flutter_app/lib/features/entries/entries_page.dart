@@ -7,7 +7,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../state/entries_controller.dart';
 import '../editor/entry_editor_page.dart';
-import '../nearby/nearby_page.dart';
+import '../share/share_page.dart';
 import 'entry_card.dart';
 import 'entry_detail_page.dart';
 import 'filter_sheet.dart';
@@ -45,7 +45,9 @@ class _EntriesPageState extends State<EntriesPage> {
 
   void _share(Entry entry) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => NearbyPage(shareEntry: entry)),
+      MaterialPageRoute<void>(
+        builder: (_) => SharePage(initialEntryId: entry.id),
+      ),
     );
   }
 

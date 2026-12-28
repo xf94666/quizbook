@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -16,7 +18,7 @@ import 'edit_history.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
-import '../nearby/nearby_page.dart';
+import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryEditorPage extends StatefulWidget {
@@ -359,7 +361,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       updatedAt: DateTime.now(),
     );
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => NearbyPage(shareEntry: entry)),
+      MaterialPageRoute<void>(
+        builder: (_) => SharePage(initialEntryId: entry.id),
+      ),
     );
   }
 
@@ -544,20 +548,18 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     });
   }
 
-  String _imageAlt(String name) {
-    final clean = name
-        .replaceAll('[', '（')
-        .replaceAll(']', '）')
-        .replaceAll(RegExp(r'[\r\n]+'), ' ')
-        .trim();
-    return clean.isEmpty ? '图片' : clean;
-  }
-
   Future<void> _pickImage() async {
     List<String> paths;
     try {
-      final picked = await FilePicker.pickFiles(type: FileType.image);
-      paths = picked.map((file) => file.path).whereType<String>().toList();
+      if (Platform.isAndroid) {
+        // Android 13+ 走系统 Photo Picker：界面本身带相册切换，能看到全部相册，
+        // 且不需要相册权限；Android 12 及以下由插件回退到文件选择器。
+        final picked = await ImagePicker().pickMultiImage();
+        paths = picked.map((file) => file.path).toList();
+      } else {
+        final picked = await FilePicker.pickFiles(type: FileType.image);
+        paths = picked.map((file) => file.path).whereType<String>().toList();
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -573,11 +575,14 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           .showSnackBar(const SnackBar(content: Text('图片导入失败')));
       return;
     }
-    final snippets = imported
-        .map((file) => '![${_imageAlt(file.name)}](shijian-file://${file.id})')
-        .toList();
+    final snippets = [
+      for (var i = 0; i < imported.length; i++)
+        '![${imported.length > 1 ? '图片 ${i + 1}' : '图片'}]'
+            '(shijian-file://${imported[i].id})',
+    ];
     final controller = _sourceMode ? _bodyController : _activeBodyController;
-    MarkdownEditing.block(controller, snippets.join('\n'));
+    // 每张图片各占一段，避免连续两行图片被当成同一段落后互相挤掉。
+    MarkdownEditing.block(controller, snippets.join('\n\n'));
     if (_sourceMode) {
       _bodyFocus.requestFocus();
       setState(() {});
@@ -982,15 +987,19 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 if (value == 'share') _share();
               },
             ),
-            IconButton(
-              tooltip: _sourceMode ? '渲染' : '原文',
+            TextButton.icon(
               onPressed: () => setState(() {
                 _sourceMode = !_sourceMode;
                 _liveEditing = false;
                 _activeBodyController = _bodyController;
                 _activeBodyFocus = _bodyFocus;
               }),
-              icon: Icon(_sourceMode ? Icons.visibility_outlined : Icons.code),
+              icon: Icon(
+                _sourceMode ? Icons.visibility_outlined : Icons.code,
+                size: 18,
+              ),
+              label: Text(_sourceMode ? '渲染' : '原文'),
+              style: TextButton.styleFrom(foregroundColor: AppColors.ink2),
             ),
             TextButton(
               onPressed: _saving ? null : _save,

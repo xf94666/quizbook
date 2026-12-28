@@ -58,6 +58,14 @@ android {
             }
         }
     }
+
+    lint {
+        // AGP 自带 lint 在分析部分依赖（如 image_picker 的 ExifDataCopier.java）时自身会崩
+        // （NoSuchMethodError: JavaDocParser.parseDataItem），这里不让它阻塞 release 构建；
+        // Dart 侧的静态检查仍由 `flutter analyze` 负责。
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {

@@ -19,6 +19,7 @@ import java.io.IOException
 
 class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
+    private var shareOutChannel: MethodChannel? = null
     private var backupChannel: MethodChannel? = null
     private val backupFolderName = "拾笺备份"
     private val backupRelativePath = "${Environment.DIRECTORY_DOWNLOADS}/$backupFolderName/"
@@ -45,6 +46,25 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "shijian/backup",
         )
+        // 把条目文本发到系统分享面板（飞书、微信、邮件等）
+        shareOutChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "shijian/share_out",
+        )
+        shareOutChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareText" -> {
+                    val text = call.argument<String>("text")
+                    val subject = call.argument<String>("subject")
+                    if (text.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        result.success(shareTextOut(text, subject))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         backupChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "saveBackup" -> {
@@ -67,6 +87,25 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun shareTextOut(text: String, subject: String?): Boolean {
+        return try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+                if (!subject.isNullOrBlank()) {
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                }
+            }
+            val chooser = Intent.createChooser(send, "分享到").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

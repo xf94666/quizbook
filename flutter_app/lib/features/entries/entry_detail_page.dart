@@ -9,7 +9,7 @@ import '../../widgets/markdown_view.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../editor/entry_editor_page.dart';
 import '../editor/markdown_blocks.dart';
-import '../nearby/nearby_page.dart';
+import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryDetailPage extends StatefulWidget {
@@ -155,7 +155,9 @@ class _DetailBody extends StatelessWidget {
 
   void _share(BuildContext context) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => NearbyPage(shareEntry: entry)),
+      MaterialPageRoute<void>(
+        builder: (_) => SharePage(initialEntryId: entry.id),
+      ),
     );
   }
 

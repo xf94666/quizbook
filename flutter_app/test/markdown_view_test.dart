@@ -84,6 +84,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('相邻两行图片各自成块，不会互相挤掉', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(
+            data: '![图片 1](shijian-file://file-1)\n'
+                '![图片 2](shijian-file://file-2)',
+            selectable: false,
+            resolveLocalImage: (_) async => null,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    // 两张图都进入渲染（这里文件缺失，两张都回退成占位），而不是只有第一张。
+    expect(find.textContaining('图片：图片 1'), findsOneWidget);
+    expect(find.textContaining('图片：图片 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('传入 onToggleTask 后任务勾选框可点并回调对应下标', (tester) async {
     final calls = <String>[];
     await tester.pumpWidget(
@@ -119,5 +140,31 @@ void main() {
     await tester.pump();
     expect(find.byType(Checkbox), findsNothing);
     expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+  });
+
+  group('separateImageLines 让相邻图片各自成段', () {
+    test('两张相邻图片之间补空行', () {
+      const source = '开头\n![图片 1](shijian-file://a.png)\n'
+          '![图片 2](shijian-file://b.png)\n结尾';
+      expect(
+        separateImageLines(source),
+        '开头\n![图片 1](shijian-file://a.png)\n\n'
+        '![图片 2](shijian-file://b.png)\n结尾',
+      );
+    });
+
+    test('已有空行的图片不再重复插入', () {
+      const source = '![图片](a.png)\n\n![图片](b.png)';
+      expect(separateImageLines(source), source);
+    });
+
+    test('围栏代码块里的图片语法保持原样', () {
+      const source = '```\n![图片 1](a.png)\n![图片 2](b.png)\n```';
+      expect(separateImageLines(source), source);
+    });
+
+    test('没有图片时原样返回', () {
+      expect(separateImageLines('纯文本\n第二行'), '纯文本\n第二行');
+    });
   });
 }
