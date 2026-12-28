@@ -21,6 +21,8 @@ class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
     private var shareOutChannel: MethodChannel? = null
     private var backupChannel: MethodChannel? = null
+    // Dart 侧还没接线时收到的分享/选中文字，先攒着，等它主动来取。
+    private val pendingSharedPaths = mutableListOf<String>()
     private val backupFolderName = "拾笺备份"
     private val backupRelativePath = "${Environment.DIRECTORY_DOWNLOADS}/$backupFolderName/"
     private val backupKeepCount = 5
@@ -42,6 +44,17 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "shijian/share",
         )
+        // 冷启动时 Dart 还没接线，先把这次带来的内容交回去，避免丢。
+        shareChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "consumePending" -> {
+                    val paths = pendingSharedPaths.toList()
+                    pendingSharedPaths.clear()
+                    result.success(paths)
+                }
+                else -> result.notImplemented()
+            }
+        }
         backupChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "shijian/backup",
@@ -263,6 +276,11 @@ class MainActivity : FlutterActivity() {
 
     private fun handleShareIntent(intent: Intent?) {
         if (intent == null) return
+        // 在别的应用里选中文字 → 系统菜单点「拾笺」，直接把这段文字存进待导入。
+        if (intent.action == Intent.ACTION_PROCESS_TEXT) {
+            handleProcessText(intent)
+            return
+        }
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) {
             return
         }
@@ -314,7 +332,32 @@ class MainActivity : FlutterActivity() {
         }
 
         if (saved.isNotEmpty()) {
-            shareChannel?.invokeMethod("incoming", saved)
+            deliverShared(saved)
+        }
+    }
+
+    private fun deliverShared(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val channel = shareChannel
+        if (channel == null) {
+            // Dart 侧还没就绪，先收着，等它启动后调 consumePending 取走。
+            pendingSharedPaths.addAll(paths)
+            return
+        }
+        channel.invokeMethod("incoming", paths)
+    }
+
+    // ACTION_PROCESS_TEXT：把选中文字落成 txt 放进待导入目录。
+    private fun handleProcessText(intent: Intent) {
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+        if (text.isNullOrBlank()) return
+        val dir = File(filesDir, "shared")
+        if (!dir.exists()) dir.mkdirs()
+        try {
+            val target = File(dir, "${System.currentTimeMillis()}_selected.txt")
+            target.writeText(text.take(2 * 1024 * 1024), Charsets.UTF_8)
+            deliverShared(listOf(target.absolutePath))
+        } catch (_: Exception) {
         }
     }
 
