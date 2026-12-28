@@ -35,6 +35,8 @@
 
 **已发布（2026-12-28）8.4.0**：PR #45 合并进 `main`（merge commit `f56bf99`），版本号 `8.4.0+80400`（提交 `b39d6e1`），GitHub Release `v8.4.0` 已发（非 draft / 非 prerelease，latest 指向它），资产 `QuizBook-8.4.0-Android-arm64.apk` 21.78 MB、`QuizBook-8.4.0-Windows-Setup.exe` 11.79 MB、`QuizBook-8.4.0-Windows-x64.zip` 14.05 MB。平板 23043RP34C 上从 8.3.3 覆盖升级到 8.4.0 验证：`installerPackageName=null`、无安装确认弹窗、升级前写入的条目升级后仍在；应用内「检查更新」显示「已是最新版本 当前 8.4.0，远端 8.4.0」。旧构建产物（`flutter_app/dist` 下 8.2.0~8.3.3）已删除，各版本在 GitHub Release 留有资产。
 
+**P1 第二轮（2026-12-28）**：✅ **#6 渲染态按落点定位光标**、✅ **#7 原文/渲染切换文字化**、✅ **模板编辑复用即时渲染编辑器**、✅ **#3/#16/#8/#13 分享选择页 + 系统分享 + 复制 Markdown + 附近设备多条目**。改前改后截图对比与实测记录见 `docs/p1-polish-20261228.md`。本轮未做 **#18 局域网配对记忆/手动 IP** 与 **§4 正文内引用**（均涉及协议、安全模型或数据迁移，建议单独立项）。
+
 **踩到并已修**：release 构建报 `找不到 dev.flutter.plugins.integration_test` → `GeneratedPluginRegistrant.java` 被 `flutter test integration_test` 写成了含 `integration_test` 的 debug 版本（且该文件在 `.gitignore` 中），Flutter 3.50 在 release 构建时不会自动重建，删掉后 APK 缺插件注册会直接闪退（`libdartjni.so FindClass`）。处理：手写该文件并只注册 release 依赖（不含 `integration_test`）。
 
 **未做（仍按下方批次）**：P1 其余项（#3/#16 分享重构、#6 点击定位光标、#7 移动文本、#8/#13 与其他应用互通、#18 局域网配对）、§4 正文内引用、P2（#15 分区、#4、单 EditableText 编辑器）。
