@@ -18,6 +18,54 @@ import '../update/update_page.dart';
 class MePage extends StatelessWidget {
   const MePage({super.key});
 
+  String _themeLabel(ThemeMode mode) {
+    return switch (mode) {
+      ThemeMode.light => '浅色',
+      ThemeMode.dark => '深色',
+      ThemeMode.system => '跟随系统',
+    };
+  }
+
+  Future<void> _pickTheme(BuildContext context) async {
+    final settings = AppScope.of(context).settings;
+    final picked = await showDialog<ThemeMode>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('主题'),
+        children: [
+          for (final option in const [
+            (ThemeMode.system, '跟随系统'),
+            (ThemeMode.light, '浅色'),
+            (ThemeMode.dark, '深色'),
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(option.$1),
+              child: Row(
+                children: [
+                  Icon(
+                    settings.themeMode == option.$1
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                    color: settings.themeMode == option.$1
+                        ? AppColors.accentDeep
+                        : AppColors.muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    option.$2,
+                    style: TextStyle(fontSize: 14, color: AppColors.ink),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    await settings.setThemeMode(picked);
+  }
+
   Future<void> _renameDevice(
     BuildContext context,
     SessionController session,
@@ -65,7 +113,7 @@ class MePage extends StatelessWidget {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
                   children: [
-                    const Text(
+                    Text(
                       '我的',
                       style: TextStyle(
                         fontSize: 30,
@@ -144,11 +192,12 @@ class MePage extends StatelessWidget {
                     const SizedBox(height: 18),
                     const _SectionLabel('外观'),
                     _SettingsGroup(
-                      children: const [
+                      children: [
                         _InfoRow(
                           icon: Icons.palette_outlined,
                           title: '主题',
-                          value: '浅色',
+                          value: _themeLabel(scope.settings.themeMode),
+                          onTap: () => _pickTheme(context),
                         ),
                       ],
                     ),
@@ -285,7 +334,7 @@ class MePage extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 26),
-                    const Center(
+                    Center(
                       child: Text(
                         '拾笺 · 把资料、记录和想法放在一条时间轴上',
                         style: TextStyle(fontSize: 11, color: AppColors.muted),
@@ -328,12 +377,12 @@ class _ProfileCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: AppColors.line),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
                 color: AppColors.shadow,
                 blurRadius: 20,
@@ -347,13 +396,13 @@ class _ProfileCard extends StatelessWidget {
                 width: 52,
                 height: 52,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.accentSoft,
                   shape: BoxShape.circle,
                 ),
                 child: Text(
                   avatar,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                     color: AppColors.accentDeep,
@@ -367,7 +416,7 @@ class _ProfileCard extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
@@ -378,7 +427,7 @@ class _ProfileCard extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
@@ -391,7 +440,7 @@ class _ProfileCard extends StatelessWidget {
                 children: [
                   Text(
                     '$entryCount',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       color: AppColors.accentDeep,
@@ -399,7 +448,7 @@ class _ProfileCard extends StatelessWidget {
                   ),
                   Text(
                     '$categoryCount 个分类',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       color: AppColors.muted,
                     ),
@@ -425,7 +474,7 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 7),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w500,
           color: AppColors.muted,
@@ -479,7 +528,7 @@ class _InfoRow extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              style: TextStyle(fontSize: 14, color: AppColors.ink),
             ),
           ),
           Text(
@@ -494,7 +543,7 @@ class _InfoRow extends StatelessWidget {
           ),
           if (onTap != null) ...[
             const SizedBox(width: 3),
-            const Icon(Icons.chevron_right, size: 17, color: AppColors.muted),
+            Icon(Icons.chevron_right, size: 17, color: AppColors.muted),
           ],
         ],
       ),

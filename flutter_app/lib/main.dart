@@ -13,16 +13,6 @@ import 'state/update_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
-      systemNavigationBarColor: AppColors.paper,
-      systemNavigationBarDividerColor: AppColors.paper,
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
-  );
   try {
     await RunLog.instance.init();
     await RunLog.instance.info('启动');
@@ -51,7 +41,7 @@ Future<void> main() async {
   }
 }
 
-class ShijianApp extends StatelessWidget {
+class ShijianApp extends StatefulWidget {
   const ShijianApp({
     super.key,
     required this.session,
@@ -66,20 +56,62 @@ class ShijianApp extends StatelessWidget {
   final UpdateController updates;
 
   @override
+  State<ShijianApp> createState() => _ShijianAppState();
+}
+
+class _ShijianAppState extends State<ShijianApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (mounted && widget.settings.themeMode == ThemeMode.system) {
+      setState(() {});
+    }
+  }
+
+  Brightness get _brightness {
+    return switch (widget.settings.themeMode) {
+      ThemeMode.light => Brightness.light,
+      ThemeMode.dark => Brightness.dark,
+      ThemeMode.system =>
+        WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    };
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return AppScope(
-      session: session,
-      settings: settings,
-      drafts: drafts,
-      updates: updates,
-      child: MaterialApp(
-        title: '拾笺',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
-        themeMode: ThemeMode.light,
-        home: const AppShell(),
-      ),
+    return ListenableBuilder(
+      listenable: widget.settings,
+      builder: (context, _) {
+        final brightness = _brightness;
+        final isDark = brightness == Brightness.dark;
+        // 页面里的 AppColors.xxx 直接读这里，必须在构建整棵树之前切换。
+        AppColors.palette = isDark ? AppPalette.dark : AppPalette.light;
+        return AppScope(
+          session: widget.session,
+          settings: widget.settings,
+          drafts: widget.drafts,
+          updates: widget.updates,
+          child: MaterialApp(
+            title: '拾笺',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: widget.settings.themeMode,
+            home: const AppShell(),
+          ),
+        );
+      },
     );
   }
 }
@@ -102,7 +134,7 @@ class _StartupErrorApp extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '拾笺启动失败',
                   style: TextStyle(
                     fontSize: 24,
@@ -113,14 +145,14 @@ class _StartupErrorApp extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   message,
-                  style: const TextStyle(fontSize: 13, color: AppColors.danger),
+                  style: TextStyle(fontSize: 13, color: AppColors.danger),
                 ),
                 const SizedBox(height: 16),
                 Expanded(
                   child: SingleChildScrollView(
                     child: Text(
                       stack,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         height: 1.4,
                         color: AppColors.muted,

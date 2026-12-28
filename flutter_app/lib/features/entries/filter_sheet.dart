@@ -49,7 +49,7 @@ class FilterSheet extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           '筛选',
                           style: TextStyle(
@@ -65,7 +65,7 @@ class FilterSheet extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const Text(
+                  Text(
                     '按分类和标签筛选，可多选。',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
@@ -78,7 +78,7 @@ class FilterSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   if (controller.categories.isEmpty)
-                    const Text(
+                    Text(
                       '还没有分类，点「新建」添加。',
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
                     )
@@ -106,7 +106,7 @@ class FilterSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   if (controller.tags.isEmpty)
-                    const Text(
+                    Text(
                       '还没有标签，点「新建」添加。',
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
                     )
@@ -135,7 +135,7 @@ class FilterSheet extends StatelessWidget {
                         minimumSize: const Size.fromHeight(46),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: AppColors.blueBorder),
+                          side: BorderSide(color: AppColors.blueBorder),
                         ),
                       ),
                       onPressed: () => Navigator.of(context).pop(),
@@ -169,7 +169,7 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
@@ -178,7 +178,7 @@ class _SectionTitle extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           '$count',
-          style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          style: TextStyle(fontSize: 11, color: AppColors.muted),
         ),
         const Spacer(),
         TextButton(
@@ -224,7 +224,7 @@ class _FilterPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (selected) ...[
-                const Icon(Icons.check, size: 14, color: AppColors.accentDeep),
+                Icon(Icons.check, size: 14, color: AppColors.accentDeep),
                 const SizedBox(width: 4),
               ],
               Text(

@@ -171,7 +171,7 @@ class MarkdownToolbar extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           '工具',
                           style: TextStyle(
@@ -219,7 +219,7 @@ class MarkdownToolbar extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     '前 8 个显示在工具栏，其余收在这里。',
                     style: TextStyle(fontSize: 11, color: AppColors.muted),
                   ),
@@ -255,7 +255,7 @@ class MarkdownToolbar extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
                       child: Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               '调整顺序',
                               style: TextStyle(
@@ -316,7 +316,7 @@ class MarkdownToolbar extends StatelessWidget {
                             ),
                             trailing: ReorderableDragStartListener(
                               index: index,
-                              child: const Icon(
+                              child: Icon(
                                 Icons.drag_handle,
                                 color: AppColors.muted,
                               ),
@@ -325,7 +325,7 @@ class MarkdownToolbar extends StatelessWidget {
                         },
                       ),
                     ),
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
                       child: Text(
                         '前 8 个显示在工具栏，其余收在“更多”里。',
@@ -351,7 +351,7 @@ class MarkdownToolbar extends StatelessWidget {
         final tools = _orderedTools(settings);
         final top = tools.take(8).toList();
         return Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.card,
             border: Border(top: BorderSide(color: AppColors.line)),
           ),
@@ -384,7 +384,7 @@ class MarkdownToolbar extends StatelessWidget {
                   Container(
                     width: 46,
                     height: 46,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: Border(left: BorderSide(color: AppColors.line)),
                     ),
                     child: _ToolButton(
@@ -429,7 +429,7 @@ class _MoreToolButton extends StatelessWidget {
       color: AppColors.paper,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.line),
+        side: BorderSide(color: AppColors.line),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -445,7 +445,7 @@ class _MoreToolButton extends StatelessWidget {
                   tool.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.ink2),
+                  style: TextStyle(fontSize: 12, color: AppColors.ink2),
                 ),
               ),
             ],
@@ -518,7 +518,7 @@ class _TextToolButton extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink2,

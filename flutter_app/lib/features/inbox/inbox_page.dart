@@ -37,7 +37,7 @@ class _InboxPageState extends State<InboxPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 '加入哪个分类',
                 style: TextStyle(
                   fontSize: 18,
@@ -66,7 +66,7 @@ class _InboxPageState extends State<InboxPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text(
+              Text(
                 '导入后会生成资料条目，原件复制到资料库；缓存文件随后删除。',
                 style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
@@ -202,7 +202,7 @@ class _InboxPageState extends State<InboxPage> {
                         Expanded(
                           child: Text(
                             '${inbox.count} 份文件在缓存里，选中后再决定加入资料库。',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),
@@ -282,7 +282,7 @@ class _InboxPageState extends State<InboxPage> {
                   minimumSize: const Size.fromHeight(46),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: AppColors.blueBorder),
+                    side: BorderSide(color: AppColors.blueBorder),
                   ),
                 ),
                 onPressed: _busy || selected == 0 ? null : _importSelected,
@@ -343,7 +343,7 @@ class _InboxTile extends StatelessWidget {
               ),
               const SizedBox(width: 9),
               if (isEntry) ...[
-                const Icon(
+                Icon(
                   Icons.sticky_note_2_outlined,
                   size: 18,
                   color: AppColors.accentDeep,
@@ -358,7 +358,7 @@ class _InboxTile extends StatelessWidget {
                       title.isEmpty ? '未命名条目' : title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                         color: AppColors.ink,
@@ -368,7 +368,7 @@ class _InboxTile extends StatelessWidget {
                     Text(
                       '${isEntry ? '条目 · ' : ''}'
                       '${_sizeLabel(item.size)} · ${formatFullDate(item.receivedAt)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -414,7 +414,7 @@ class _CategoryChoice extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12, color: AppColors.ink2),
+            style: TextStyle(fontSize: 12, color: AppColors.ink2),
           ),
         ),
       ),
@@ -427,7 +427,7 @@ class _EmptyInbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
         padding: EdgeInsets.all(32),
         child: Column(

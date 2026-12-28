@@ -192,7 +192,7 @@ class _EntriesPageState extends State<EntriesPage> {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   '条目',
                   style: TextStyle(
@@ -207,7 +207,7 @@ class _EntriesPageState extends State<EntriesPage> {
               IconButton(
                 tooltip: '导入文件',
                 onPressed: _pickFiles,
-                icon: const Icon(Icons.attach_file, color: AppColors.ink2),
+                icon: Icon(Icons.attach_file, color: AppColors.ink2),
               ),
               IconButton(
                 tooltip: _searchOpen ? '关闭搜索' : '搜索',
@@ -226,7 +226,7 @@ class _EntriesPageState extends State<EntriesPage> {
           const SizedBox(height: 2),
           Text(
             controller.loading ? '正在读取…' : '${visible.length} 条 · 按更新时间',
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
           if (_searchOpen) ...[
             const SizedBox(height: 14),
@@ -383,7 +383,7 @@ class _FilterButton extends StatelessWidget {
             child: Container(
               width: 6,
               height: 6,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.accentDeep,
                 shape: BoxShape.circle,
               ),
@@ -447,11 +447,11 @@ class _MoreFilterButton extends StatelessWidget {
                         ),
                         child: Text(
                           '$count',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 8,
                             height: 1.2,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            color: AppColors.paper,
                           ),
                         ),
                       ),
@@ -518,9 +518,9 @@ class _PinnedHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 9),
       child: Row(
         children: [
-          const Icon(Icons.push_pin, size: 14, color: AppColors.accentDeep),
+          Icon(Icons.push_pin, size: 14, color: AppColors.accentDeep),
           const SizedBox(width: 6),
-          const Text(
+          Text(
             '置顶',
             style: TextStyle(
               fontSize: 13,
@@ -531,7 +531,7 @@ class _PinnedHeader extends StatelessWidget {
           const SizedBox(width: 7),
           Text(
             '$count',
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),
           const SizedBox(width: 10),
           const Expanded(child: Divider(height: 1)),
@@ -556,7 +556,7 @@ class _DateHeader extends StatelessWidget {
           Container(
             width: 7,
             height: 7,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.accent,
               shape: BoxShape.circle,
             ),
@@ -564,7 +564,7 @@ class _DateHeader extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: AppColors.ink2,
@@ -573,7 +573,7 @@ class _DateHeader extends StatelessWidget {
           const SizedBox(width: 7),
           Text(
             '$count',
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),
           const SizedBox(width: 10),
           const Expanded(child: Divider(height: 1)),
@@ -608,11 +608,11 @@ class _EmptyState extends StatelessWidget {
           Container(
             width: 72,
             height: 72,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.accentSoft,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.article_outlined,
               size: 32,
               color: AppColors.accent,
@@ -621,7 +621,7 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 18),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -631,7 +631,7 @@ class _EmptyState extends StatelessWidget {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            style: TextStyle(fontSize: 13, color: AppColors.muted),
           ),
           const SizedBox(height: 22),
           FilledButton(
@@ -642,7 +642,7 @@ class _EmptyState extends StatelessWidget {
               minimumSize: const Size(150, 44),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: AppColors.blueBorder),
+                side: BorderSide(color: AppColors.blueBorder),
               ),
             ),
             onPressed: filtered && hasEntries ? onClear : onNew,
@@ -667,7 +667,7 @@ class _ErrorState extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.error_outline, size: 32, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 32, color: AppColors.danger),
           const SizedBox(height: 12),
           const Text(
             '读取失败',
@@ -677,7 +677,7 @@ class _ErrorState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
           const SizedBox(height: 18),
           OutlinedButton(onPressed: onRetry, child: const Text('重试')),

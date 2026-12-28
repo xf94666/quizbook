@@ -101,7 +101,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
         builder: (context, _) {
           final categories = controller.categories;
           if (categories.isEmpty) {
-            return const Center(
+            return Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 30),
                 child: Text(
@@ -130,7 +130,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.folder_outlined,
                       size: 19,
                       color: AppColors.accent,
@@ -142,7 +142,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
                         children: [
                           Text(
                             name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                               color: AppColors.ink,
@@ -150,7 +150,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
                           ),
                           Text(
                             '$count 条',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.muted,
                             ),
@@ -166,7 +166,7 @@ class _CategoryManagerPageState extends State<CategoryManagerPage> {
                     IconButton(
                       tooltip: '删除',
                       onPressed: () => _delete(name, count),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.delete_outline,
                         size: 18,
                         color: AppColors.danger,

@@ -1,34 +1,44 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 拾笺的浅蓝配色。色值与 `.local/mockups/shijian-v2/mock.css` 保持一致。
+import 'app_palette.dart';
+
+export 'app_palette.dart';
+
+/// 拾笺的语义色入口。
+///
+/// 页面里统一写 `AppColors.xxx`；具体色值来自 [palette]，由 `ShijianApp`
+/// 按当前主题（跟随系统 / 浅色 / 深色）在构建整棵树之前切换。
 class AppColors {
   const AppColors._();
 
-  static const Color paper = Color(0xFFF6FAFE);
-  static const Color card = Color(0xFFFFFFFF);
-  static const Color ink = Color(0xFF22303A);
-  static const Color ink2 = Color(0xFF33434E);
-  static const Color muted = Color(0xFF6F808C);
-  static const Color line = Color(0xFFE3EBF2);
-  static const Color accent = Color(0xFF4F7F9E);
-  static const Color accentDeep = Color(0xFF35617D);
-  static const Color accentSoft = Color(0xFFE9F3FA);
-  static const Color blueFill = Color(0xFFD7EAF7);
-  static const Color blueFill2 = Color(0xFFC9E3F5);
-  static const Color blueBorder = Color(0xFFB9D8EB);
-  static const Color indigoSoft = Color(0xFFEEF1FA);
-  static const Color indigo = Color(0xFF5B6591);
-  static const Color amberSoft = Color(0xFFFCF6E8);
-  static const Color amber = Color(0xFF9A7B45);
-  static const Color violetSoft = Color(0xFFF2F1F9);
-  static const Color violet = Color(0xFF7D7A9E);
-  static const Color coralSoft = Color(0xFFFBF0ED);
-  static const Color coral = Color(0xFFB77B70);
-  static const Color danger = Color(0xFFD14343);
-  static const Color dangerSoft = Color(0xFFFDECEC);
-  static const Color dangerBorder = Color(0xFFF2B8B5);
-  static const Color shadow = Color(0x0D22303A);
+  static AppPalette palette = AppPalette.light;
 
+  static Color get paper => palette.paper;
+  static Color get card => palette.card;
+  static Color get ink => palette.ink;
+  static Color get ink2 => palette.ink2;
+  static Color get muted => palette.muted;
+  static Color get line => palette.line;
+  static Color get accent => palette.accent;
+  static Color get accentDeep => palette.accentDeep;
+  static Color get accentSoft => palette.accentSoft;
+  static Color get blueFill => palette.blueFill;
+  static Color get blueFill2 => palette.blueFill2;
+  static Color get blueBorder => palette.blueBorder;
+  static Color get indigoSoft => palette.indigoSoft;
+  static Color get indigo => palette.indigo;
+  static Color get amberSoft => palette.amberSoft;
+  static Color get amber => palette.amber;
+  static Color get violetSoft => palette.violetSoft;
+  static Color get violet => palette.violet;
+  static Color get coralSoft => palette.coralSoft;
+  static Color get coral => palette.coral;
+  static Color get danger => palette.danger;
+  static Color get dangerSoft => palette.dangerSoft;
+  static Color get dangerBorder => palette.dangerBorder;
+  static Color get shadow => palette.shadow;
+
+  /// 深色骨架常量，保留给需要写死深色的少数场景。
   static const Color darkPaper = Color(0xFF0F171E);
   static const Color darkCard = Color(0xFF17232D);
   static const Color darkInk = Color(0xFFE6EFF5);
@@ -40,49 +50,29 @@ class AppColors {
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData get light => _build(
-    brightness: Brightness.light,
-    paper: AppColors.paper,
-    card: AppColors.card,
-    ink: AppColors.ink,
-    muted: AppColors.muted,
-    line: AppColors.line,
-    accent: AppColors.accent,
-    accentDeep: AppColors.accentDeep,
-    accentSoft: AppColors.accentSoft,
-  );
+  static ThemeData get light =>
+      _build(AppPalette.light, Brightness.light);
 
-  static ThemeData get dark => _build(
-    brightness: Brightness.dark,
-    paper: AppColors.darkPaper,
-    card: AppColors.darkCard,
-    ink: AppColors.darkInk,
-    muted: AppColors.darkMuted,
-    line: AppColors.darkLine,
-    accent: AppColors.darkAccent,
-    accentDeep: AppColors.darkAccent,
-    accentSoft: const Color(0xFF1B2A35),
-  );
+  static ThemeData get dark => _build(AppPalette.dark, Brightness.dark);
 
-  static ThemeData _build({
-    required Brightness brightness,
-    required Color paper,
-    required Color card,
-    required Color ink,
-    required Color muted,
-    required Color line,
-    required Color accent,
-    required Color accentDeep,
-    required Color accentSoft,
-  }) {
+  static ThemeData _build(AppPalette palette, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
+    final Color paper = palette.paper;
+    final Color card = palette.card;
+    final Color ink = palette.ink;
+    final Color muted = palette.muted;
+    final Color line = palette.line;
+    final Color accent = palette.accent;
+    final Color accentDeep = palette.accentDeep;
+    final Color accentSoft = palette.accentSoft;
+
     final colorScheme =
         ColorScheme.fromSeed(
           seedColor: accent,
           brightness: brightness,
         ).copyWith(
           primary: accent,
-          onPrimary: isDark ? AppColors.darkPaper : Colors.white,
+          onPrimary: isDark ? palette.paper : Colors.white,
           primaryContainer: accentSoft,
           onPrimaryContainer: accentDeep,
           surface: card,
@@ -141,6 +131,7 @@ class AppTheme {
       scaffoldBackgroundColor: paper,
       canvasColor: paper,
       textTheme: textTheme,
+      extensions: <ThemeExtension<dynamic>>[palette],
       splashFactory: InkSparkle.splashFactory,
       appBarTheme: AppBarTheme(
         backgroundColor: paper,
@@ -179,7 +170,7 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: accentSoft,
-        selectedColor: AppColors.blueFill2,
+        selectedColor: palette.blueFill2,
         labelStyle: TextStyle(fontSize: 12, color: accentDeep),
         secondaryLabelStyle: TextStyle(fontSize: 12, color: accentDeep),
         side: BorderSide(color: line),
@@ -187,8 +178,8 @@ class AppTheme {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: AppColors.blueFill,
-        foregroundColor: AppColors.accentDeep,
+        backgroundColor: palette.blueFill,
+        foregroundColor: palette.accentDeep,
         elevation: 0,
         focusElevation: 0,
         hoverElevation: 0,
@@ -196,10 +187,8 @@ class AppTheme {
         shape: const StadiumBorder(),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: isDark ? AppColors.darkCard : AppColors.ink,
-        contentTextStyle: TextStyle(
-          color: isDark ? AppColors.darkInk : Colors.white,
-        ),
+        backgroundColor: isDark ? palette.card : palette.ink,
+        contentTextStyle: TextStyle(color: isDark ? palette.ink : Colors.white),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),

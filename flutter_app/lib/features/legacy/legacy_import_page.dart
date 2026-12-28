@@ -86,7 +86,7 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
             children: [
-              const Text(
+              Text(
                 '导入旧版 ZIP',
                 style: TextStyle(
                   fontSize: 24,
@@ -95,7 +95,7 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 '选择旧版「我的 → 导出全部数据」生成的 ZIP。'
                 '导入前会自动备份当前数据库；重复导入不会重复添加。',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
@@ -110,7 +110,7 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
                   ),
                   child: Text(
                     _error!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.danger,
                     ),
@@ -135,7 +135,7 @@ class _LegacyImportPageState extends State<LegacyImportPage> {
                 _PickCard(busy: _busy, onPick: _pick),
               if (inspection != null && report == null) ...[
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   '资料原件会复制到新版自己的目录，旧版文件不会被删除。',
                   style: TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
@@ -165,13 +165,13 @@ class _PickCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Icon(
+          Icon(
             Icons.folder_zip_outlined,
             size: 42,
             color: AppColors.accent,
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             '还没有选择 ZIP',
             style: TextStyle(
               fontSize: 15,
@@ -180,7 +180,7 @@ class _PickCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             '建议先在旧版里导出，文件名类似 QuizBook-export-20261225-201702.zip。',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: AppColors.muted),
@@ -221,7 +221,7 @@ class _InspectCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '准备导入',
             style: TextStyle(
               fontSize: 16,
@@ -233,7 +233,7 @@ class _InspectCard extends StatelessWidget {
           Text(
             '账号：${inspection.accountName}'
             '${inspection.exportedAt.isEmpty ? '' : ' · ${inspection.exportedAt}'}',
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
           const SizedBox(height: 12),
           _CountRow(label: '记录', value: inspection.records),
@@ -246,7 +246,7 @@ class _InspectCard extends StatelessWidget {
             for (final warning in inspection.warnings)
               Text(
                 '· $warning',
-                style: const TextStyle(fontSize: 11, color: AppColors.amber),
+                style: TextStyle(fontSize: 11, color: AppColors.amber),
               ),
           ],
           const SizedBox(height: 16),
@@ -311,7 +311,7 @@ class _ReportCard extends StatelessWidget {
                 report.verified && report.failed == 0
                     ? '导入完成，校验通过'
                     : '导入完成，有需要检查的项目',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -333,7 +333,7 @@ class _ReportCard extends StatelessWidget {
             Text(
               '缺少原件的资料：${report.missingFiles.take(4).join('、')}'
               '${report.missingFiles.length > 4 ? '…' : ''}',
-              style: const TextStyle(fontSize: 11, color: AppColors.danger),
+              style: TextStyle(fontSize: 11, color: AppColors.danger),
             ),
           ],
           if (report.issues.isNotEmpty) ...[
@@ -343,7 +343,7 @@ class _ReportCard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 3),
                 child: Text(
                   '· $issue',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     height: 1.45,
                     color: AppColors.danger,
@@ -355,7 +355,7 @@ class _ReportCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               '导入前备份：${report.backupPath}',
-              style: const TextStyle(fontSize: 10, color: AppColors.muted),
+              style: TextStyle(fontSize: 10, color: AppColors.muted),
             ),
           ],
           const SizedBox(height: 16),
@@ -399,12 +399,12 @@ class _CountRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(fontSize: 13, color: AppColors.ink2),
+              style: TextStyle(fontSize: 13, color: AppColors.ink2),
             ),
           ),
           Text(
             '$value',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,

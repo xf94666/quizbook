@@ -150,7 +150,7 @@ class _BackupPageState extends State<BackupPage> {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
                 children: [
-                  const Text(
+                  Text(
                     '备份与恢复',
                     style: TextStyle(
                       fontSize: 24,
@@ -159,7 +159,7 @@ class _BackupPageState extends State<BackupPage> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     '导出包会附带 manifest 校验清单；导入时会逐项核对并列出失败原因。',
                     style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
@@ -186,7 +186,7 @@ class _BackupPageState extends State<BackupPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           '把当前全部条目、分类、模板和资料原件打包为 ZIP。',
                           style: TextStyle(fontSize: 12, color: AppColors.muted),
                         ),
@@ -210,7 +210,7 @@ class _BackupPageState extends State<BackupPage> {
                             const SizedBox(height: 6),
                             Text(
                               '· $warning',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 color: AppColors.amber,
                               ),
@@ -226,7 +226,7 @@ class _BackupPageState extends State<BackupPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           '选择旧版或本应用导出的 ZIP，导入前会自动备份数据库，并核对压缩包里的全部记录与原件。',
                           style: TextStyle(fontSize: 12, color: AppColors.muted),
                         ),
@@ -255,7 +255,7 @@ class _BackupPageState extends State<BackupPage> {
                           last == null
                               ? '每天自动备份一次，保留最近 5 份。'
                               : '每天自动备份一次 · 最近：${_formatTime(last)}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
                           ),
@@ -265,7 +265,7 @@ class _BackupPageState extends State<BackupPage> {
                           _backupLocation.isEmpty
                               ? '保存位置：读取中…'
                               : '保存位置：$_backupLocation',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             height: 1.5,
                             color: AppColors.muted,
@@ -285,7 +285,7 @@ class _BackupPageState extends State<BackupPage> {
                           const SizedBox(height: 14),
                           const Divider(height: 1),
                           const SizedBox(height: 10),
-                          const Text(
+                          Text(
                             '备份记录',
                             style: TextStyle(
                               fontSize: 13,
@@ -298,7 +298,7 @@ class _BackupPageState extends State<BackupPage> {
                             ListTile(
                               contentPadding: EdgeInsets.zero,
                               dense: true,
-                              leading: const Icon(
+                              leading: Icon(
                                 Icons.archive_outlined,
                                 size: 20,
                                 color: AppColors.accent,
@@ -307,7 +307,7 @@ class _BackupPageState extends State<BackupPage> {
                                 backup.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.ink,
@@ -315,12 +315,12 @@ class _BackupPageState extends State<BackupPage> {
                               ),
                               subtitle: Text(
                                 '${_formatTime(backup.modified)} · ${_formatSize(backup.size)}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   color: AppColors.muted,
                                 ),
                               ),
-                              trailing: const Icon(
+                              trailing: Icon(
                                 Icons.chevron_right,
                                 size: 18,
                                 color: AppColors.muted,
@@ -365,7 +365,7 @@ class _BackupPageState extends State<BackupPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 '备份详情',
                 style: TextStyle(
                   fontSize: 18,
@@ -378,14 +378,14 @@ class _BackupPageState extends State<BackupPage> {
               _InfoLine(label: '时间', value: _formatTime(backup.modified)),
               _InfoLine(label: '大小', value: _formatSize(backup.size)),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 '保存位置',
                 style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(height: 2),
               SelectableText(
                 backup.location,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   height: 1.5,
                   color: AppColors.ink2,
@@ -406,7 +406,7 @@ class _BackupPageState extends State<BackupPage> {
                 ),
               ] else if (Platform.isAndroid) ...[
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   '可在手机「文件管理 → 下载 → 拾笺备份」中找到，卸载应用后仍会保留。',
                   style: TextStyle(
                     fontSize: 11,
@@ -440,13 +440,13 @@ class _InfoLine extends StatelessWidget {
             width: 48,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontSize: 13, color: AppColors.ink),
+              style: TextStyle(fontSize: 13, color: AppColors.ink),
             ),
           ),
         ],
@@ -475,7 +475,7 @@ class _Card extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -504,12 +504,12 @@ class _StatRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(fontSize: 13, color: AppColors.ink2),
+              style: TextStyle(fontSize: 13, color: AppColors.ink2),
             ),
           ),
           Text(
             '$value',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,

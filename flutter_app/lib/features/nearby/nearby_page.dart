@@ -90,7 +90,7 @@ class _NearbyPageState extends State<NearbyPage> {
             children: [
               Text(
                 '来自「${offer.peerName}」',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
@@ -99,7 +99,7 @@ class _NearbyPageState extends State<NearbyPage> {
               const SizedBox(height: 8),
               Text(
                 '$names$more',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   height: 1.5,
                   color: AppColors.muted,
@@ -108,7 +108,7 @@ class _NearbyPageState extends State<NearbyPage> {
               const SizedBox(height: 8),
               Text(
                 '共 ${_sizeLabel(offer.totalBytes)}，接收后先放进「待导入」。',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ),
@@ -274,7 +274,7 @@ class _NearbyPageState extends State<NearbyPage> {
                             text: lan.error!,
                           )
                         else
-                          const _Notice(
+                          _Notice(
                             icon: Icons.wifi_tethering,
                             color: AppColors.accent,
                             text:
@@ -284,7 +284,7 @@ class _NearbyPageState extends State<NearbyPage> {
                         const SizedBox(height: 20),
                         Row(
                           children: [
-                            const Text(
+                            Text(
                               '发现到的设备',
                               style: TextStyle(
                                 fontSize: 15,
@@ -295,7 +295,7 @@ class _NearbyPageState extends State<NearbyPage> {
                             const SizedBox(width: 7),
                             Text(
                               '${lan.peers.length}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 color: AppColors.muted,
                               ),
@@ -343,7 +343,7 @@ class _NearbyPageState extends State<NearbyPage> {
                           const SizedBox(height: 14),
                           Text(
                             lan.status,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),
@@ -354,7 +354,7 @@ class _NearbyPageState extends State<NearbyPage> {
                           Text(
                             '已接收 ${lan.receivedCount} 个文件，'
                             '可在「我的 → 待导入」处理。',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.accentDeep,
                             ),
@@ -396,11 +396,11 @@ class _LocalCard extends StatelessWidget {
           Container(
             width: 44,
             height: 44,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.accentSoft,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.devices_other, color: AppColors.accentDeep),
+            child: Icon(Icons.devices_other, color: AppColors.accentDeep),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -409,14 +409,14 @@ class _LocalCard extends StatelessWidget {
               children: [
                 Text(
                   name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   '这台设备可以被附近设备发现',
                   style: TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
@@ -426,14 +426,14 @@ class _LocalCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              const Text(
+              Text(
                 '配对码',
                 style: TextStyle(fontSize: 10, color: AppColors.muted),
               ),
               const SizedBox(height: 2),
               Text(
                 code,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
                   letterSpacing: 2,
                   fontWeight: FontWeight.w700,
@@ -487,7 +487,7 @@ class _PeerTile extends StatelessWidget {
               children: [
                 Text(
                   peer.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                     color: AppColors.ink,
@@ -495,13 +495,13 @@ class _PeerTile extends StatelessWidget {
                 ),
                 Text(
                   peer.host,
-                  style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                  style: TextStyle(fontSize: 10, color: AppColors.muted),
                 ),
               ],
             ),
           ),
           if (connected)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 '已连接',
@@ -556,12 +556,12 @@ class _ConnectedCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.link, size: 18, color: AppColors.accentDeep),
+              Icon(Icons.link, size: 18, color: AppColors.accentDeep),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   '已连接 ${peer.name}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -582,7 +582,7 @@ class _ConnectedCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               status,
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
             ),
           ] else ...[
             const SizedBox(height: 8),
@@ -597,7 +597,7 @@ class _ConnectedCard extends StatelessWidget {
                     minimumSize: const Size.fromHeight(44),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
-                      side: const BorderSide(color: AppColors.blueBorder),
+                      side: BorderSide(color: AppColors.blueBorder),
                     ),
                   ),
                   onPressed: sendingEntry ? null : onSendEntry,
@@ -634,7 +634,7 @@ class _EmptyPeers extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.line),
       ),
-      child: const Column(
+      child: Column(
         children: [
           Icon(Icons.wifi_find, size: 30, color: AppColors.muted),
           SizedBox(height: 8),
@@ -702,13 +702,13 @@ class _ShareEntryCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.ios_share_outlined, color: AppColors.accentDeep),
+          Icon(Icons.ios_share_outlined, color: AppColors.accentDeep),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '准备分享条目',
                   style: TextStyle(fontSize: 11, color: AppColors.accentDeep),
                 ),
@@ -717,14 +717,14 @@ class _ShareEntryCard extends StatelessWidget {
                   entry.displayTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 3),
-                const Text(
+                Text(
                   '连接对方后，点下方“发送条目”；接收方在「待导入」里导入。',
                   style: TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
