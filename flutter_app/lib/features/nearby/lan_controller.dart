@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../state/inbox_controller.dart';
+import 'paired_peer_store.dart';
 
 class LanPeer {
   const LanPeer({
@@ -70,7 +72,8 @@ class LanController extends ChangeNotifier {
     required this.deviceId,
     required this.deviceName,
     required this.inbox,
-  });
+    PairedPeerStore? store,
+  }) : _store = store ?? PairedPeerStore();
 
   static const int discoveryPort = 45873;
   static const String appTag = 'shijian-lan-v1';
@@ -79,8 +82,8 @@ class LanController extends ChangeNotifier {
   final String deviceId;
   final String deviceName;
   final InboxController inbox;
+  final PairedPeerStore _store;
 
-  final String pairingCode = _code();
   final Map<String, LanPeer> _peers = {};
   final Map<String, String> _acceptedTransfers = {};
 
@@ -98,14 +101,46 @@ class LanController extends ChangeNotifier {
   bool _sending = false;
   double _progress = 0;
   int _receivedCount = 0;
+  String? _localHost;
 
   Future<bool> Function(LanConnectRequest request)? confirmConnect;
   Future<bool> Function(LanOffer offer)? confirmOffer;
+
+  /// 本机配对码：设备级持久，第一次生成后不再变。
+  String get pairingCode => _store.pairingCode;
+
+  /// 已配对设备（关掉页面再进来仍然在）。
+  List<PairedPeer> get pairedPeers => _store.all;
+
+  bool isPaired(String peerId) => _store.find(peerId) != null;
 
   List<LanPeer> get peers {
     final list = _peers.values.toList()
       ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
     return list;
+  }
+
+  /// 本机在局域网里的地址，用来让对方「手动 IP」直接填。
+  String? get localEndpoint {
+    final host = _localHost;
+    final servicePort = _server?.port;
+    if (host == null || servicePort == null) return null;
+    return '$host:$servicePort';
+  }
+
+  Future<String?> _detectHost() async {
+    try {
+      for (final interface in await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      )) {
+        for (final address in interface.addresses) {
+          if (address.isLoopback) continue;
+          if (address.address.startsWith('169.254.')) continue;
+          return address.address;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   bool get running => _running;
@@ -125,6 +160,8 @@ class LanController extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
+      await _store.ensureLoaded();
+      _localHost = await _detectHost();
       _server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
       _server!.listen(_handleRequest);
       _discovery = await RawDatagramSocket.bind(
@@ -143,6 +180,8 @@ class LanController extends ChangeNotifier {
         _removeStalePeers();
       });
       _announce();
+      // 主动问一轮：Windows 的广播常常出不了它自己的网卡，但收到 query 后单播回复是通的。
+      _query();
       _status = '正在发现附近设备…';
     } catch (error) {
       _error = '局域网服务启动失败：$error';
@@ -176,10 +215,18 @@ class LanController extends ChangeNotifier {
     _peers.clear();
     notifyListeners();
     _announce();
+    _query();
   }
 
   Future<String?> connect(LanPeer peer, String code) async {
     final trimmed = code.trim();
+    // 配对过一次的设备：先用存下来的密钥试，成功就不弹对方的确认框。
+    final paired = _store.find(peer.id);
+    if (paired != null) {
+      final trusted = await _connectTrusted(peer, paired);
+      if (trusted == null) return null;
+      _status = '「${peer.name}」没有认出这台设备，重新配对一次';
+    }
     if (trimmed.isEmpty) return '先输入对方设备上显示的配对码';
     _connecting = true;
     _error = null;
@@ -194,6 +241,7 @@ class LanController extends ChangeNotifier {
       }, timeout: const Duration(seconds: 75));
       final token = '${data['token'] ?? ''}';
       if (token.isEmpty) return '对方没有返回连接令牌';
+      await _remember(peer, '${data['secret'] ?? ''}');
       _sessionToken = token;
       _connectedPeer = peer;
       _status = '已连接「${peer.name}」';
@@ -205,6 +253,89 @@ class LanController extends ChangeNotifier {
       _connecting = false;
       notifyListeners();
     }
+  }
+
+  /// 配对码配对成功：把对方给的 secret 存下来，下次直接连。
+  Future<void> _remember(LanPeer peer, String secret) async {
+    if (secret.isEmpty) return;
+    await _store.save(
+      PairedPeer(
+        id: peer.id,
+        name: peer.name,
+        secret: secret,
+        pairedAt: DateTime.now(),
+      ),
+    );
+    notifyListeners();
+  }
+
+  Future<String?> _connectTrusted(LanPeer peer, PairedPeer paired) async {
+    final nonce = _randomToken();
+    try {
+      final data = await _postJson(peer, '/connect', {
+        'fromId': deviceId,
+        'fromName': deviceName,
+        'fromPort': _server?.port ?? 0,
+        'nonce': nonce,
+        'signature': _sign(paired.secret, deviceId, nonce),
+      }, timeout: const Duration(seconds: 10));
+      final token = '${data['token'] ?? ''}';
+      if (token.isEmpty) return '对方没有返回连接令牌';
+      _sessionToken = token;
+      _connectedPeer = peer;
+      _status = '已连接「${peer.name}」';
+      notifyListeners();
+      return null;
+    } catch (error) {
+      return '$error';
+    }
+  }
+
+  /// 手动输入 IP:端口 直接找设备，广播全挂时的兜底。
+  Future<String?> connectByAddress(String host, int port) async {
+    final address = host.trim();
+    if (address.isEmpty || port <= 0) return '请填写 IP 和端口';
+    _connecting = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 5);
+      try {
+        final request = await client.getUrl(
+          Uri.parse('http://$address:$port/info'),
+        );
+        final response = await request.close();
+        final text = await utf8.decoder.bind(response).join();
+        final decoded = jsonDecode(text);
+        if (decoded is! Map) throw const FormatException('对方不是拾笺');
+        final id = '${decoded['id'] ?? ''}';
+        if (id.isEmpty) throw const FormatException('对方不是拾笺');
+        final peer = LanPeer(
+          id: id,
+          name: '${decoded['name'] ?? '未命名设备'}',
+          host: address,
+          port: port,
+          lastSeen: DateTime.now(),
+        );
+        _peers[id] = peer;
+        _status = '找到「${peer.name}」';
+        return null;
+      } finally {
+        client.close(force: true);
+      }
+    } catch (error) {
+      _error = '找不到这台设备：$error';
+      return _error;
+    } finally {
+      _connecting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> forget(String peerId) async {
+    await _store.remove(peerId);
+    notifyListeners();
   }
 
   Future<String?> sendFiles(List<LanFileInfo> files) async {
@@ -279,9 +410,16 @@ class LanController extends ChangeNotifier {
       if (decoded is! Map) return;
       if ('${decoded['app'] ?? ''}' != appTag) return;
       final id = '${decoded['id'] ?? ''}';
+      if (id.isEmpty || id == deviceId) return;
+      // 别人在扫：立刻单播回一条自己的信息。电脑的广播常常出不去，
+      // 但「收到 query 后回给来源地址」这条单播路径是通的。
+      if ('${decoded['type'] ?? ''}' == 'query') {
+        _sendInfo(datagram.address);
+        return;
+      }
       final name = '${decoded['name'] ?? ''}';
       final port = (decoded['port'] as num?)?.toInt() ?? 0;
-      if (id.isEmpty || id == deviceId || port <= 0) return;
+      if (port <= 0) return;
       _peers[id] = LanPeer(
         id: id,
         name: name.isEmpty ? '未命名设备' : name,
@@ -293,23 +431,53 @@ class LanController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Map<String, Object?> get _payload => {
+    'app': appTag,
+    'id': deviceId,
+    'name': deviceName,
+    'port': _server?.port ?? 0,
+  };
+
+  Future<Set<InternetAddress>> _broadcastTargets() async {
+    final out = <InternetAddress>{
+      InternetAddress('255.255.255.255'),
+      ...await _subnetBroadcasts(),
+    };
+    return out;
+  }
+
+  /// 主动查询：让每台在线设备单播回我一条。
+  Future<void> _query() async {
+    final socket = _discovery;
+    if (socket == null) return;
+    final payload = utf8.encode(
+      jsonEncode({..._payload, 'type': 'query'}),
+    );
+    for (final target in await _broadcastTargets()) {
+      try {
+        socket.send(payload, target, discoveryPort);
+      } catch (_) {}
+    }
+  }
+
+  void _sendInfo(InternetAddress target) {
+    final socket = _discovery;
+    if (socket == null) return;
+    try {
+      socket.send(
+        utf8.encode(jsonEncode(_payload)),
+        target,
+        discoveryPort,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _announce() async {
     final socket = _discovery;
     final server = _server;
     if (socket == null || server == null) return;
-    final payload = utf8.encode(
-      jsonEncode({
-        'app': appTag,
-        'id': deviceId,
-        'name': deviceName,
-        'port': server.port,
-      }),
-    );
-    final targets = <InternetAddress>{
-      InternetAddress('255.255.255.255'),
-      ...await _subnetBroadcasts(),
-    };
-    for (final target in targets) {
+    final payload = utf8.encode(jsonEncode(_payload));
+    for (final target in await _broadcastTargets()) {
       try {
         socket.send(payload, target, discoveryPort);
       } catch (_) {}
@@ -326,7 +494,9 @@ class LanController extends ChangeNotifier {
           if (address.isLoopback) continue;
           final parts = address.address.split('.');
           if (parts.length != 4) continue;
+          // 拿不到掩码，/24 和 /16 两种猜测都发一遍，覆盖 /22、/23 这类网段。
           out.add(InternetAddress('${parts[0]}.${parts[1]}.${parts[2]}.255'));
+          out.add(InternetAddress('${parts[0]}.${parts[1]}.255.255'));
         }
       }
     } catch (_) {}
@@ -360,13 +530,44 @@ class LanController extends ChangeNotifier {
       }
       if (path == '/connect' && request.method == 'POST') {
         final body = await _jsonBody(request);
+        final fromId = '${body['fromId'] ?? ''}';
+        final name = '${body['fromName'] ?? '附近设备'}';
+        final host = request.connectionInfo?.remoteAddress.address ?? '';
+        final fromPort = (body['fromPort'] as num?)?.toInt() ?? 0;
+
+        // 1) 已配对设备：签名对得上就直接建会话，不再弹「允许连接？」。
+        final nonce = '${body['nonce'] ?? ''}';
+        final signature = '${body['signature'] ?? ''}';
+        if (fromId.isNotEmpty && nonce.isNotEmpty && signature.isNotEmpty) {
+          final paired = _store.find(fromId);
+          if (paired != null &&
+              _sign(paired.secret, fromId, nonce) == signature) {
+            final token = _randomToken();
+            _sessionToken = token;
+            _connectedPeer = LanPeer(
+              id: fromId,
+              name: name,
+              host: host,
+              port: fromPort,
+              lastSeen: DateTime.now(),
+            );
+            _status = '已连接「$name」';
+            notifyListeners();
+            await _json(request, {
+              'ok': true,
+              'token': token,
+              'name': deviceName,
+            });
+            return;
+          }
+        }
+
+        // 2) 第一次配对：配对码 + 用户确认，成功后下发一把 secret 给双方记住。
         final code = '${body['code'] ?? ''}';
         if (code != pairingCode) {
           await _json(request, {'ok': false, 'error': '配对码不对'}, status: 403);
           return;
         }
-        final name = '${body['fromName'] ?? '附近设备'}';
-        final host = request.connectionInfo?.remoteAddress.address ?? '';
         final accepted =
             await confirmConnect?.call(
               LanConnectRequest(name: name, host: host),
@@ -376,18 +577,34 @@ class LanController extends ChangeNotifier {
           await _json(request, {'ok': false, 'error': '对方拒绝连接'}, status: 403);
           return;
         }
+        final secret = _randomToken();
+        if (fromId.isNotEmpty) {
+          await _store.save(
+            PairedPeer(
+              id: fromId,
+              name: name,
+              secret: secret,
+              pairedAt: DateTime.now(),
+            ),
+          );
+        }
         final token = _randomToken();
         _sessionToken = token;
         _connectedPeer = LanPeer(
-          id: '${body['fromId'] ?? ''}',
+          id: fromId,
           name: name,
           host: host,
-          port: (body['fromPort'] as num?)?.toInt() ?? 0,
+          port: fromPort,
           lastSeen: DateTime.now(),
         );
         _status = '已连接「$name」';
         notifyListeners();
-        await _json(request, {'ok': true, 'token': token, 'name': deviceName});
+        await _json(request, {
+          'ok': true,
+          'token': token,
+          'name': deviceName,
+          'secret': secret,
+        });
         return;
       }
       if (path == '/offer' && request.method == 'POST') {
@@ -590,7 +807,9 @@ class LanController extends ChangeNotifier {
     return base64UrlEncode(bytes).replaceAll('=', '');
   }
 
-  static String _code() {
-    return (Random.secure().nextInt(900000) + 100000).toString();
+  /// HMAC-SHA256(secret, "$fromId:$nonce")，配对后的重连靠它证明身份。
+  static String _sign(String secret, String fromId, String nonce) {
+    final hmac = Hmac(sha256, utf8.encode(secret));
+    return hmac.convert(utf8.encode('$fromId:$nonce')).toString();
   }
 }
