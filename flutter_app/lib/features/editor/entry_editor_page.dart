@@ -52,6 +52,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   bool _applyingHistory = false;
   bool _lastCanUndo = false;
   bool _lastCanRedo = false;
+  bool _selectionHintShown = false;
   Timer? _draftTimer;
 
   String get _draftKey => 'entry:${widget.entry?.id ?? 'new'}';
@@ -172,6 +173,14 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     return true;
   }
 
+  bool _sameStringList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   void _scheduleDraft() {
     if (!_draftReady || _saving) return;
     _draftTimer?.cancel();
@@ -221,10 +230,27 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           .showSnackBar(const SnackBar(content: Text('标题和正文至少写一样')));
       return;
     }
-    setState(() => _saving = true);
     final scope = AppScope.of(context);
     final now = DateTime.now();
     final base = widget.entry;
+    final sortedTags = [..._tags]..sort();
+    if (base != null &&
+        base.title == title &&
+        base.body == body &&
+        base.category == _category &&
+        _sameTags(base.tags, sortedTags) &&
+        _sameStringList(base.linkedFileIds, _linkedFileIds)) {
+      // 没有任何改动：不写库、不刷新 updatedAt、不加编辑历史（避免“只看没改”也进每日概览）。
+      await _clearDraft();
+      if (!mounted) return;
+      setState(() {
+        _dirty = false;
+        _leaving = true;
+      });
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _saving = true);
     final history = [...?base?.history];
     if (base == null) {
       history.add(
@@ -247,17 +273,27 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     if (history.length > 60) {
       history.removeRange(0, history.length - 60);
     }
-    final entry = Entry(
-      id: base?.id ?? const Uuid().v4(),
-      title: title,
-      body: body,
-      category: _category,
-      tags: [..._tags]..sort(),
-      linkedFileIds: [..._linkedFileIds],
-      createdAt: base?.createdAt ?? now,
-      updatedAt: now,
-      history: history,
-    );
+    final entry = base != null
+        ? base.copyWith(
+            title: title,
+            body: body,
+            category: _category,
+            tags: sortedTags,
+            linkedFileIds: [..._linkedFileIds],
+            updatedAt: now,
+            history: history,
+          )
+        : Entry(
+            id: const Uuid().v4(),
+            title: title,
+            body: body,
+            category: _category,
+            tags: sortedTags,
+            linkedFileIds: [..._linkedFileIds],
+            createdAt: now,
+            updatedAt: now,
+            history: history,
+          );
     try {
       await scope.entries.saveEntry(entry);
       await _clearDraft();
@@ -346,7 +382,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           '模板',
                           style: TextStyle(
@@ -366,7 +402,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     ],
                   ),
                   if (templates.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.symmetric(vertical: 14),
                       child: Text(
                         '还没有模板，可以先点「存为模板」。',
@@ -592,7 +628,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     children: [
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               '关联资料',
                               style: TextStyle(
@@ -618,7 +654,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                 .where((id) => !knownIds.contains(id))
                                 .toList();
                             if (all.isEmpty && missing.isEmpty) {
-                              return const Padding(
+                              return Padding(
                                 padding: EdgeInsets.symmetric(vertical: 14),
                                 child: Text(
                                   '还没有资料，可以点「从本机添加」。',
@@ -643,7 +679,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                       file.name,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
                                         color: AppColors.ink,
                                       ),
@@ -652,7 +688,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                         ? null
                                         : Text(
                                             file.category,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
                                               color: AppColors.muted,
                                             ),
@@ -672,7 +708,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                     padding: const EdgeInsets.only(top: 8),
                                     child: Text(
                                       '另有 ${missing.length} 份关联资料已不在文件库中',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
                                         color: AppColors.muted,
                                       ),
@@ -723,7 +759,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           TextField(
             controller: _titleController,
             maxLength: 80,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 24,
               height: 1.3,
               fontWeight: FontWeight.w700,
@@ -784,7 +820,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         minLines: null,
         textAlignVertical: TextAlignVertical.top,
         keyboardType: TextInputType.multiline,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 16,
           height: 1.75,
           color: AppColors.ink,
@@ -818,6 +854,48 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     });
   }
 
+  /// 即时渲染里按 Ctrl+A：切到原文模式并选中全部正文（否则只会选中当前块）。
+  void _selectAllBody() =>
+      _selectBodyRange(0, _bodyController.text.length);
+
+  /// 切到原文模式并把 [start, end) 设为选区。
+  ///
+  /// 即时渲染是按「块」拆成多个输入框的，选区跨不出块；长按某块时切到原文
+  /// （整篇一个输入框），选区就能自由拖到别的行，复制／剪切也随即可用。
+  void _selectBodyRange(int start, int end) {
+    final text = _bodyController.text;
+    final safeStart = start.clamp(0, text.length);
+    final safeEnd = end.clamp(safeStart, text.length);
+    setState(() {
+      _sourceMode = true;
+      _liveEditing = false;
+      _activeBodyController = _bodyController;
+      _activeBodyFocus = _bodyFocus;
+    });
+    _bodyController.selection = TextSelection(
+      baseOffset: safeStart,
+      extentOffset: safeEnd,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bodyFocus.requestFocus();
+    });
+    _hintSourceSelection();
+  }
+
+  /// 第一次切到原文做选择时提示一句，避免用户以为界面「跳了」。
+  void _hintSourceSelection() {
+    if (_selectionHintShown || !mounted) return;
+    _selectionHintShown = true;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          duration: Duration(milliseconds: 1800),
+          content: Text('已切到原文，可跨行选择、复制或剪切；右上角可切回渲染'),
+        ),
+      );
+  }
+
   Widget _buildBody() {
     if (_sourceMode) return _buildSourceBody();
     final files = AppScope.of(context).files;
@@ -827,6 +905,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       onActiveEditorChanged: _onLiveActiveChanged,
       resolveLocalImage: files.localFile,
       onBeforeStructureChange: _bodyHistory.breakCoalescing,
+      onSelectAll: _selectAllBody,
+      onSelectRange: _selectBodyRange,
     );
   }
 
@@ -840,7 +920,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             builder: (context, value, _) {
               return Text(
                 '${value.text.length} 字',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               );
             },
           ),
@@ -866,7 +946,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           const SizedBox(width: 6),
           Text(
             _sourceMode ? 'Markdown 原文' : '即时渲染',
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),
         ],
       ),
@@ -936,13 +1016,13 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.history,
                         size: 16,
                         color: AppColors.accent,
                       ),
                       const SizedBox(width: 7),
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           '已恢复上次没保存的内容',
                           style: TextStyle(
