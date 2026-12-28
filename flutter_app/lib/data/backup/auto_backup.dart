@@ -29,6 +29,13 @@ class AutoBackupService {
 
   static const int keepCount = 5;
 
+  /// 周期越短，保留份数相应多一些，避免备份互相顶掉太快。
+  /// 24h→5，12h→5，6h→5，3h→8，1h→10。
+  static int keepCountFor(int intervalHours) {
+    final hours = intervalHours <= 0 ? 24 : intervalHours;
+    return (24 / hours).ceil().clamp(keepCount, 10);
+  }
+
   static Future<AutoBackupResult> run({
     required Directory directory,
     required List<Entry> entries,
@@ -37,6 +44,7 @@ class AutoBackupService {
     required List<EntryTemplate> templates,
     required FileStore store,
     required String accountName,
+    int? keepCount,
   }) async {
     if (!await directory.exists()) {
       await directory.create(recursive: true);
@@ -67,12 +75,19 @@ class AutoBackupService {
         bytes: export.bytes,
       );
     }
-    await _prune(directory);
+    await _prune(directory, keepCount ?? AutoBackupService.keepCount);
     return AutoBackupResult(
       path: target.path,
       export: export,
       publicPath: publicPath,
     );
+  }
+
+  /// 按周期判断是否到下一次自动备份时间；从未备份过时立即算到期。
+  static bool isDue(DateTime? last, DateTime now, int intervalHours) {
+    if (last == null) return true;
+    final hours = intervalHours <= 0 ? 24 : intervalHours;
+    return now.difference(last) >= Duration(hours: hours);
   }
 
   /// 列出本地目录中的自动备份，按修改时间倒序。
@@ -101,7 +116,7 @@ class AutoBackupService {
     return entries;
   }
 
-  static Future<void> _prune(Directory directory) async {
+  static Future<void> _prune(Directory directory, int keep) async {
     final backups = await directory
         .list()
         .where((item) => item is File && p.basename(item.path).startsWith('auto-'))
@@ -110,7 +125,7 @@ class AutoBackupService {
     backups.sort(
       (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()),
     );
-    for (final file in backups.skip(keepCount)) {
+    for (final file in backups.skip(keep)) {
       try {
         await file.delete();
       } catch (_) {

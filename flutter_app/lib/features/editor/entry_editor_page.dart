@@ -16,6 +16,7 @@ import '../../state/draft_store.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
 import 'edit_history.dart';
+import 'image_import_page.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
@@ -582,13 +583,28 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       return;
     }
     if (paths.isEmpty || !mounted) return;
-    final imported = await AppScope.of(context).files.importPaths(paths);
+
+    // B6：多张时先确认顺序（序号可见、长按拖动、可删单张），再真正导入。
+    if (paths.length > 1) {
+      final ordered = await Navigator.of(context).push<List<String>>(
+        MaterialPageRoute(builder: (_) => ImageImportPage(paths: paths)),
+      );
+      if (!mounted || ordered == null || ordered.isEmpty) return;
+      paths = ordered;
+    }
+
+    final scope = AppScope.of(context);
+    final imported = await scope.files.importPaths(
+      paths,
+      imageQuality: scope.settings.imageImportQuality,
+    );
     if (!mounted) return;
     if (imported.isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('图片导入失败')));
       return;
     }
+    final summary = scope.files.lastSummary;
     final snippets = [
       for (var i = 0; i < imported.length; i++)
         '![${imported.length > 1 ? '图片 ${i + 1}' : '图片'}]'
@@ -597,6 +613,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     final controller = _sourceMode ? _bodyController : _activeBodyController;
     // 每张图片各占一段，避免连续两行图片被当成同一段落后互相挤掉。
     MarkdownEditing.block(controller, snippets.join('\n\n'));
+    if (summary != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(summary.label)));
+    }
     if (_sourceMode) {
       _bodyFocus.requestFocus();
       setState(() {});

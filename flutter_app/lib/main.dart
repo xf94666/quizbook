@@ -5,11 +5,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_scope.dart';
 import 'core/logging/run_log.dart';
 import 'core/theme/app_theme.dart';
+import 'features/inbox/inbox_page.dart';
 import 'features/shell/app_shell.dart';
 import 'state/draft_store.dart';
 import 'state/session_controller.dart';
 import 'state/settings_controller.dart';
 import 'state/update_controller.dart';
+
+/// 从别的应用分享 / 选中文字进来时，需要在任意页面弹出提示并跳转。
+final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,11 +26,41 @@ Future<void> main() async {
     final settings = SettingsController(preferences);
     final drafts = DraftStore(preferences);
     final session = await SessionController.create(preferences);
-    const MethodChannel('shijian/share').setMethodCallHandler((call) async {
+
+    Future<void> handleIncoming() async {
+      await session.inbox.load();
+      final messenger = rootScaffoldMessengerKey.currentState;
+      if (messenger == null) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('已存入待导入（共 ${session.inbox.count} 项）'),
+          action: SnackBarAction(
+            label: '去看看',
+            onPressed: () {
+              rootNavigatorKey.currentState?.push(
+                MaterialPageRoute<void>(builder: (_) => const InboxPage()),
+              );
+            },
+          ),
+        ),
+      );
+    }
+
+    const shareChannel = MethodChannel('shijian/share');
+    shareChannel.setMethodCallHandler((call) async {
       if (call.method == 'incoming') {
-        await session.inbox.load();
+        await handleIncoming();
       }
     });
+    // 冷启动：Dart 接线之前带来的内容由原生先攒着，这里主动取一次。
+    try {
+      final pending = await shareChannel.invokeMethod<List<Object?>>(
+        'consumePending',
+      );
+      if (pending != null && pending.isNotEmpty) {
+        await handleIncoming();
+      }
+    } catch (_) {}
     final updates = UpdateController(preferences);
     await updates.init();
     runApp(
@@ -105,6 +141,8 @@ class _ShijianAppState extends State<ShijianApp> with WidgetsBindingObserver {
           child: MaterialApp(
             title: '拾笺',
             debugShowCheckedModeBanner: false,
+            navigatorKey: rootNavigatorKey,
+            scaffoldMessengerKey: rootScaffoldMessengerKey,
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
             themeMode: widget.settings.themeMode,

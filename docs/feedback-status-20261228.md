@@ -20,19 +20,22 @@
 | #10 | 查看页任务勾选框不能点 | ✅ | 8.3.3 → 8.4.0；`markdown_view.dart` 的 `onToggleTask` |
 | #11 | 只是看了没改也记入概览 | ✅ | 8.3.3 → 8.4.0 |
 | #12 | 关联资料可以过滤选择 | ➖ | 并入 §4（改成正文内引用） |
-| #13 | 打开别的应用 / 有些界面难复制 | 🚧 | 已做「复制为 Markdown」（PR #47）；`ACTION_PROCESS_TEXT`、剪贴板导入未做 |
+| #13 | 打开别的应用 / 有些界面难复制 | 🚧 | 8.5.0 补了 `ACTION_PROCESS_TEXT`（别的应用选中文字 → 菜单里选拾笺 → 存进待导入）、待导入页「从剪贴板导入」（见 §十）；飞书 webhook 未做 |
 | #14 | 置顶会自己掉 | ✅ | 8.3.3 → 8.4.0 |
 | #15 | 学习和工作彻底隔离（分区） | ⬜ | 暂不开发，先用分类/标签；要做走「轻量分区」方案 |
 | #17 | Ctrl+A 只选中当前行 | ✅ | 8.3.3 → 8.4.0 |
-| #18 | 局域网重连要确认、手机发现不了电脑 | ⬜ | 未动。方案见 `docs/feedback-analysis-20261227.md` #18 节 |
+| #18 | 局域网重连要确认、手机发现不了电脑 | 🚧 | 8.5.0；配对记忆（持久密钥 + HMAC 免确认）、扫描应答式发现、手动 IP、本机地址显示（见 §十） |
 | §4 | 停用「关联资料」，改正文内引用（Obsidian 式） | ⬜ | 未动。设计见同文件 §4 |
 | 模板 | 模板编辑进的是另一套简易页面 | ✅ | PR #47（待合并）；`template_editor_page.dart` |
 | **B1** | **编辑器工具栏只显示前 8 个工具** | ✅ | 8.4.1；`markdown_toolbar.dart` 去掉 `take(8)`，15 个工具全部进横向列表（见 §B1 实施记录） |
 | **B2** | **选图时只能看到部分相册** | ✅ | 8.4.2；`photo_manager` 自建选图页 `photo_picker_page.dart`，列出 MediaStore 全部相册（平板实测 24 个）（见 §B2 第二次修正） |
-| **B3** | **详情页与编辑页同一份内容看起来不一样** | 🚧 | 8.4.1 只修了「图片」这一类：详情页图片改块级渲染，尺寸/间距与编辑页一致；列表、段落间距差异仍在（§B3） |
+| **B3** | **详情页与编辑页同一份内容看起来不一样** | 🚧 | 8.4.1 只修了「图片」这一类：详情页图片改块级渲染，尺寸/间距与编辑页一致；**8.5.0 完成一档**：列表连续行合并成块、块间距统一 `MarkdownView.blockSpacing=12`、任务块直接用 `MarkdownView` 的勾选框（尺寸/基线同源）、编辑器去掉额外 10/4/0 padding（见 §十三）。剩余：空行数量保真（B4 剩余）、嵌套混合列表类型边界、标题重复 |
 | **B4** | **图片之间打多个换行，渲染后空行被吞** | 🚧 | 8.4.1 修了最严重的一半：相邻两行图片不再挤进同一段、后一张不再消失（§B4 实施记录）；「多个空行」仍按段落间距渲染，不按空行个数放大 |
-| **B5** | **图片导入不能选压缩/原图，希望默认压缩** | ⬜ | 本文 §B5 |
-| **B6** | **批量导入图片看不到选中顺序** | ⬜ | 本文 §B6 |
+| **B5** | **图片导入不能选压缩/原图，希望默认压缩** | 🚧 | 8.5.0；`data/storage/image_processor.dart`（长边 1600、JPEG 80、小图不动、透明图铺白底），`我的 → 图片导入` 可切压缩/原图（见 §十） |
+| **B6** | **批量导入图片看不到选中顺序** | 🚧 | 8.5.0；`features/editor/image_import_page.dart` 导入确认页（序号 + 拖动排序 + 单张删除）（见 §十） |
+| **B7** | **选图时不能逐张选「原图」（微信式：默认压缩，勾了才原图）** | ⬜ | 待做，见 §十一；8.5.0 只有全局开关（我的 → 图片导入），选图页/确认页无逐张入口 |
+| **B8** | **选图时点不开大图预览（微信式）** | ⬜ | 待做，见 §十一；`photo_picker_page.dart` 点缩略图只做选中/取消 |
+| **B9** | **自动备份周期不能选（固定 24 小时一次）** | ✅ | 8.5.0；`SettingsController.autoBackupIntervalHours`（1/3/6/12/24，默认 24）+ 备份页「备份周期」弹窗 + 检查定时器 5 分钟 + 保留份数 `keepCountFor`（24/12/6h→5，3h→8，1h→10）+ `isDue` 判定（见 §十三，单测 `auto_backup_interval_test.dart`） |
 
 补充事实（2026-12-28 更新）：PR #47（#3/#16/#6/#7 第一步/模板/分享）已推送；B1、B2、B4 的相邻图片问题已在本分支修完并真机验证，随 **8.4.1** 一起交付。
 
@@ -247,3 +250,231 @@
 ### 一句话优先级
 
 先 B1（几分钟）→ B2（半天）→ B4（半天，和 B3 一档一起改间距）→ B5/B6（压缩与顺序，一起做省一次重构）→ B3 剩余部分 → 最后才是 #18 与 §4。
+
+## 九、剩余项可改性分析（2026-12-28 晚，8.4.2 之后）
+
+8.4.2（B1 + B2）已发布并真机验收，P0 清零。下面是剩下所有项「现在能不能改」的结论，分三档：**A 现在就能改并验收**、**B 能改但建议单独一轮**、**C 现在不具备条件**。
+
+### A 档：现在就能改，且能当天验收
+
+| 项 | 为什么现在能改 | 改动面 | 怎么验收 |
+| --- | --- | --- | --- |
+| **B5** 图片压缩 / 原图，默认压缩 | 纯本地逻辑，不依赖任何外部条件；导入链路已确认（`_pickImage()` → `files.importPaths()` → `FileStore.copyIn()` 字节级原样复制） | 新增 `data/storage/image_processor.dart`；`FilesController.importPaths()` 落盘前处理并把 `size` 改成实际落盘字节；`SettingsController` 加 `imageImportQuality`；`me_page.dart`「数据」组加入口；导入完成提示带压缩信息 | 平板导入一张 4–8 MB 的原图 → 我的/资料列表看大小是否降到几百 KB；切「原图」再导一张 → 大小不变；详情页图片正常显示 |
+| **B6** 批量导入顺序可见 / 可调 | 顺序本来就保序（`importPaths` 是 for 循环），缺的只是「让用户看见并确认」；B5 的缩略图工具可共用 | 新增导入确认页：缩略图 + 序号 + 拖动排序 + 单张删除，确认后再插入；`entry_editor_page._pickImage()` 在导入前插入这一步 | 平板一次选 5 张 → 面板序号 1–5 可见 → 拖第 5 张到第 1 位 → 插入后正文顺序与面板一致 |
+| **#13** 外部选中文字导入 | 系统分享已通（PR #47），补 intent-filter + 一个落地页即可；不涉及协议变更 | `AndroidManifest.xml` 加 `ACTION_PROCESS_TEXT` / `ACTION_SEND(text/plain)`；原生侧取 `EXTRA_PROCESS_TEXT` → MethodChannel → 新建条目草稿；再加「从剪贴板新建」入口 | 平板在别的 App 选中一段文字 → 系统菜单出现「拾笺」→ 点开进入新建条目且正文已填充 |
+| **#18** 局域网配对记忆 + 发现改造 | **本轮条件变了**：用户平板与电脑在同一局域网，电脑也装了 Windows 版拾笺，双设备同时在场，可以做真实验收 | ① 配对记忆：`paired_peers` 持久表（peerId/name/lastHost/port/sharedSecret），配对码改设备级持久，二次 `/connect` 带 HMAC 自动建会话不弹确认；② 发现改「扫描请求→单播应答」+ 多网卡广播 + 手动 IP 兜底；③ Android 加 `MulticastLock` | 平板与电脑同时开「附近设备」→ 首次配对 → 关页面重开 → 直接连上不弹确认；平板能否列出电脑（当前反过来只能电脑发现平板）；手动 IP 兜底可用 |
+
+这四项互不冲突，但按主题拆成三个分支推进：**B5+B6 一起**（同属图片导入链路）、**#13 单独**、**#18 单独**。
+
+### B 档：能改，但建议单独一轮，不要和小修混在一起
+
+| 项 | 为什么放 B 档 | 大概量级 |
+| --- | --- | --- |
+| **B3 一档** 详情页/编辑页渲染一致 | 要动 `splitMarkdownBlocks()` 的切分规则（同类型连续列表行合并成块），会连带影响 `toggleTaskAtIndex` 的任务序号定位和 `nextBlockPrefix`，还要统一样式 token；改完所有已有条目的显示都会变，必须逐屏回归列表/嵌套列表/任务/引用/表格/图片 | 半天到一天，加一轮全量回归 |
+| **#7** 跨块选择与「移动到…」 | 需要跨块选区模型（当前每块是独立可编辑控件），是本项目编辑器架构里最大的一块骨头 | 两天以上，且与 B3 三档方案耦合 |
+| **B4 剩余**（空行数量保真） | 整篇 Markdown 渲染天生折叠连续空行，只能靠「详情页也换成块渲染」，也就是 B3 三档的前置工作 | 跟着 B3 走，不单独做 |
+
+### C 档：现在不做
+
+| 项 | 原因 |
+| --- | --- |
+| §4 正文内引用 | 新语法 + 渲染 + 跳转 + 旧数据迁移，改动面比 A+B 档加起来还大，必须单独立项 |
+| B3 三档（详情页复用块渲染 / 整篇可编辑） | 架构级重写，回归风险最高 |
+| #8 飞书 webhook、#15 学习/工作分区 | 需求本身还没定；#15 用户自己说「分类够用」 |
+| #4 页面逻辑改进 | 缺具体现象，等补充「哪个页面、什么操作、期望什么」 |
+
+### 落地顺序建议
+
+A 档四项 →（B5+B6 一个分支 → #13 一个分支 → #18 一个分支）→ 合并成一个 8.5.0 发版；B 档的 B3 一档单独一轮；C 档等用户明确诉求。
+
+## 十、8.5.0 实施记录（A 档四项）
+
+分支 `feat/image-import-order`，从 `origin/main`（`5263225`）切出。版本号 8.5.0+80500。
+
+### B5 图片压缩 / 原图
+
+- 新增 `lib/data/storage/image_processor.dart`：
+  - 只处理 `jpg/jpeg/png/webp/bmp`；
+  - 原图 ≤ 200 KB 不动（再压没意义）；
+  - 长边 > 1600 才等比缩放（`Interpolation.average`）；
+  - 有 alpha 且 PNG 能压小 → 保留 PNG；PNG 压不动 → 铺白底转 JPEG 80，保证「默认压缩」真的压得下来；
+  - 压完比原图大就放弃，保留原图；
+  - 解码/缩放/编码跑在 `compute` 里，不卡 UI。
+- `FilesController.importPaths()` 加 `imageQuality` 参数：压缩档先过 `ImageProcessor`，落盘后清理临时文件；`LibraryFile.size` 改成**实际落盘字节数**（原来是源文件大小）。
+- `SettingsController.imageImportQuality`（`image_import_quality.v1`，默认 `compress`）；入口在 `我的 → 数据 → 图片导入`，弹窗里写明两档的具体参数。
+- 导入完成 SnackBar 显示「已按压缩导入 N 张（长边 1600，X MB → Y KB，省了 Z）」。
+- 历史图片不回溯压缩，只对之后导入的生效。
+- 单测 `test/image_processor_test.dart`：扩展名判定、大图压缩后长边 ≤1600 且体积变小、小图不压、非图片不处理、透明大图也能压小（5 项）。
+
+### B6 导入前顺序确认
+
+- 新增 `lib/features/editor/image_import_page.dart`：
+  - 列表每行＝序号徽标 + 缩略图（`cacheWidth: 160`）+ 文件名 + 大小 + 删除；
+  - 长按拖动把手改顺序（`ReorderableListView` 的 `onReorderItem`）；
+  - 底部「按此顺序插入 N 张」，取消返回 null、删空自动返回。
+- `entry_editor_page._pickImage()`：选到 >1 张时先 push 这个页，确认后才 `importPaths`；单张不打断。
+- 正文仍按顺序插入 `![图片 1]`、`![图片 2]`…（8.4.1 已有）。
+
+### #13 外部选中文字导入
+
+- `AndroidManifest.xml` 给 `MainActivity` 加 `ACTION_PROCESS_TEXT` + `text/plain` 的 intent-filter，别的应用选中文字后系统菜单里会出现「拾笺」。
+- `MainActivity`：
+  - 新增 `handleProcessText()`，把 `EXTRA_PROCESS_TEXT` 落成 `filesDir/shared/…_selected.txt`（与待导入目录是同一处）；
+  - 新增 `deliverShared()` + `pendingSharedPaths` + `consumePending` 方法：冷启动时 Dart 还没接线，先把路径攒着等它来取，不再丢内容（`ACTION_SEND` 一并受益）。
+- Dart 侧 `main.dart`：全局 `rootScaffoldMessengerKey` / `rootNavigatorKey`；收到 `incoming` 或启动时 `consumePending` 有内容 → 刷新待导入并弹「已存入待导入（共 N 项）· 去看看」。
+- 待导入页加「从剪贴板导入」按钮（`Clipboard.kTextPlain` → `inbox.addBytes`）。
+
+### #18 局域网配对记忆与发现
+
+- 新增 `lib/features/nearby/paired_peer_store.dart`：`PairedPeer{id,name,secret,pairedAt}` + `PairedPeerStore`（`lan_paired_peers.v1`、`lan_pairing_code.v1`）；抽象出 `PairingStorage`，测试用内存实现。
+- **配对码变成设备级持久**：第一次生成后一直用同一个，不再每次打开发布新码。
+- `/connect` 协议扩展：
+  - 带 `nonce + signature`（HMAC-SHA256(secret, `"$fromId:$nonce"`)）且本地存有该设备 secret 且校验通过 → **直接建会话，不再弹「允许连接？」**；
+  - 否则仍走配对码 + 确认，成功后服务端下发 `secret`，双方各自存起来。
+- 客户端 `connect()`：已配对设备先试签名直连，失败才回退配对码。
+- 发现改造：
+  - 新增 `type: 'query'` 扫描请求，收到 query 的设备**单播回复**自己的信息 —— 绕开「Windows 广播出不了自己的网卡」；
+  - `start()` 和 `rescan()` 都会主动发一轮 query；
+  - 广播地址按网卡同时发 `/24` 和 `/16` 两种猜测的广播地址。
+- 新增「手动 IP」：输入 `IP:端口` → 请求对方 `/info` 确认是拾笺 → 直接进设备列表；本机卡片上加显「本机地址 IP:端口」方便对方手填。
+- 已配对设备在列表里带「已配对」标签、按钮变「直接连接」、可「解除配对」。
+- 单测 `lan_controller_test.dart`：原有接收/报价/落盘 1 项保留；新增「配对后重连不再弹确认框」（`confirmConnect` 计数保持 1）和「配对码设备级持久」2 项。
+
+### 验证状态
+
+- `flutter analyze lib`：0 issues。
+- `flutter test`：**114 项全过**（原 107 + B5 新增 5 + #18 新增 2）。
+- 真机：8.5.0 装机与平板逐项点击验收**待做**（平板当时处于锁屏，需要先解锁）。
+
+## 十一、B7 / B8：选图交互补齐（微信式单张原图 + 大图预览）
+
+2026-12-28 追加反馈，**只记录需求与方案，未改代码**。
+
+### 需求原文
+
+- 导入图片时应该像微信那样：**单张图自己选**——不选就是自动压缩，选了才是原图；
+- 同时点图片能进**大图预览**，也像微信那样。
+
+### 现状差距
+
+- B5（8.5.0）做的是**全局开关**：「我的 → 数据 → 图片导入」切 压缩/原图，改一次全部生效。**选图页和导入确认页都没有逐张的「原图」入口**，用户看不到、也选不了。
+- 选图页 `photo_picker_page.dart` 点缩略图只调用 `_toggle`（选中/取消），**没有大图预览**：代码里没有 `InteractiveViewer`、没有全屏预览页、没有长按放大。
+
+### 方案
+
+#### B7 单张「原图」标记
+
+1. **选图页**：每张缩略图角上给一个可点的「原图」小标（两态：空 / 实心），点一下在这张图上切换 压缩 ↔ 原图；**默认继承全局设置**（默认压缩），只有点了的才变原图。
+2. **导入确认页**（B6 那页）：每行加「压缩/原图」标签，同样可点，和选图页双向同步——因为用户最终是在这一页核对、排序、确认的。
+3. **数据流**：`_pickImage()` 不再传 `List<String>`，改成 `List<PickedImage>{path, original}`；`FilesController.importPaths()` 接收逐张质量（现在是统一的 `imageQuality` 参数）。
+4. **全局设置保留**：「我的 → 图片导入」继续作为**默认值**，新选图都继承它；已选中的单张可以再覆盖。不推翻已有入口，只是补上逐张覆盖。
+5. 影响文件：`photo_picker_page.dart`、`image_import_page.dart`、`entry_editor_page.dart`（`_pickImage`）、`files_controller.dart`（`importPaths` 签名）、`settings_controller.dart`（默认值含义）；`image_processor.dart` 不动。
+
+#### B8 选图大图预览
+
+1. 新增全屏预览页 `photo_preview_page.dart`：`PageView` 左右滑 + `InteractiveViewer` 双指缩放；顶部返回 + 序号 `3/12`；底部「选择 / 取消选择」按钮，和缩略图选中态双向同步；预览里角上同样能切「原图」。
+2. 触发方式按微信布局改：
+   - 点缩略图 = 进预览（现在点缩略图是选中/取消）；
+   - 选中改为点缩略图右上角的选择圈。
+   （若不想动现有交互，可退一步用「长按预览」，但用户明确要"像微信那样"，推荐第一种。）
+3. 影响文件：`photo_picker_page.dart`（布局与交互）+ 新增 `photo_preview_page.dart`；不碰数据层。
+
+### 优先级划分（沿用 §八 口径）
+
+| 编号 | 需求 | 级别 | 为什么这个级别 | 改动面 | 预估 |
+| --- | --- | --- | --- | --- | --- |
+| **B8** | 选图大图预览 | **P1** | 纯 UI、独立、无数据风险；选图是高频操作，看不清缩略图就挑不对图；不依赖任何外部条件，本机可验 | 1 个新页面 + 选图页交互调整 | 半天 |
+| **B7** | 单张「原图」标记 | **P1** | 用户明确要，且是对 B5 交互模型的返工：从「全局开关」变成「全局默认 + 逐张覆盖」，要改数据结构与三处 UI | `PickedImage` 数据类、选图页、确认页、`importPaths` 签名 | 1 天 |
+
+**为什么不是 P0**：P0 的口径是"影响每天用、改动小、当天能做完并验证"。B5/B6 本身已经能用，这两条是体验补齐不是功能坏掉；B7 还要改 `importPaths` 的数据流，不该塞进待发的 8.5.0。
+
+**为什么不是 P2**：没有外部依赖（不要双设备、不加协议），纯本机改、本机能验。
+
+### 建议落地顺序
+
+1. 先把当前 8.5.0 收尾（B5/B6/#13/#18 真机验收 → 发版）。
+2. 接着做 **B8 + B7 一起**（都要改选图页，合成一轮改完只验一次）：先出预览页与点图交互，再叠单张原图与 `importPaths` 改签名。
+3. 这一轮做成 **8.5.1**，不要把已测过的 8.5.0 内容再返工。
+
+## 十二、B3 复现与 B9 自动备份周期可选（2026-12-28 晚，只分析未改动）
+
+### 需求 1：预览页与渲染页显示仍不一样
+
+**这不是新问题，是 B3 的复现。** 状态表里 B3 一直是 🚧：8.4.1 只统一了「图片」这一类（详情页图片改块级渲染、尺寸/间距与编辑页一致），**列表（无序/有序/任务）、段落间距、标题字号等还没对齐**。用户现在再次反馈「预览页和渲染页显示不太一样」，说的就是这部分剩余。
+
+- 判定：**仍属 B3 一档，P1**（原本就在 P1 批里）。
+- 归属：需要把两页的块渲染样式收敛成同一套 token，和 B4 的「空行规则」一起定，改一次两处一起受益。
+- 备注：8.4.1 那次的截图对比在 `docs/p1-polish-20261228.md`，可以拿来对照现在到底还差哪几类块。
+
+### 需求 2：自动备份间隔可选 → 新项 B9
+
+**现状（代码证据）**：
+- `lib/state/session_controller.dart:136`：`Timer.periodic(const Duration(minutes: 30), ...)` 只是「检查频率」；
+- 同文件 `:146`：`DateTime.now().difference(last) < const Duration(hours: 24)` → **实际间隔硬编码 24 小时**；
+- `lib/data/backup/auto_backup.dart:30`：`keepCount = 5`，**固定保留最近 5 份**；
+- `lib/features/backup/backup_page.dart:256`：文案写死「每天自动备份一次，保留最近 5 份。」，**没有任何设置入口**。
+
+另外要分清两处"自动保存"：编辑时的**草稿自动保存**是停手 700ms 防抖（`entry_editor_page.dart:191-192`），不需要"间隔"、也设不了；用户说的「精确到小时、可能几小时」只能是**自动备份**。
+
+**方案**：
+1. 设置项 `autoBackupIntervalHours`（存 `auto_backup.v1.interval_hours`，默认 24），可选档位：1 / 3 / 6 / 12 / 24 小时；
+2. `_maybeAutoBackup()` 把 `const Duration(hours: 24)` 换成读设置值；
+3. 检查定时器从 30 分钟缩到 5 分钟（或按选定间隔），否则选 1 小时会拖到最坏 1.5 小时才触发；
+4. `backup_page.dart` 自动备份卡片里加「备份周期」入口（弹窗单选），文案改成动态（如「每 6 小时自动备份一次」）；
+5. 保留份数：现在固定 5 份，间隔缩短后 5 份只覆盖很短的历史（1 小时档只剩 5 小时），建议**份数随档位联动**或提到 10–20 份（需定夺）。
+
+**定级**：**P1（其中最小的一项，约半天）**。
+- 不算 P0：现状 24 小时一备份能用，不是坏了不能用的高频痛点，是「功能缺一个可选项」；
+- 不算 P2：改动小（3 个文件 + 一个设置项）、无外部依赖、当天可做完可验证；
+- 风险点：间隔调短后备份更频繁，每次要打包整库 ZIP，写盘与存储占用会上升，所以档位下限建议 1 小时且份数联动。
+## 十三、8.5.0 追加：B9 自动备份周期可选 + B3 一档实施记录（2026-12-28）
+
+### B9 自动备份周期可选
+
+- `lib/state/settings_controller.dart`：
+  - 新增 `autoBackupIntervalKey = 'auto_backup.v1.interval_hours'`，可选档位 `autoBackupIntervalOptions = [1, 3, 6, 12, 24]`，默认 `24`（保持原来的“每天一次”）；
+  - `normalizeAutoBackupInterval()` 把存储值归一，认不出来的值（字符串脏值、不在档位里的数字）一律回退 24；
+  - `readAutoBackupInterval(prefs)` 静态读取（`SessionController` 只有 prefs，没有 SettingsController）；
+  - 实例 getter `autoBackupIntervalHours` + `setAutoBackupIntervalHours()`（写入并 notify）；
+  - `autoBackupIntervalLabel(hours)`：24 → `每天`，其余 → `每 N 小时`。
+- `lib/data/backup/auto_backup.dart`：
+  - `AutoBackupService.keepCountFor(intervalHours)`：`(24 / hours).ceil().clamp(5, 10)` → 24/12/6h 保留 5 份、3h 保留 8 份、1h 保留 10 份；
+  - `AutoBackupService.run(..., keepCount)` 可选参数，`_prune(directory, keep)` 按传入份数清理；
+  - `AutoBackupService.isDue(last, now, intervalHours)` 纯函数：从未备份过立即到期；否则看 `now - last >= intervalHours`。
+- `lib/state/session_controller.dart`：
+  - `_maybeAutoBackup()` 用 `SettingsController.readAutoBackupInterval(_preferences)` + `AutoBackupService.isDue(...)` 判定，不再硬编码 24 小时；
+  - 检查定时器 `30 分钟 → 5 分钟`（否则选 1 小时档最坏要等 1.5 小时）；
+  - `backupNow()` 传 `keepCount: AutoBackupService.keepCountFor(hours)`。
+- `lib/features/backup/backup_page.dart`：
+  - 自动备份卡片：文案改为动态「{每天|每 N 小时}自动备份一次，保留最近 K 份。」/「… · 最近：…」；
+  - 新增「备份周期」一行（时钟图标 + 当前档位 + 右箭头），点开 `SimpleDialog` 单选 1/3/6/12/24 小时，每项下写「保留最近 K 份」；`Listenable.merge` 加入 `scope.settings` 保证切换后立即刷新。
+- 单测 `test/auto_backup_interval_test.dart`（5 项）：默认 24、切 3 小时跨启动保留且 Session 侧读到同值、非法值回退 24、`keepCountFor` 映射、`isDue` 各档判定。
+
+### B3 一档（详情页 / 编辑页渲染一致）
+
+- `lib/features/editor/markdown_blocks.dart`：
+  - 新增 `listLineType(line)`（任务 → 无序 → 有序的判定顺序，任务优先），`parseBlockType` 复用它；
+  - `splitMarkdownBlocks()`：**同类型连续的列表行合成一块**（`- a\n- b\n  - c` 一块、`- [ ] a\n- [x] b` 一块、`1. a\n2. b` 一块），类型变化或空行才断开 —— 与详情页整篇渲染成同一个 `<ul>/<ol>` 的结构一致；
+  - 新增 `toggleTaskRawAt(raw, taskIndex, checked)`：多行任务块里只切第 N 个任务项；
+  - `toggleTaskAtIndex()` 改为遍历任务块内每一行任务行计数，合并后的多行任务块也能定位到正确项。
+- `lib/widgets/markdown_view.dart`：
+  - 新增 `MarkdownView.blockSpacing = 12` 常量，样式表与编辑页共用；
+  - 删除 `compact` 参数：块间距、图片上下内边距不再因 compact 变成 0 / 4，详情页与编辑页完全同值。
+- `lib/features/editor/live_markdown_editor.dart`：
+  - 任务块不再自绘 `Row(Checkbox + taskContent)`，改为 `MarkdownView(data: block.raw, onToggleTask: ...)`，勾选框、缩进（`listIndent: 22`）、列表行距全部与详情页同源；勾选回调 `_toggleTaskAt(index, taskIndex, checked)` 用 `toggleTaskRawAt` 只改对应那一行；
+  - 去掉每块底部的 `10 / 4 / 0` 手工 padding 与 `_groupKind`，块间距统一由 `MarkdownView.blockSpacing` 提供（ListView 里相邻块之间插 `SizedBox(height: MarkdownView.blockSpacing)`）；
+  - `finishEditing()`：离开编辑时按整篇重新 `splitMarkdownBlocks` 一次，把编辑期间回车拆出来的相邻同类列表块合并回一块（结构一致才替换，避免无谓重建）。
+- 测试更新：
+  - `test/markdown_blocks_test.dart`：新增「同类型连续列表行合并成一块、类型变化或空行断开」「多行任务块按块内序号切换只改对应行」；
+  - `test/live_markdown_editor_test.dart`：原「空任务块文字区可点击进入编辑」改为「连续任务项合并成一块渲染，点文字区可编辑整块」；新增「多行任务块逐个勾选只改对应那一行」「列表块回车新增一项，离开编辑后重新合并为一块渲染」；
+  - `test/markdown_view_test.dart`：新增「渲染样式里的块间距等于对外暴露的 blockSpacing」。
+- 已知仍不一致（未在本轮做）：
+  - 空行数量：编辑页空行块是 28px 占位、详情页按 CommonMark 折叠成一次段落间距（B4 剩余，跟 B3 三档走）；
+  - `- [ ] 任务` 紧跟 `  - 子项` 这种“类型不同但有嵌套关系”的相邻行仍会拆成两块（只合并同类型）；
+  - 详情页页头用条目标题、正文里再写 `# 标题` 会重复显示（原有行为）。
+
+### 验证
+
+- `flutter analyze lib test`：0 issues。
+- `flutter test --timeout 60s`：**130 passed, 5 skipped**（5 skipped 是 `image_import_page_test.dart` 里依赖真实磁盘的用例，仍保留 skip）。
+- 真机（平板）验收 B9 备份周期弹窗与 B3 列表/任务渲染对比：待做。

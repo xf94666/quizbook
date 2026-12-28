@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
@@ -23,6 +26,23 @@ class _InboxPageState extends State<InboxPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppScope.of(context).session.inbox.load();
     });
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final inbox = AppScope.of(context).session.inbox;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('剪贴板里没有文字')));
+      return;
+    }
+    final item = await inbox.addBytes('剪贴板.txt', utf8.encode(text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(item == null ? '导入失败' : '已从剪贴板加入待导入')),
+    );
   }
 
   Future<String?> _pickCategory() async {
@@ -166,6 +186,11 @@ class _InboxPageState extends State<InboxPage> {
         ),
         title: const Text('待导入'),
         actions: [
+          IconButton(
+            tooltip: '从剪贴板导入',
+            onPressed: _pasteFromClipboard,
+            icon: const Icon(Icons.content_paste),
+          ),
           IconButton(
             tooltip: '刷新',
             onPressed: inbox.load,

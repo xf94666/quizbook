@@ -140,6 +140,17 @@ class _NearbyPageState extends State<NearbyPage> {
   }
 
   Future<void> _connect(LanPeer peer) async {
+    if (_lan == null) return;
+    // 配对过的设备直接连，不再让输配对码、也不再让对方点确认。
+    if (_lan!.isPaired(peer.id)) {
+      final trusted = await _lan!.connect(peer, '');
+      if (!mounted) return;
+      if (trusted == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已连接「${peer.name}」')));
+        return;
+      }
+    }
     final controller = TextEditingController();
     final code = await showDialog<String>(
       context: context,
@@ -179,6 +190,50 @@ class _NearbyPageState extends State<NearbyPage> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('已连接「${peer.name}」')));
     }
+  }
+
+  Future<void> _manualAddress() async {
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('手动连接'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: '对方 IP:端口',
+            hintText: '192.168.1.8:45874',
+            helperText: '对方「附近设备」页上的本机地址',
+          ),
+          onSubmitted: (text) => Navigator.of(context).pop(text),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('查找'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final lan = _lan;
+    if (value == null || !mounted || lan == null) return;
+    final parts = value.trim().split(':');
+    final host = parts.first.trim();
+    final port = parts.length > 1
+        ? int.tryParse(parts[1].trim()) ?? 0
+        : LanController.discoveryPort;
+    final error = await lan.connectByAddress(host, port);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error ?? lan.status)),
+    );
   }
 
   Future<void> _send() async {
@@ -292,7 +347,11 @@ class _NearbyPageState extends State<NearbyPage> {
                           ),
                           const SizedBox(height: 12),
                         ],
-                        _LocalCard(name: lan.deviceName, code: lan.pairingCode),
+                        _LocalCard(
+                          name: lan.deviceName,
+                          code: lan.pairingCode,
+                          endpoint: lan.localEndpoint,
+                        ),
                         const SizedBox(height: 14),
                         if (lan.error != null)
                           _Notice(
@@ -336,6 +395,14 @@ class _NearbyPageState extends State<NearbyPage> {
                                   strokeWidth: 1.5,
                                 ),
                               ),
+                            TextButton.icon(
+                              onPressed: _manualAddress,
+                              icon: const Icon(Icons.link, size: 15),
+                              label: const Text(
+                                '手动 IP',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 9),
@@ -345,11 +412,15 @@ class _NearbyPageState extends State<NearbyPage> {
                           for (final peer in lan.peers)
                             _PeerTile(
                               peer: peer,
+                              paired: lan.isPaired(peer.id),
                               connected:
                                   lan.connectedPeer?.id == peer.id &&
                                   lan.connectedPeer != null,
                               busy: lan.connecting,
                               onConnect: () => _connect(peer),
+                              onForget: lan.isPaired(peer.id)
+                                  ? () => _lan?.forget(peer.id)
+                                  : null,
                             ),
                         if (lan.connectedPeer != null) ...[
                           const SizedBox(height: 20),
@@ -408,10 +479,15 @@ class _NearbyPageState extends State<NearbyPage> {
 }
 
 class _LocalCard extends StatelessWidget {
-  const _LocalCard({required this.name, required this.code});
+  const _LocalCard({
+    required this.name,
+    required this.code,
+    this.endpoint,
+  });
 
   final String name;
   final String code;
+  final String? endpoint;
 
   @override
   Widget build(BuildContext context) {
@@ -448,7 +524,9 @@ class _LocalCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '这台设备可以被附近设备发现',
+                  endpoint == null
+                      ? '这台设备可以被附近设备发现'
+                      : '本机地址 $endpoint',
                   style: TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
               ],
@@ -485,11 +563,15 @@ class _PeerTile extends StatelessWidget {
     required this.connected,
     required this.busy,
     required this.onConnect,
+    this.paired = false,
+    this.onForget,
   });
 
   final LanPeer peer;
   final bool connected;
   final bool busy;
+  final bool paired;
+  final VoidCallback? onForget;
   final VoidCallback onConnect;
 
   @override
@@ -516,13 +598,41 @@ class _PeerTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  peer.name,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.ink,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        peer.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    if (paired) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.accentSoft,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '已配对',
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: AppColors.accentDeep,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 Text(
                   peer.host,
@@ -531,6 +641,17 @@ class _PeerTile extends StatelessWidget {
               ],
             ),
           ),
+          if (onForget != null)
+            IconButton(
+              tooltip: '解除配对',
+              visualDensity: VisualDensity.compact,
+              onPressed: onForget,
+              icon: Icon(
+                Icons.link_off,
+                size: 16,
+                color: AppColors.muted,
+              ),
+            ),
           if (connected)
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 8),
@@ -542,7 +663,7 @@ class _PeerTile extends StatelessWidget {
           else
             TextButton(
               onPressed: busy ? null : onConnect,
-              child: const Text('连接'),
+              child: Text(paired ? '直接连接' : '连接'),
             ),
         ],
       ),

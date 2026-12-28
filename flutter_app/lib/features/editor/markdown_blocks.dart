@@ -40,9 +40,8 @@ String parseBlockType(String raw) {
   final first = lines.isEmpty ? '' : lines.first;
   if (RegExp(r'^ {0,3}(```+|~~~+)').hasMatch(first)) return 'code';
   if (RegExp(r'^#{1,6}\s+').hasMatch(first)) return 'heading';
-  if (RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+').hasMatch(first)) return 'task';
-  if (RegExp(r'^\s*[-*+]\s+').hasMatch(first)) return 'bullet';
-  if (RegExp(r'^\s*\d+\.\s+').hasMatch(first)) return 'ordered';
+  final listType = listLineType(first);
+  if (listType.isNotEmpty) return listType;
   if (RegExp(r'^\s{0,3}>\s?').hasMatch(first)) return 'quote';
   if (RegExp(r'^\s{0,3}([-*_])(?:\s*\1){2,}\s*$').hasMatch(first)) {
     return 'hr';
@@ -55,6 +54,15 @@ String parseBlockType(String raw) {
   }
   if (RegExp(r'^!\[[^\]]*\]\([^)\s]+\)\s*$').hasMatch(s.trim())) return 'image';
   return 'paragraph';
+}
+
+/// 单行列表项的类型：`task`（任务）/ `bullet`（无序）/ `ordered`（有序）；
+/// 不是列表行返回空串。注意任务项本身也符合无序列表的写法，必须先判任务。
+String listLineType(String line) {
+  if (RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+').hasMatch(line)) return 'task';
+  if (RegExp(r'^\s*[-*+]\s+').hasMatch(line)) return 'bullet';
+  if (RegExp(r'^\s*\d+\.\s+').hasMatch(line)) return 'ordered';
+  return '';
 }
 
 List<MarkdownBlock> splitMarkdownBlocks(String source) {
@@ -127,19 +135,17 @@ List<MarkdownBlock> splitMarkdownBlocks(String source) {
       blocks.add(MarkdownBlock(raw: quote.join('\n'), type: 'quote'));
       continue;
     }
-    if (RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s+').hasMatch(line)) {
-      blocks.add(MarkdownBlock(raw: line, type: 'task'));
+    // 同类型连续的列表行合成一块（与整篇渲染时同属一个 <ul>/<ol> 的结构一致）：
+    // `- a\n- b` 一块、`- [ ] a\n- [x] b` 一块；类型变了或遇到空行才断开。
+    final listType = listLineType(line);
+    if (listType.isNotEmpty) {
+      final arr = <String>[line];
       i++;
-      continue;
-    }
-    if (RegExp(r'^\s*[-*+]\s+').hasMatch(line)) {
-      blocks.add(MarkdownBlock(raw: line, type: 'bullet'));
-      i++;
-      continue;
-    }
-    if (RegExp(r'^\s*\d+\.\s+').hasMatch(line)) {
-      blocks.add(MarkdownBlock(raw: line, type: 'ordered'));
-      i++;
+      while (i < lines.length && listLineType(lines[i]) == listType) {
+        arr.add(lines[i]);
+        i++;
+      }
+      blocks.add(MarkdownBlock(raw: arr.join('\n'), type: listType));
       continue;
     }
     final para = <String>[line];
@@ -175,6 +181,22 @@ String toggleTaskRaw(String raw, bool checked) {
   );
 }
 
+/// 切换一个（可能多行的）任务块里第 [taskIndex] 个任务项；找不到返回原样。
+String toggleTaskRawAt(String raw, int taskIndex, bool checked) {
+  if (taskIndex < 0) return raw;
+  final lines = raw.split('\n');
+  var seen = 0;
+  for (var i = 0; i < lines.length; i++) {
+    if (listLineType(lines[i]) != 'task') continue;
+    if (seen == taskIndex) {
+      lines[i] = toggleTaskRaw(lines[i], checked);
+      return lines.join('\n');
+    }
+    seen++;
+  }
+  return raw;
+}
+
 /// 切换正文里第 [index] 个任务项（按渲染顺序）的勾选状态；找不到返回 null。
 String? toggleTaskAtIndex(String source, int index, bool checked) {
   if (index < 0) return null;
@@ -183,14 +205,16 @@ String? toggleTaskAtIndex(String source, int index, bool checked) {
   for (var i = 0; i < blocks.length; i++) {
     final block = blocks[i];
     if (block.type != 'task') continue;
-    if (seen == index) {
-      blocks[i] = MarkdownBlock(
-        raw: toggleTaskRaw(block.raw, checked),
-        type: 'task',
-      );
-      return joinMarkdownBlocks(blocks);
+    final lines = block.raw.split('\n');
+    for (var j = 0; j < lines.length; j++) {
+      if (listLineType(lines[j]) != 'task') continue;
+      if (seen == index) {
+        lines[j] = toggleTaskRaw(lines[j], checked);
+        blocks[i] = MarkdownBlock(raw: lines.join('\n'), type: 'task');
+        return joinMarkdownBlocks(blocks);
+      }
+      seen++;
     }
-    seen++;
   }
   return null;
 }

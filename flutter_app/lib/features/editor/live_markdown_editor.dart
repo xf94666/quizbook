@@ -87,7 +87,23 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _active = -1;
     _activeFocus.unfocus();
     _notifyActive();
+    // 编辑期间按回车可能留下相邻的同类列表块，离开编辑时重新按整篇切一次，
+    // 让它们合并回一块（与详情页整篇渲染的结构一致）。
+    final normalized = splitMarkdownBlocks(_joined);
+    if (!_sameBlockLayout(normalized)) {
+      _blocks = normalized;
+    }
     if (mounted) setState(() {});
+  }
+
+  bool _sameBlockLayout(List<MarkdownBlock> next) {
+    if (next.length != _blocks.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      if (next[i].raw != _blocks[i].raw || next[i].type != _blocks[i].type) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _notifyActive() {
@@ -275,7 +291,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   }
 
   /// 把渲染块上的点击位置换算成块内字符 offset（“点哪落哪”）。
-  /// 排版按 `MarkdownView` compact 态的字号近似：正文 16/1.75、标题按层级、
+  /// 排版按 `MarkdownView` 的字号近似：正文 16/1.75、标题按层级、
   /// 引用 16/1.65，列表左侧有 22 的缩进。含行内标记（`**`、链接）时按纯文本
   /// 前缀回推；测不出来就退回块尾，保持旧行为不会更差。
   int _caretOffsetForTap(int index, Offset local, double width) {
@@ -435,12 +451,11 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     });
   }
 
-  void _toggleTask(int index, bool checked) {
+  void _toggleTaskAt(int index, int taskIndex, bool checked) {
     final block = _blocks[index];
-    _blocks[index] = MarkdownBlock(
-      raw: toggleTaskRaw(block.raw, checked),
-      type: 'task',
-    );
+    final nextRaw = toggleTaskRawAt(block.raw, taskIndex, checked);
+    if (nextRaw == block.raw) return;
+    _blocks[index] = MarkdownBlock(raw: nextRaw, type: 'task');
     _syncParent();
     setState(() {});
   }
@@ -465,21 +480,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     if (mounted) setState(() {});
   }
 
-  String _groupKind(String type) {
-    if (type == 'bullet' || type == 'task' || type == 'ordered') return 'list';
-    if (type == 'quote') return 'quote';
-    return '';
-  }
-
   Widget _buildBlock(int index) {
     final block = _blocks[index];
     final active = _active == index;
-    final previousKind = index > 0 ? _groupKind(_blocks[index - 1].type) : '';
-    final nextKind = index + 1 < _blocks.length
-        ? _groupKind(_blocks[index + 1].type)
-        : '';
-    final kind = _groupKind(block.type);
-    final tightBottom = kind.isNotEmpty && kind == nextKind;
     final Widget content;
     if (active && block.type == 'table') {
       content = _TableBlockEditor(
@@ -517,45 +520,19 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         ),
       );
     } else if (block.isTask) {
-      content = Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: SizedBox(
-              width: 24,
-              height: 24,
-              child: Transform.scale(
-                scale: 0.86,
-                child: Checkbox(
-                  value: taskChecked(block.raw),
-                  onChanged: (value) => _toggleTask(index, value ?? false),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: const VisualDensity(
-                    horizontal: -4,
-                    vertical: -4,
-                  ),
-                ),
-              ),
-            ),
+      // 任务块交给 MarkdownView 自己画列表项与勾选框，尺寸/缩进/基线
+      // 与详情页完全同源（B3），多行任务也按同一套行距排列。
+      content = _tapToEdit(
+        index,
+        _renderedBlock(
+          MarkdownView(
+            data: block.raw,
+            selectable: false,
+            resolveLocalImage: widget.resolveLocalImage,
+            onToggleTask: (taskIndex, checked) =>
+                _toggleTaskAt(index, taskIndex, checked),
           ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: _tapToEdit(
-              index,
-              _renderedBlock(
-                MarkdownView(
-                  data: taskContent(block.raw).isEmpty
-                      ? ' '
-                      : taskContent(block.raw),
-                  selectable: false,
-                  compact: true,
-                  resolveLocalImage: widget.resolveLocalImage,
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       );
     } else if (_isMarkerOnly(block)) {
       content = _tapToEdit(
@@ -585,19 +562,12 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
           MarkdownView(
             data: block.raw,
             selectable: false,
-            compact: true,
             resolveLocalImage: widget.resolveLocalImage,
           ),
         ),
       );
     }
-    final bottom = tightBottom
-        ? 0.0
-        : (kind.isNotEmpty ? 10.0 : (previousKind.isNotEmpty ? 4.0 : 0.0));
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: content,
-    );
+    return content;
   }
 
   @override
@@ -640,7 +610,12 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
       children: [
-        for (var i = 0; i < _blocks.length; i++) _buildBlock(i),
+        for (var i = 0; i < _blocks.length; i++) ...[
+          _buildBlock(i),
+          // 块间距与详情页的 MarkdownView.blockSpacing 同一个值（B3）。
+          if (i < _blocks.length - 1)
+            const SizedBox(height: MarkdownView.blockSpacing),
+        ],
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _addBlock,

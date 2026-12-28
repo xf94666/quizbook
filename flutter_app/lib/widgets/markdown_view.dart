@@ -54,15 +54,16 @@ class MarkdownView extends StatelessWidget {
     required this.data,
     this.padding = EdgeInsets.zero,
     this.selectable = true,
-    this.compact = false,
     this.resolveLocalImage,
     this.onToggleTask,
   });
 
+  /// 块与块之间的间距。详情页整篇渲染与编辑页逐块渲染共用这一个值（B3）。
+  static const double blockSpacing = 12;
+
   final String data;
   final EdgeInsets padding;
   final bool selectable;
-  final bool compact;
   final LocalImageResolver? resolveLocalImage;
   /// 任务列表勾选框被点时回调（下标按任务项在正文中出现的顺序，从 0 开始）；
   /// 为空时保持只读的静态图标。
@@ -160,7 +161,7 @@ class MarkdownView extends StatelessWidget {
             fontWeight: FontWeight.w600,
             color: AppColors.muted,
           ),
-          blockSpacing: compact ? 0 : 12,
+          blockSpacing: blockSpacing,
           listIndent: 22,
           listBullet: body.copyWith(color: AppColors.accent),
           code: TextStyle(
@@ -291,7 +292,7 @@ class MarkdownView extends StatelessWidget {
       child = _imagePlaceholder(alt, uri);
     }
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: compact ? 4 : 8),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: ClipRRect(borderRadius: BorderRadius.circular(10), child: child),
     );
   }
