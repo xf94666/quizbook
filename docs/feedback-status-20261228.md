@@ -28,7 +28,7 @@
 | §4 | 停用「关联资料」，改正文内引用（Obsidian 式） | ⬜ | 未动。设计见同文件 §4 |
 | 模板 | 模板编辑进的是另一套简易页面 | ✅ | PR #47（待合并）；`template_editor_page.dart` |
 | **B1** | **编辑器工具栏只显示前 8 个工具** | ✅ | 8.4.1；`markdown_toolbar.dart` 去掉 `take(8)`，15 个工具全部进横向列表（见 §B1 实施记录） |
-| **B2** | **选图时只能看到部分相册** | ✅ | 8.4.1；`entry_editor_page.dart` 改用 `image_picker` 的 `pickMultiImage()`（系统 Photo Picker，带相册 tab）（见 §B2 实施记录） |
+| **B2** | **选图时只能看到部分相册** | ✅ | 8.4.2；`photo_manager` 自建选图页 `photo_picker_page.dart`，列出 MediaStore 全部相册（平板实测 24 个）（见 §B2 第二次修正） |
 | **B3** | **详情页与编辑页同一份内容看起来不一样** | 🚧 | 8.4.1 只修了「图片」这一类：详情页图片改块级渲染，尺寸/间距与编辑页一致；列表、段落间距差异仍在（§B3） |
 | **B4** | **图片之间打多个换行，渲染后空行被吞** | 🚧 | 8.4.1 修了最严重的一半：相邻两行图片不再挤进同一段、后一张不再消失（§B4 实施记录）；「多个空行」仍按段落间距渲染，不按空行个数放大 |
 | **B5** | **图片导入不能选压缩/原图，希望默认压缩** | ⬜ | 本文 §B5 |
@@ -98,6 +98,20 @@
 - 验收（同一台平板）：点「图片」→ 打开的是系统 Photo Picker（`com.android.providers.media.photopicker.PhotoPickerGetContentActivity`，顶部有「照片 / 影集」两个 tab，提示「此应用只能访问您选择的照片」）→ 多选 2 张后按钮显示「添加（2 项）」→ 添加后正文得到 `![图片 1]`、`![图片 2]` 两段，详情页两张图都正常渲染。证据截图：`fix2_picker.png`、`fix2_selected.png`、`fix2_inserted.png`、`fix2_source.png`、`b4_detail_after2.png`、`b4_detail_scrolled.png`。
 - 未取证：「影集」tab 用 adb 点击 3 次都没切过去（坐标换算问题），所以**没有截到相册聚合视图本身**；目前「能看到全部相册」的证据是 Photo Picker 自带的相册 tab 存在 + 多选导入成功。等用户手动点一下「影集」确认即可闭环。
 - 已知回退场景：Android 12 及以下没有 Photo Picker，`image_picker` 会回退到 `ACTION_GET_CONTENT`，体验与改动前一致。
+
+**第二次修正（2026-12-28，8.4.2）：Photo Picker 的「影集」并不等于系统相册**
+
+8.4.1 装到平板后，用户打开小米相册「相册」页看到 5 个相册（`share` 10、`数字电路` 1、`下载` 2、`哔哩哔哩` 1、`其他相册`），而拾笺里 Photo Picker 的「影集」只有 `收藏 / 相机 / 屏幕截图 / 下载内容` 4 个，**两边名字几乎对不上**。
+
+- **实测数据**：`adb shell content query --uri content://media/external/images/media --projection bucket_display_name` 共 515 张图、14 类 bucket：`MiShare` 38、`image` 33、`screenshot` 27、`Screenshots` 21、`share` 10、`Camera` 6、`Download` 2、`数字电路`/`bili`/`DeepSeek`/`obsidian`/`ShijianTest` 各 1，另有 371 张 `bucket_display_name` 为空。
+- **根因**：Android 14 起 Photo Picker 的「影集」只列 MediaProvider 预置的几类系统相册（收藏 / 相机 / 屏幕截图 / 下载），**第三方目录一律不展示**，也不允许定制。所以「换 Photo Picker」只能解决"有相册视图"，解决不了"看到我的全部相册"——上一版验收判据错了：只验了"有影集 tab、能多选"，没拿系统相册逐个对数。
+- **改法（与微信/QQ/小红书等国产 App 一致）**：新增 `photo_manager`，自建选图页 `flutter_app/lib/features/editor/photo_picker_page.dart`：
+  - 读 MediaStore 拿全部相册（`getAssetPathList(onlyAll: false)`，过滤空相册），顶部标题点开可切换，列表显示相册名 + 张数；
+  - 网格多选，选中右下角标 1/2/3 序号，右上角「添加（N）」；
+  - 首次请求 `READ_MEDIA_IMAGES`（Android 13+）/ `READ_EXTERNAL_STORAGE`（≤12）/ `READ_MEDIA_VISUAL_USER_SELECTED`（14 部分授权）；**权限被拒回退系统 Photo Picker**，不影响插图；
+  - 相册名为空（`bucket_display_name` 为空的那 371 张）显示「其他」，全部相册显示「全部照片」。
+- **验收（平板，Release 包）**：点「图片」→ 弹「是否允许拾笺访问照片和视频」→ 允许访问全部 → 打开自建选图页；点标题 →「共 24 个」相册，含 `全部照片 515 / Screenshots 21 / MiShare 38 / ShijianTest 1 / 其他 371 / 数字电路 1 / image 4 / share / Camera / Download / bili / DeepSeek / obsidian`；多选 2 张序号显示 1、2，添加后正文插入、详情页两张图都渲染。证据截图：`perm_dialog2.png`、`albums_final_small.jpg`、`picker_all_small.jpg`、`multi_selected.png`、`detail_two_small.jpg`。
+- **仍未做**：图片压缩/原图选择（B5）、导入前的排序确认面板（B6 的完整版，目前只有正文里的 `图片 N` 序号）。
 
 ## 四、B3 详情页和编辑页同一份内容看起来不一样
 
