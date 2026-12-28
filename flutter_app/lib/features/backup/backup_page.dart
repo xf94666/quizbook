@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/backup/auto_backup.dart';
 import '../../data/backup/data_exporter.dart';
 import '../../data/storage/file_store.dart';
+import '../../state/settings_controller.dart';
 import '../legacy/legacy_import_page.dart';
 
 class BackupPage extends StatefulWidget {
@@ -119,6 +120,61 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
+  Future<void> _pickBackupInterval(BuildContext context) async {
+    final settings = AppScope.of(context).settings;
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('自动备份周期'),
+        children: [
+          for (final hours in SettingsController.autoBackupIntervalOptions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(hours),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      settings.autoBackupIntervalHours == hours
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      size: 18,
+                      color: settings.autoBackupIntervalHours == hours
+                          ? AppColors.accentDeep
+                          : AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          SettingsController.autoBackupIntervalLabel(hours),
+                          style: TextStyle(fontSize: 14, color: AppColors.ink),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '保留最近 ${AutoBackupService.keepCountFor(hours)} 份',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    await settings.setAutoBackupIntervalHours(picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
@@ -144,9 +200,13 @@ class _BackupPageState extends State<BackupPage> {
               files,
               templates,
               scope.session,
+              scope.settings,
             ]),
             builder: (context, _) {
               final last = scope.session.lastAutoBackupAt;
+              final intervalHours = scope.settings.autoBackupIntervalHours;
+              final intervalLabel =
+                  SettingsController.autoBackupIntervalLabel(intervalHours);
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
                 children: [
@@ -253,8 +313,8 @@ class _BackupPageState extends State<BackupPage> {
                       children: [
                         Text(
                           last == null
-                              ? '每天自动备份一次，保留最近 5 份。'
-                              : '每天自动备份一次 · 最近：${_formatTime(last)}',
+                              ? '$intervalLabel自动备份一次，保留最近 ${AutoBackupService.keepCountFor(intervalHours)} 份。'
+                              : '$intervalLabel自动备份一次 · 最近：${_formatTime(last)}',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
@@ -271,7 +331,47 @@ class _BackupPageState extends State<BackupPage> {
                             color: AppColors.muted,
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 6),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _pickBackupInterval(context),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.schedule_outlined,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '备份周期',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  intervalLabel,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.accentDeep,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.chevron_right,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         OutlinedButton.icon(
                           onPressed: _busy || scope.session.autoBackupRunning
                               ? null

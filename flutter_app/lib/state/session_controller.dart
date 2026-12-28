@@ -27,6 +27,7 @@ import '../data/storage/file_store.dart';
 import 'entries_controller.dart';
 import 'files_controller.dart';
 import 'inbox_controller.dart';
+import 'settings_controller.dart';
 import 'templates_controller.dart';
 
 class SessionController extends ChangeNotifier {
@@ -133,7 +134,8 @@ class SessionController extends ChangeNotifier {
 
   void _startAutoBackup() {
     _autoBackupTimer?.cancel();
-    _autoBackupTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+    // 每 5 分钟看一次是否到期，周期最短可设到 1 小时。
+    _autoBackupTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       _maybeAutoBackup();
     });
     Future<void>.delayed(const Duration(seconds: 5), _maybeAutoBackup);
@@ -141,9 +143,8 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _maybeAutoBackup() async {
     if (_disposed || _database == null || _autoBackupRunning) return;
-    final last = _lastAutoBackupAt;
-    if (last != null &&
-        DateTime.now().difference(last) < const Duration(hours: 24)) {
+    final hours = SettingsController.readAutoBackupInterval(_preferences);
+    if (!AutoBackupService.isDue(_lastAutoBackupAt, DateTime.now(), hours)) {
       return;
     }
     try {
@@ -163,6 +164,7 @@ class SessionController extends ChangeNotifier {
     _autoBackupRunning = true;
     notifyListeners();
     try {
+      final hours = SettingsController.readAutoBackupInterval(_preferences);
       final result = await AutoBackupService.run(
         directory: Directory(p.join(p.dirname(dbPath), 'backups')),
         entries: _entries.all,
@@ -171,6 +173,7 @@ class SessionController extends ChangeNotifier {
         templates: _templates.templates,
         store: FileStore.instance,
         accountName: _account?.name ?? '本机',
+        keepCount: AutoBackupService.keepCountFor(hours),
       );
       _lastAutoBackupAt = DateTime.now();
       final location = Platform.isAndroid
