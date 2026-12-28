@@ -8,17 +8,25 @@ import 'package:uuid/uuid.dart';
 import '../data/models/library_file.dart';
 import '../data/repositories/file_repository.dart';
 import '../data/storage/file_store.dart';
+import '../data/storage/image_processor.dart';
 
 class FilesController extends ChangeNotifier {
-  FilesController(this._repository, {FileStore? store})
-    : _store = store ?? FileStore.instance;
+  FilesController(this._repository, {FileStore? store, ImageProcessor? images})
+    : _store = store ?? FileStore.instance,
+      _images = images ?? ImageProcessor();
 
   FilesController.empty()
     : _repository = _EmptyFileRepository(),
-      _store = FileStore.instance;
+      _store = FileStore.instance,
+      _images = ImageProcessor();
 
   final FileRepository _repository;
   final FileStore _store;
+  final ImageProcessor _images;
+
+  /// 上一次批量导入的压缩统计，供界面提示（null = 没有发生压缩）。
+  ImportSummary? _lastSummary;
+  ImportSummary? get lastSummary => _lastSummary;
 
   List<LibraryFile> _files = const [];
   bool _loading = true;
@@ -45,22 +53,39 @@ class FilesController extends ChangeNotifier {
   Future<List<LibraryFile>> importPaths(
     List<String> paths, {
     String category = '',
+    ImageImportQuality imageQuality = ImageImportQuality.compress,
   }) async {
     final imported = <LibraryFile>[];
+    final temporary = <String>[];
+    var compressed = 0;
+    var originalBytes = 0;
+    var storedBytes = 0;
     for (final path in paths) {
       try {
         final source = File(path);
         if (!await source.exists()) continue;
         final id = const Uuid().v4();
-        final storedName = await _store.copyIn(path, id: id);
+        var effectivePath = path;
+        if (imageQuality == ImageImportQuality.compress) {
+          final processed = await _images.compress(path);
+          if (processed != null) {
+            effectivePath = processed.path;
+            temporary.add(processed.path);
+            compressed += 1;
+            originalBytes += await source.length();
+            storedBytes += processed.bytes;
+          }
+        }
+        final storedName = await _store.copyIn(effectivePath, id: id);
+        final stored = await _store.fileFor(storedName);
         final name = p.basenameWithoutExtension(path);
         final now = DateTime.now();
         final file = LibraryFile(
           id: id,
           name: name,
           category: category,
-          ext: p.extension(path).toLowerCase(),
-          size: await source.length(),
+          ext: p.extension(effectivePath).toLowerCase(),
+          size: await stored.length(),
           storedName: storedName,
           tags: const [],
           note: '',
@@ -71,6 +96,14 @@ class FilesController extends ChangeNotifier {
         imported.add(file);
       } catch (_) {}
     }
+    await ImageProcessor.cleanup(temporary);
+    _lastSummary = compressed == 0
+        ? null
+        : ImportSummary(
+            compressed: compressed,
+            originalBytes: originalBytes,
+            storedBytes: storedBytes,
+          );
     await load();
     return imported;
   }
@@ -118,6 +151,35 @@ class FilesController extends ChangeNotifier {
   }
 
   int get totalSize => _files.fold(0, (sum, file) => sum + file.size);
+}
+
+/// 一次批量导入的压缩统计，用来在提示里告诉用户「刚才做了什么」。
+class ImportSummary {
+  const ImportSummary({
+    required this.compressed,
+    required this.originalBytes,
+    required this.storedBytes,
+  });
+
+  final int compressed;
+  final int originalBytes;
+  final int storedBytes;
+
+  String get label {
+    final saved = originalBytes - storedBytes;
+    final savedText = saved <= 0
+        ? ''
+        : '，省了 ${_size(saved)}';
+    return '已按压缩导入 $compressed 张（长边 ${ImageProcessor.maxEdge}，'
+        '${_size(originalBytes)} → ${_size(storedBytes)}$savedText）';
+  }
+
+  static String _size(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024).round()} KB';
+  }
 }
 
 class _EmptyFileRepository implements FileRepository {

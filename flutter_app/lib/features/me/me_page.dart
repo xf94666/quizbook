@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/storage/image_processor.dart';
 import '../../state/session_controller.dart';
 import '../../widgets/name_input_dialog.dart';
 import '../account/account_page.dart';
@@ -64,6 +65,64 @@ class MePage extends StatelessWidget {
     );
     if (picked == null) return;
     await settings.setThemeMode(picked);
+  }
+
+  Future<void> _pickImageQuality(BuildContext context) async {
+    final settings = AppScope.of(context).settings;
+    final picked = await showDialog<ImageImportQuality>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('图片导入质量'),
+        children: [
+          for (final option in ImageImportQuality.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(option),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      settings.imageImportQuality == option
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      size: 18,
+                      color: settings.imageImportQuality == option
+                          ? AppColors.accentDeep
+                          : AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          option.label,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          option.detail,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    await settings.setImageImportQuality(picked);
   }
 
   Future<void> _renameDevice(
@@ -278,6 +337,13 @@ class MePage extends StatelessWidget {
                               builder: (_) => const TrashPage(),
                             ),
                           ),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.photo_size_select_large_outlined,
+                          title: '图片导入',
+                          value: scope.settings.imageImportQuality.label,
+                          onTap: () => _pickImageQuality(context),
                         ),
                         const Divider(height: 1, indent: 44),
                         const _InfoRow(
