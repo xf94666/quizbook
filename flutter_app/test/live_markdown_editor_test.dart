@@ -67,6 +67,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('即时编辑器：长按渲染块把该块在整篇里的区间交给宿主', (tester) async {
+    final controller = TextEditingController(text: '# aaa\n- bbb\n> ccc');
+    addTearDown(controller.dispose);
+    final ranges = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            onSelectRange: (start, end) => ranges.add('$start-$end'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.longPress(find.byType(MarkdownView).at(1));
+    await tester.pump();
+    expect(ranges, ['6-11'], reason: '`- bbb` 在整篇正文里的区间');
+
+    await tester.longPress(find.byType(MarkdownView).at(0));
+    await tester.pump();
+    expect(ranges.last, '0-5', reason: '`# aaa` 在整篇正文里的区间');
+  });
+
   testWidgets('即时编辑器：代码块插入后不会丢围栏或额外拆块', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);
@@ -247,6 +273,85 @@ void main() {
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       isEmpty,
+    );
+  });
+
+  testWidgets('只有标记的空标题在渲染态显示 # 且可点击回到编辑', (tester) async {
+    final controller = TextEditingController(text: '# \n\n正文');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('#'), findsOneWidget);
+    await tester.tap(find.text('#'));
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '# ');
+    expect(controller.text, '# \n\n正文');
+  });
+
+  testWidgets('空任务块文字区可点击进入编辑', (tester) async {
+    final controller = TextEditingController(text: '- [ ] \n- [ ] 待办');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final views = find.byType(MarkdownView);
+    expect(views, findsNWidgets(2));
+    await tester.tap(views.first, warnIfMissed: false);
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '- [ ] ',
+    );
+  });
+
+  testWidgets('其它只有标记的块（## / 引用 / 有序 / 无序）也保留标记', (tester) async {
+    final controller = TextEditingController(text: '## \n\n> \n\n1. \n\n- ');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('##'), findsOneWidget);
+    expect(find.text('>'), findsOneWidget);
+    expect(find.text('1.'), findsOneWidget);
+    expect(find.text('-'), findsOneWidget);
+  });
+
+  testWidgets('回车后只有空格的行保留空格', (tester) async {
+    final controller = TextEditingController(text: '第一行');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '第一行\n   ',
+        selection: TextSelection.collapsed(offset: 7),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, '第一行\n   ');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '   ',
     );
   });
 }

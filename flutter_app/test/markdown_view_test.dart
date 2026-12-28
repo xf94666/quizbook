@@ -83,4 +83,41 @@ void main() {
     expect(find.textContaining('图片：示例'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('传入 onToggleTask 后任务勾选框可点并回调对应下标', (tester) async {
+    final calls = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(
+            data: '- [ ] 一\n- [x] 二\n- [ ] 三',
+            selectable: false,
+            onToggleTask: (index, checked) => calls.add('$index:$checked'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(Checkbox), findsNWidgets(3));
+    await tester.tap(find.byType(Checkbox).at(2));
+    await tester.pump();
+    expect(calls, ['2:true']);
+
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    expect(calls, ['2:true', '1:false']);
+  });
+
+  testWidgets('不传 onToggleTask 时保持只读静态图标', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(data: '- [ ] 待办', selectable: false),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+  });
 }
