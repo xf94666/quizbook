@@ -485,9 +485,9 @@ class _DetailBody extends StatelessWidget {
         title: const Text('条目'),
         actions: [
           IconButton(
-            tooltip: raw ? '渲染' : '原文',
+            tooltip: raw ? '原文' : '渲染',
             onPressed: onToggleRaw,
-            icon: Icon(raw ? Icons.visibility_outlined : Icons.code, size: 21),
+            icon: Icon(raw ? Icons.code : Icons.visibility_outlined, size: 21),
           ),
           EntryMoreMenu(
             pinned: entry.pinned,

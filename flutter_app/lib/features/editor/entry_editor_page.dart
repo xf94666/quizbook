@@ -1153,10 +1153,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 _activeBodyFocus = _bodyFocus;
               }),
               icon: Icon(
-                _sourceMode ? Icons.visibility_outlined : Icons.code,
+                _sourceMode ? Icons.code : Icons.visibility_outlined,
                 size: 18,
               ),
-              label: Text(_sourceMode ? '渲染' : '原文'),
+              label: Text(_sourceMode ? '原文' : '渲染'),
               style: TextButton.styleFrom(foregroundColor: AppColors.ink2),
             ),
             TextButton(

@@ -1339,12 +1339,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('目录（30）'), findsOneWidget);
-    await tester.tap(find.byTooltip('原文'));
-    await tester.pump();
-    expect(find.textContaining('目录（'), findsNothing);
+    expect(find.byTooltip('渲染'), findsOneWidget);
     await tester.tap(find.byTooltip('渲染'));
     await tester.pump();
+    expect(find.textContaining('目录（'), findsNothing);
+    expect(find.byTooltip('原文'), findsOneWidget);
+    await tester.tap(find.byTooltip('原文'));
+    await tester.pump();
     expect(find.text('目录（30）'), findsOneWidget);
+    expect(find.byTooltip('渲染'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('toc-toggle')));
     await tester.pump();
@@ -1424,7 +1427,7 @@ void main() {
     await tester.tap(find.text('原文滚动兜底测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.byTooltip('原文'));
+    await tester.tap(find.byTooltip('渲染'));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView).first, const Offset(0, -900));
     await tester.pumpAndSettle();
@@ -1553,6 +1556,99 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(clipboardCalls, 0);
     expect(find.text('正文是空的，没有可复制的内容'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页多个分离任务块勾选后可以取消，不会误改其他任务项', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    const body = '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块';
+    repository.entries.add(
+      Entry(
+        id: 'e-task-blocks',
+        title: '分离任务块测试',
+        body: body,
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('分离任务块测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      repository.entries.single.body,
+      '- [ ] 第一块\n\n中间说明\n\n- [x] 第二块',
+    );
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isTrue);
+
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      repository.entries.single.body,
+      '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块',
+    );
+    expect(
+      tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('顶部原文/渲染切换按钮显示当前状态，而不是下一步动作', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-mode-state',
+        title: '模式状态测试',
+        body: '# 标题\n\n正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('模式状态测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byTooltip('渲染'), findsOneWidget);
+    await tester.tap(find.byTooltip('渲染'));
+    await tester.pump();
+    expect(find.byTooltip('原文'), findsOneWidget);
+    await tester.tap(find.byTooltip('原文'));
+    await tester.pump();
+    expect(find.byTooltip('渲染'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('渲染'), findsOneWidget);
+    expect(find.text('原文'), findsNothing);
+    await tester.tap(find.text('渲染'));
+    await tester.pumpAndSettle();
+    expect(find.text('原文'), findsOneWidget);
+    expect(find.text('渲染'), findsNothing);
+    await tester.tap(find.text('原文'));
+    await tester.pumpAndSettle();
+    expect(find.text('渲染'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

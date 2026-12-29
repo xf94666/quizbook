@@ -81,7 +81,7 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 | 表格编辑 | 任意行列选择/插入/删除、删最后列移除整表、对齐、横向滚动、部分选择 | `markdown_blocks_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart` | 覆盖行号选中不取消选择 |
 | 撤销/重做 | 连续输入合并、结构操作独立成步、redo 截断、编辑页/表格/字数行按钮 | `edit_history_test.dart`、`widget_test.dart`、`live_markdown_editor_test.dart` | 含整表删除后撤销恢复 |
 | Markdown 编辑命令 | 加粗/斜体/列表/标题/代码块/链接/表格等生成的 Markdown 都可解析 | `markdown_editing_test.dart`、`markdown_tools_all_test.dart`、`markdown_blocks_test.dart` | |
-| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | 组件渲染矩阵；详情页任务勾选见 `widget_test.dart` |
+| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标；详情页多个分离任务块勾选后可取消且不误改其他项；顶部原文/渲染切换按钮显示当前状态 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | 组件渲染矩阵；详情页任务勾选与顶部状态见 `widget_test.dart` |
 | 日历概览 | 按天统计与列表；按分类/标签筛选（本月统计与当天列表同步过滤） | `widget_test.dart`（日历概览可按分类筛选） | 2026-12-27 新增 |
 | 导出/导入 | manifest 校验、逐项校验、失败项、旧版 ZIP 导入、往返不重复 | `backup_verify_test.dart`、`data_exporter_test.dart`、`legacy_importer_test.dart` | 文件系统用临时目录 |
 | 自动备份 | 写出带校验 ZIP、本地列表读取、保留份数 | `backup_verify_test.dart` | 安卓公共目录/卸载保留属于真机边界，见 §5 |
