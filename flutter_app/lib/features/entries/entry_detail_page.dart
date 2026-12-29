@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,8 +8,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/library_file.dart';
-import '../../widgets/markdown_view.dart';
+import '../../widgets/entry_history_sheet.dart';
 import '../../widgets/entry_more_menu.dart';
+import '../../widgets/markdown_view.dart';
 import '../editor/entry_editor_page.dart';
 import '../editor/markdown_blocks.dart';
 import '../share/share_page.dart';
@@ -24,7 +27,7 @@ class EntryDetailPage extends StatefulWidget {
 
 class _EntryDetailPageState extends State<EntryDetailPage> {
   bool _raw = false;
-  bool _tocExpanded = false;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _listKey = GlobalKey();
   final GlobalKey _bodyKey = GlobalKey();
@@ -61,8 +64,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           entry: entry,
           raw: _raw,
           onToggleRaw: () => setState(() => _raw = !_raw),
-          tocExpanded: _tocExpanded,
-          onToggleToc: () => setState(() => _tocExpanded = !_tocExpanded),
+          scaffoldKey: _scaffoldKey,
           scrollController: _scrollController,
           listKey: _listKey,
           bodyKey: _bodyKey,
@@ -78,8 +80,7 @@ class _DetailBody extends StatelessWidget {
     required this.entry,
     required this.raw,
     required this.onToggleRaw,
-    required this.tocExpanded,
-    required this.onToggleToc,
+    required this.scaffoldKey,
     required this.scrollController,
     required this.listKey,
     required this.bodyKey,
@@ -89,8 +90,7 @@ class _DetailBody extends StatelessWidget {
   final Entry entry;
   final bool raw;
   final VoidCallback onToggleRaw;
-  final bool tocExpanded;
-  final VoidCallback onToggleToc;
+  final GlobalKey<ScaffoldState> scaffoldKey;
   final ScrollController scrollController;
   final GlobalKey listKey;
   final GlobalKey bodyKey;
@@ -103,7 +103,10 @@ class _DetailBody extends StatelessWidget {
     if (position.maxScrollExtent <= 0) return 0;
     final bodyBox = bodyKey.currentContext?.findRenderObject() as RenderBox?;
     final listBox = listKey.currentContext?.findRenderObject() as RenderBox?;
-    if (bodyBox == null || listBox == null || !bodyBox.hasSize || !listBox.hasSize) {
+    if (bodyBox == null ||
+        listBox == null ||
+        !bodyBox.hasSize ||
+        !listBox.hasSize) {
       return (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
     }
     final bodyTop =
@@ -192,13 +195,16 @@ class _DetailBody extends StatelessWidget {
       ..showSnackBar(const SnackBar(content: Text('已复制全文')));
   }
 
-  Future<void> _jumpToHeading(MarkdownHeading heading) async {
-    final key = blockKeys[heading.blockIndex];
-    if (key == null) return;
-    if (tocExpanded) {
-      onToggleToc();
+  Future<void> _jumpToHeading(
+    MarkdownHeading heading, {
+    bool closeDrawer = false,
+  }) async {
+    if (closeDrawer) {
+      scaffoldKey.currentState?.closeEndDrawer();
       await WidgetsBinding.instance.endOfFrame;
     }
+    final key = blockKeys[heading.blockIndex];
+    if (key == null) return;
     final ctx = key.currentContext;
     if (ctx == null || !ctx.mounted) return;
     await Scrollable.ensureVisible(
@@ -248,7 +254,11 @@ class _DetailBody extends StatelessWidget {
   }
 
   /// 查看页直接点任务勾选框：切换正文里第 index 个任务项并保存。
-  Future<void> _toggleTask(BuildContext context, int index, bool checked) async {
+  Future<void> _toggleTask(
+    BuildContext context,
+    int index,
+    bool checked,
+  ) async {
     final next = toggleTaskAtIndex(entry.body, index, checked);
     if (next == null || next == entry.body) return;
     final now = DateTime.now();
@@ -282,9 +292,8 @@ class _DetailBody extends StatelessWidget {
     }
     if (file == null) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')));
       }
       return;
     }
@@ -292,9 +301,8 @@ class _DetailBody extends StatelessWidget {
       await files.open(file);
     } catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
       }
     }
   }
@@ -336,154 +344,141 @@ class _DetailBody extends StatelessWidget {
   }
 
   void _showHistory(BuildContext context) {
-    final list = entry.history.reversed.toList();
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '编辑历史 · ${list.length} 次',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (list.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text(
-                    '还没有编辑历史。',
-                    style: TextStyle(fontSize: 13, color: AppColors.muted),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final item = list[index];
-                      final delta = item.first
-                          ? '首次写入'
-                          : item.delta == 0
-                          ? '无变化'
-                          : '${item.delta > 0 ? '+' : ''}${item.delta} 字';
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          delta,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${formatFullDate(item.at)} · 共 ${item.size} 字',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
+    showEntryHistorySheet(context, entry);
+  }
+
+  void _openEntryLink(BuildContext context, String entryId) {
+    if (entryId == entry.id) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这就是当前文档')));
+      return;
+    }
+    final exists = AppScope.of(context).entries.all
+        .any((item) => item.id == entryId);
+    if (!exists) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('链接指向的文档不在本机或已删除')));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryDetailPage(entryId: entryId),
       ),
     );
   }
 
-  Widget _buildToc(BuildContext context, List<MarkdownHeading> headings) {
-    final expanded = tocExpanded;
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            key: const ValueKey('toc-toggle'),
-            borderRadius: BorderRadius.circular(12),
-            onTap: onToggleToc,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+  Widget _buildTocItems(
+    List<MarkdownHeading> headings, {
+    required bool inDrawer,
+  }) {
+    return ListView.builder(
+      key: ValueKey(inDrawer ? 'toc-list-drawer' : 'toc-list-rail'),
+      primary: false,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      itemCount: headings.length,
+      itemBuilder: (context, index) {
+        final heading = headings[index];
+        final indent = (heading.level - 1).clamp(0, 5) * 14.0;
+        final label = heading.text.trim().isEmpty ? '（无标题）' : heading.text;
+        return InkWell(
+          key: ValueKey('toc-item:$index'),
+          onTap: () => _jumpToHeading(heading, closeDrawer: inDrawer),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16 + indent, 9, 16, 9),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: heading.level <= 2 ? 13 : 12,
+                fontWeight: heading.level <= 2
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: AppColors.ink2,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTocDrawer(BuildContext context, List<MarkdownHeading> headings) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    return Drawer(
+      key: const ValueKey('toc-drawer'),
+      width: math.min(320, screenWidth * 0.82),
+      backgroundColor: AppColors.card,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
               child: Row(
                 children: [
-                  Icon(Icons.toc, size: 17, color: AppColors.accent),
-                  const SizedBox(width: 7),
+                  Icon(Icons.toc, size: 18, color: AppColors.accent),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '目录（${headings.length}）',
+                      '目录 · ${headings.length}',
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink2,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
                       ),
                     ),
                   ),
-                  Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
+                  IconButton(
+                    key: const ValueKey('toc-close'),
+                    tooltip: '关闭目录',
+                    onPressed: () => scaffoldKey.currentState?.closeEndDrawer(),
+                    icon: const Icon(Icons.close, size: 19),
                     color: AppColors.muted,
                   ),
                 ],
               ),
             ),
-          ),
-          if (expanded) ...[
             const Divider(height: 1),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-              ),
-              child: ListView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                itemCount: headings.length,
-                itemBuilder: (context, index) {
-                  final heading = headings[index];
-                  final indent = (heading.level - 1).clamp(0, 5) * 14.0;
-                  final label = heading.text.trim().isEmpty
-                      ? '（无标题）'
-                      : heading.text;
-                  return InkWell(
-                    key: ValueKey('toc-item:$index'),
-                    onTap: () => _jumpToHeading(heading),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(12 + indent, 7, 12, 7),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: heading.level <= 2 ? 13 : 12,
-                          fontWeight: heading.level <= 2
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: AppColors.ink2,
-                        ),
-                      ),
+            Expanded(child: _buildTocItems(headings, inDrawer: true)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTocRail(BuildContext context, List<MarkdownHeading> headings) {
+    return Container(
+      key: const ValueKey('toc-rail'),
+      width: 232,
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border(left: BorderSide(color: AppColors.line)),
+      ),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.toc, size: 17, color: AppColors.accent),
+                  const SizedBox(width: 7),
+                  Text(
+                    '目录 · ${headings.length}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
                     ),
-                  );
-                },
+                  ),
+                ],
               ),
             ),
+            const Divider(height: 1),
+            Expanded(child: _buildTocItems(headings, inDrawer: false)),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -499,7 +494,11 @@ class _DetailBody extends StatelessWidget {
       blockKeys.putIfAbsent(i, () => GlobalKey());
     }
     final headings = extractHeadings(entry.body);
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
+    final showToc = !raw && headings.isNotEmpty;
     return Scaffold(
+      key: scaffoldKey,
+      endDrawer: showToc && !isWide ? _buildTocDrawer(context, headings) : null,
       backgroundColor: AppColors.paper,
       floatingActionButton: FloatingActionButton(
         heroTag: 'entry-detail-edit',
@@ -515,6 +514,13 @@ class _DetailBody extends StatelessWidget {
         ),
         title: const Text('条目'),
         actions: [
+          if (showToc && !isWide)
+            IconButton(
+              key: const ValueKey('detail-toc-button'),
+              tooltip: '目录',
+              onPressed: () => scaffoldKey.currentState?.openEndDrawer(),
+              icon: const Icon(Icons.toc, size: 21),
+            ),
           IconButton(
             tooltip: raw ? '原文' : '渲染',
             onPressed: onToggleRaw,
@@ -522,224 +528,252 @@ class _DetailBody extends StatelessWidget {
           ),
           EntryMoreMenu(
             pinned: entry.pinned,
-            showHistory: entry.history.isNotEmpty,
-            showCopy: true,
-            showOpenExternal: entry.linkedFileIds.isNotEmpty,
-            onSelected: (value) {
-              if (value == 'pin') _togglePin(context);
-              if (value == 'edit') _openEditor(context);
-              if (value == 'share') _share(context);
-              if (value == 'copy') _copyBody(context);
-              if (value == 'history') _showHistory(context);
-              if (value == 'open_external') _openExternal(context);
-              if (value == 'delete') _delete(context);
+            actions: entryMenuActions(
+              page: EntryMenuPage.detail,
+              hasHistory: entry.history.isNotEmpty,
+              hasLinkedFiles: entry.linkedFileIds.isNotEmpty,
+            ),
+            onSelected: (action) {
+              switch (action) {
+                case EntryMenuAction.pin:
+                  _togglePin(context);
+                case EntryMenuAction.edit:
+                  _openEditor(context);
+                case EntryMenuAction.share:
+                  _share(context);
+                case EntryMenuAction.copy:
+                  _copyBody(context);
+                case EntryMenuAction.history:
+                  _showHistory(context);
+                case EntryMenuAction.openExternal:
+                  _openExternal(context);
+                case EntryMenuAction.delete:
+                  _delete(context);
+                case EntryMenuAction.pickTemplate:
+                case EntryMenuAction.saveTemplate:
+                  break;
+              }
             },
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760),
-          child: ListView(
-            key: listKey,
-            controller: scrollController,
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
-            children: [
-              Text(
-                entry.displayTitle,
-                key: const ValueKey('detail-title'),
-                style: TextStyle(
-                  fontSize: 27,
-                  height: 1.3,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                  letterSpacing: -0.5,
+      body: Row(
+        children: [
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: isWide ? (showToc ? 860 : 1100) : 760,
                 ),
-              ),
-              if (entry.pinned ||
-                  entry.history.isNotEmpty ||
-                  entry.linkedFileIds.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Row(
+                child: ListView(
+                  key: listKey,
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
                   children: [
-                    if (entry.pinned) ...[
-                      Icon(
-                        Icons.push_pin,
-                        size: 13,
-                        color: AppColors.accentDeep,
+                    Text(
+                      entry.displayTitle,
+                      key: const ValueKey('detail-title'),
+                      style: TextStyle(
+                        fontSize: 27,
+                        height: 1.3,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                        letterSpacing: -0.5,
                       ),
-                      const SizedBox(width: 4),
-                    ],
-                    if (entry.history.isNotEmpty) ...[
-                      if (entry.pinned) const SizedBox(width: 6),
-                      Text(
-                        entry.history.length == 1 && entry.history.first.first
-                            ? '首次写入'
-                            : '编辑 ${entry.history.length} 次',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                    if (entry.linkedFileIds.isNotEmpty) ...[
-                      const SizedBox(width: 10),
-                      Text(
-                        '关联资料 ${entry.linkedFileIds.length} 篇',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (entry.category.trim().isNotEmpty)
-                    _MetaPill(
-                      icon: Icons.folder_outlined,
-                      label: entry.category,
-                      onTap: () => _pickCategory(context),
-                    )
-                  else
-                    _AddMetaPill(
-                      key: const ValueKey('detail-add-category'),
-                      icon: Icons.folder_outlined,
-                      label: '添加分类',
-                      onTap: () => _pickCategory(context),
                     ),
-                  for (final tag in entry.tags)
-                    _TagPill(
-                      key: ValueKey('detail-tag-$tag'),
-                      label: '#$tag',
-                      onTap: () => _pickTags(context),
-                    ),
-                  if (entry.tags.isEmpty)
-                    _AddMetaPill(
-                      key: const ValueKey('detail-add-tags'),
-                      icon: Icons.local_offer_outlined,
-                      label: '添加标签',
-                      onTap: () => _pickTags(context),
-                    ),
-                  _MetaPill(
-                    icon: Icons.schedule,
-                    label: formatFullDate(entry.updatedAt),
-                    onTap: null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Divider(height: 1),
-              const SizedBox(height: 18),
-              if (entry.linkedFileIds.isNotEmpty) ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final id in entry.linkedFileIds)
-                      if (linkedById[id] != null)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 240),
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              try {
-                                await files.open(linkedById[id]!);
-                              } catch (error) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('$error')),
-                                  );
-                                }
-                              }
-                            },
-                            icon: const Icon(Icons.open_in_new, size: 18),
-                            label: Text(
-                              linkedById[id]!.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    if (entry.pinned ||
+                        entry.history.isNotEmpty ||
+                        entry.linkedFileIds.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          if (entry.pinned) ...[
+                            Icon(
+                              Icons.push_pin,
+                              size: 13,
+                              color: AppColors.accentDeep,
                             ),
-                          ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.paper,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: AppColors.line),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.link_off,
-                                size: 15,
+                            const SizedBox(width: 4),
+                          ],
+                          if (entry.history.isNotEmpty) ...[
+                            if (entry.pinned) const SizedBox(width: 6),
+                            Text(
+                              entry.history.length == 1 &&
+                                      entry.history.first.first
+                                  ? '首次写入'
+                                  : '编辑 ${entry.history.length} 次',
+                              style: TextStyle(
+                                fontSize: 11,
                                 color: AppColors.muted,
                               ),
-                              SizedBox(width: 5),
-                              Text(
-                                '资料已丢失',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.muted,
+                            ),
+                          ],
+                          if (entry.linkedFileIds.isNotEmpty) ...[
+                            const SizedBox(width: 10),
+                            Text(
+                              '关联资料 ${entry.linkedFileIds.length} 篇',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (entry.category.trim().isNotEmpty)
+                          _MetaPill(
+                            icon: Icons.folder_outlined,
+                            label: entry.category,
+                            onTap: () => _pickCategory(context),
+                          )
+                        else
+                          _AddMetaPill(
+                            key: const ValueKey('detail-add-category'),
+                            icon: Icons.folder_outlined,
+                            label: '添加分类',
+                            onTap: () => _pickCategory(context),
+                          ),
+                        for (final tag in entry.tags)
+                          _TagPill(
+                            key: ValueKey('detail-tag-$tag'),
+                            label: '#$tag',
+                            onTap: () => _pickTags(context),
+                          ),
+                        if (entry.tags.isEmpty)
+                          _AddMetaPill(
+                            key: const ValueKey('detail-add-tags'),
+                            icon: Icons.local_offer_outlined,
+                            label: '添加标签',
+                            onTap: () => _pickTags(context),
+                          ),
+                        _MetaPill(
+                          icon: Icons.schedule,
+                          label: formatFullDate(entry.updatedAt),
+                          onTap: null,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Divider(height: 1),
+                    const SizedBox(height: 18),
+                    if (entry.linkedFileIds.isNotEmpty) ...[
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final id in entry.linkedFileIds)
+                            if (linkedById[id] != null)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 240,
+                                ),
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    try {
+                                      await files.open(linkedById[id]!);
+                                    } catch (error) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                              SnackBar(content: Text('$error')),
+                                            );
+                                      }
+                                    }
+                                  },
+                                  icon: const Icon(Icons.open_in_new, size: 18),
+                                  label: Text(
+                                    linkedById[id]!.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                            else
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.paper,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: AppColors.line),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.link_off,
+                                      size: 15,
+                                      color: AppColors.muted,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      '资料已丢失',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    if (entry.body.trim().isEmpty)
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: 30),
+                        child: Center(
+                          child: Text(
+                            '这条还没有正文。',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.muted,
+                            ),
                           ),
                         ),
+                      )
+                    else if (raw)
+                      KeyedSubtree(
+                        key: bodyKey,
+                        child: SelectableText(
+                          entry.body,
+                          style: TextStyle(
+                            fontSize: 16,
+                            height: markdownBodyLineHeight,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      )
+                    else
+                      KeyedSubtree(
+                        key: bodyKey,
+                        child: MarkdownView(
+                          data: entry.body,
+                          resolveLocalImage: files.localFile,
+                          blockKeys: blockKeys,
+                          onToggleTask: (index, checked) =>
+                              _toggleTask(context, index, checked),
+                          onOpenEntry: (entryId) =>
+                              _openEntryLink(context, entryId),
+                        ),
+                      ),
                   ],
                 ),
-                const SizedBox(height: 14),
-              ],
-              if (!raw && headings.isNotEmpty) ...[
-                _buildToc(context, headings),
-                const SizedBox(height: 12),
-              ],
-              if (entry.body.trim().isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 30),
-                  child: Center(
-                    child: Text(
-                      '这条还没有正文。',
-                      style: TextStyle(fontSize: 13, color: AppColors.muted),
-                    ),
-                  ),
-                )
-              else if (raw)
-                KeyedSubtree(
-                  key: bodyKey,
-                  child: SelectableText(
-                    entry.body,
-                    style: TextStyle(
-                      fontSize: 16,
-                      height: markdownBodyLineHeight,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                )
-              else
-                KeyedSubtree(
-                  key: bodyKey,
-                  child: MarkdownView(
-                    data: entry.body,
-                    resolveLocalImage: files.localFile,
-                    blockKeys: blockKeys,
-                    onToggleTask: (index, checked) =>
-                        _toggleTask(context, index, checked),
-                  ),
-                ),
-              ],
+              ),
+            ),
           ),
-        ),
+          if (showToc && isWide) _buildTocRail(context, headings),
+        ],
       ),
     );
   }
@@ -792,11 +826,7 @@ class _MetaPill extends StatelessWidget {
 }
 
 class _TagPill extends StatelessWidget {
-  const _TagPill({
-    super.key,
-    required this.label,
-    required this.onTap,
-  });
+  const _TagPill({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;

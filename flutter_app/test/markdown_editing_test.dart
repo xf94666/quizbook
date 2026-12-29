@@ -49,4 +49,18 @@ void main() {
 
     expect(controller.text, '[拾笺](https://)');
   });
+
+  test('插入本设备文档链接时使用条目标题并转义方括号（#25）', () {
+    final controller = TextEditingController(text: '开头');
+    controller.selection = const TextSelection.collapsed(offset: 2);
+
+    MarkdownEditing.documentLink(
+      controller,
+      title: '目标 [文档]',
+      entryId: 'entry-1',
+    );
+
+    expect(controller.text, '开头[目标 \\[文档\\]](shijian-entry://entry-1)');
+    controller.dispose();
+  });
 }

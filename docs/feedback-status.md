@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-29
 > 代码基线：`v8.6.0` 覆盖重发（版本号保持 8.6.0；合入 `fix/remaining-b-items` 与 `docs/feedback-status-hub`）
-> 详细分析：原始 #1–#18/§4 根因见 [`docs/feedback-analysis-20261227.md`](feedback-analysis-20261227.md)；B1–B24 需求、方案与历史实施记录见 [`docs/feedback-details.md`](feedback-details.md)。本文件只维护当前状态，历史记录不再重复抄状态。
+> 详细分析：原始 #1–#18/§4 根因见 [`docs/feedback-analysis-20261227.md`](feedback-analysis-20261227.md)；B1–B24 需求、方案与历史实施记录见 [`docs/feedback-details.md`](feedback-details.md)；#23–#24 方案与参考软件见 [`docs/toc-more-menu-analysis-20261229.md`](toc-more-menu-analysis-20261229.md)。本文件只维护当前状态，历史记录不再重复抄状态。
 
 状态图例：✅ 已合并/发布 ｜ 🧪 已完成待合并（代码与自动化测试在分支）｜ 🚧 部分完成 ｜ ⬜ 未开始 ｜ ➖ 作废/不做
 优先级：P0 = 高频/数据正确且改动小、当天可验收；P1 = 明确要做的体验/功能改进（1–2 天）；P2 = 架构改造、跨端协议/迁移或需求未定。
@@ -10,9 +10,10 @@
 ## 一眼看进度
 
 - **P0**：没有未完成项；B20 已随 8.6.0 覆盖重发，两设备互传真机复验仍欠。
-- **P1**：B7、B10、B12、B15、B21、B23、B24 与 B22 基础宽屏版已随 8.6.0 覆盖重发；真正未开工的 P1 大项只剩 **#7 跨块选择与「移动到…」**。
-- **P2**：#8 飞书 webhook（部分）、§4 正文内引用、#15 学习/工作分区、#4 页面逻辑（需求不明确）、B3 剩余架构边界、B22 深度桌面化。
-- **待复验**：8.6.0 覆盖重发的 B7/B20/B21/B23/B24 缺真机点验；8.5.0 的 B5/B6/#13/#18 缺真机/双设备复验；8.6.0 原版的 B8/B18 缺真机相册权限/未索引目录实测。
+- **P1**：B7、B10、B12、B15、B21、B23、B24 与 B22 基础宽屏版已随 8.6.0 覆盖重发；真正未开工的 P1 大项只剩 **#7 跨块选择与「移动到…」**；**#19 关于/检查更新入口合并 + 浏览器查看常驻**已在未合并分支 `fix/update-about-entry` 修完（等合并授权）；**#23 三点菜单统一**、**#24 目录改侧栏**、**#25 工具栏插入文档内部链接**、**#26 编辑页图标优先**已在分支 `feat/p1-batch` 完成并各有一笔独立提交（🧪 待合并），自动化测试全过、截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)。
+- **P2**：#8 飞书 webhook（部分）、§4 停用关联资料/旧数据迁移/跨端引用携带（#25 只做增量内部链接，不混入 §4 迁移）、#15 学习/工作分区、#4 页面逻辑（需求不明确）、B3 剩余架构边界、B22 深度桌面化。
+- **当前实现核对**：`关联资料` 功能仍在运行（§4 未实施）；详情页只在已有资料时显示、没有「添加资料」胶囊，手机编辑页标题信息默认收起，需点标题右侧箭头展开后点「关联资料」胶囊添加；首页回形针/拖拽是导入独立资料条目，不会挂到当前条目。详见 `docs/feedback-details.md` 附录 A。
+- **待复验**：8.6.0 覆盖重发的 B7/B20/B21/B23/B24 缺真机点验；8.5.0 的 B5/B6/#13/#18 缺真机/双设备复验；8.6.0 原版的 B8/B18 缺真机相册权限/未索引目录实测；`feat/p1-batch` 的 #23–#26 只有 Widget 测试与 390×844/1200×800 截图，缺真机/桌面实点与合并授权。
 
 ## 当前未完成
 
@@ -27,6 +28,23 @@
 | #15 | P2 | 学习/工作彻底隔离（分区） | ⬜ | 暂用分类/标签 | 用户确认要做再立项 |
 | B3 | P2（剩余） | 详情页/编辑页仍不一致：嵌套混合列表边界、标题重复 | 🚧 | 8.4.1/8.5.0 已对齐主体；8.5.1 B11 补空行/空格行保真 | 剩余属架构边界，按需另立项 |
 | B22 | P2（深度） | Windows 深度桌面化：最小窗口尺寸、完整桌面布局/菜单等 | 🚧 | 基础宽屏版已随 8.6.0 覆盖重发（≥900 侧栏、快捷键、鼠标滚动、内容放宽到 1100）；深度版未开始 | 单独立项；基础版真机/实际桌面点验仍欠 |
+| #23 | P1 | 列表/预览/编辑页三个点「更多」菜单项目不一致，编辑页缺置顶/历史/外部打开/删除，列表缺复制/历史 | 🧪 | `feat/p1-batch@2b386a5`；`entry_more_menu.dart`、`entry_history_sheet.dart`、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart` | `entry_more_menu_test.dart` + 全量测试通过；截图 `docs/p1-batch-20261229.md` §二；待合并授权/真机复验 |
+| #24 | P1 | Markdown 目录固定在正文顶部，长文看到后段时必须回到顶部才能再打开 | 🧪 | `feat/p1-batch@c8a2c35`；`entry_detail_page.dart` + `widget_test.dart` | 手机右侧抽屉 + 宽屏右侧常驻栏已实现，原内联卡已删；目录抽屉跳转/长目录滚动/宽屏栏测试通过；截图 §三；待合并授权/真机复验 |
+| #25 | P1 | 编辑正文时没有工具栏「插入文档」入口和内部超链接选择器，无法像分享页那样搜索/筛选本设备文档并插入可点击跳转的链接 | 🧪 | `feat/p1-batch@6556479`；`entry_link_picker_page.dart`、`markdown_toolbar.dart`、`markdown_editing.dart`、`live_markdown_editor.dart`、`entry_editor_page.dart`、`entry_detail_page.dart`、`markdown_view.dart` | 选择器搜索/分类筛选/排除当前条目、插入 `shijian-entry://<id>`、详情与编辑渲染态跳转/失效提示测试通过；截图 §四；仅增量内部链接，未做 §4 迁移/资料链接；待合并授权/真机复验 |
+| #26 | P1 | 编辑/预览页按钮文字偏多（编辑页「原文/渲染」「保存」为文字按钮），图标已能表达的动作仍占宽度，缺少统一图标按钮规范 | 🧪 | `feat/p1-batch@8ce7351`；`entry_editor_page.dart` + `widget_test.dart`、`entry_linked_files_test.dart` | 模式切换与保存改图标按钮 + tooltip/Semantics/选中态/强调色测试通过；截图 §五；待合并授权/真机复验 |
+
+### 本轮拆分（分支 feat/p1-batch，单 worktree 串行）
+
+四个任务共用详情页/编辑页文件，按文件边界不重叠原则不拆并行 worktree，改为同一 worktree 内 4 个独立提交、独立验证，现已全部完成：
+
+1. **#23 三点菜单统一** ✅ 提交 `2b386a5`：抽出 `entryMenuActions(...)` 动作矩阵，列表/详情/编辑按矩阵渲染；补齐列表复制全文/编辑历史、编辑页置顶/编辑历史/在其他应用打开/删除，删除未保存内容会提示；置顶状态保存不覆盖。
+2. **#24 目录改侧栏** ✅ 提交 `c8a2c35`：移除顶部内联目录；手机顶栏目录图标 + 右侧 `endDrawer`，宽屏常驻右侧栏；沿用标题提取/块 key 跳转，长目录在抽屉内独立滚动。
+3. **#25 工具栏插入文档内部链接** ✅ 提交 `6556479`：新增 `EntryLinkPickerPage`（搜索 + 分类筛选、排除当前条目）+ 工具栏「插入文档」+ `shijian-entry://` 渲染点击跳转；不改数据库/不迁移旧数据。
+4. **#26 图标优先按钮优化** ✅ 提交 `8ce7351`：编辑页「原文/渲染」「保存」改图标按钮 + tooltip/Semantics + 原文态选中底 + 保存强调色；弹窗、表单 chip、状态文字保留。
+
+**明确不改**：§4 停用关联资料、旧 `linkedFileIds` 迁移、真正内联展开全文的嵌套文档、数据库结构/同步协议、B23 导入分流、发版/版本号。
+**验收结果**：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 195 通过、5 跳过；390×844 手机与 1200×800 宽屏截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)。真机/桌面实点与合并发布尚未做。
+**文件边界**：实际改动 `entry_more_menu.dart`、`entry_history_sheet.dart`（新增）、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart`、`markdown_editing.dart`、`markdown_toolbar.dart`、`live_markdown_editor.dart`、`markdown_view.dart`、`entry_link_picker_page.dart`（新增）、对应 `test/*`、`TESTING.md`、`docs/*`；未碰 `server/`、`web/`、`android/`、`windows/`、`pubspec` 依赖。
 
 ## 本次 8.6.0 覆盖重发
 
@@ -35,6 +53,7 @@
 - 验收：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 188 通过、5 跳过；服务端 9 项回归全过；UI 6 项回归全过；APK 指纹与发布身份一致且仅含 arm64；Windows release、Inno Setup 安装包和 x64 zip 构建成功。
 - 未验证：真机点验仍欠（B7 选图、B20 两设备互传、B21/B24 手机/平板截图、B23 真实拖拽/外部打开）；Windows 构建通过但未启动实点；B22 桌面深宽度未实机点验。
 - 旧文档分支 `origin/docs/feedback-status-20261229` 的 B20–B24 分析已归档进 `feedback-details.md`，不再作为状态源。
+- **B23 与旧 8.6.0 的区别**：B23（Word/PDF 等非 Markdown 独立导入 + 外部打开）只在 8.6.0 覆盖重发中包含，旧 8.6.0（PR #53）没有；因版本号保持 8.6.0，应用内检查更新不会提示，手机若仍是旧包需重新下载当前 Release `v8.6.0` 的 APK 覆盖安装。
 
 ## 已发布但还欠复验
 

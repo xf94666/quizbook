@@ -9,6 +9,7 @@ import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
 import 'package:shijian/features/editor/entry_editor_page.dart';
+import 'package:shijian/features/editor/markdown_toolbar.dart';
 import 'package:shijian/features/entries/entries_page.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
@@ -139,13 +140,13 @@ class _FakeRepository implements EntryRepository {
   }
 }
 
-
 void useViewport(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 }
+
 Future<void> _pumpShijianApp(
   WidgetTester tester,
   _FakeRepository repository,
@@ -220,7 +221,7 @@ void main() {
     await tester.enterText(fields.first, '测试标题');
     await tester.enterText(fields.last, '# 正文\n\n- 列表');
     await tester.pump();
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(seconds: 1));
@@ -469,7 +470,7 @@ void main() {
     await tester.tap(find.byTooltip('编辑'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
@@ -482,7 +483,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byType(TextField).first, '置顶条目改');
     await tester.pump();
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
@@ -677,10 +678,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('即时渲染'), findsOneWidget, reason: '默认是即时渲染');
 
-    await tester.longPress(
-      find.byType(MarkdownView).last,
-      warnIfMissed: false,
-    );
+    await tester.longPress(find.byType(MarkdownView).last, warnIfMissed: false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -848,9 +846,7 @@ void main() {
     updates.dispose();
   });
 
-  testWidgets('手机编辑页：标题信息默认收起可展开，输入时只保留工具栏并带撤销重做（B14/B16）', (
-    tester,
-  ) async {
+  testWidgets('手机编辑页：标题信息默认收起可展开，输入时只保留工具栏并带撤销重做（B14/B16）', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -903,10 +899,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     // B16：手机默认收起胶囊行，只显示标题 + 摘要；可展开回三枚胶囊。
-    Finder inEditor(Finder finder) => find.descendant(
-      of: find.byType(EntryEditorPage),
-      matching: finder,
-    );
+    Finder inEditor(Finder finder) =>
+        find.descendant(of: find.byType(EntryEditorPage), matching: finder);
     expect(inEditor(find.text('标签')), findsNothing);
     expect(inEditor(find.text('关联资料')), findsNothing);
     expect(inEditor(find.text('学习 · 标签 0 · 资料 0')), findsOneWidget);
@@ -1042,10 +1036,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('目录（3）'), findsOneWidget);
+    expect(find.text('目录（3）'), findsNothing, reason: '目录不再放在正文顶部');
+    expect(find.byKey(const ValueKey('toc-toggle')), findsNothing);
+    expect(find.byKey(const ValueKey('detail-toc-button')), findsOneWidget);
     expect(find.byKey(const ValueKey('toc-item:0')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('toc-toggle')));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('detail-toc-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('toc-drawer')), findsOneWidget);
     expect(find.byKey(const ValueKey('toc-item:0')), findsOneWidget);
     expect(find.byKey(const ValueKey('toc-item:1')), findsOneWidget);
     expect(find.byKey(const ValueKey('toc-item:2')), findsOneWidget);
@@ -1079,8 +1076,18 @@ void main() {
     expect(
       find.byKey(const ValueKey('toc-item:0')),
       findsNothing,
-      reason: '跳转后目录应收起',
+      reason: '跳转后目录抽屉应关闭',
     );
+    expect(
+      find.byKey(const ValueKey('detail-toc-button')),
+      findsOneWidget,
+      reason: '滚到正文中段后仍可从顶栏再次打开目录',
+    );
+    await tester.tap(find.byKey(const ValueKey('detail-toc-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('toc-item:0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('toc-close')));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -1107,6 +1114,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('目录（'), findsNothing);
+    expect(find.byKey(const ValueKey('detail-toc-button')), findsNothing);
+    expect(find.byKey(const ValueKey('toc-rail')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1236,10 +1245,7 @@ void main() {
 
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pump();
-    await tester.enterText(
-      find.byType(TextField).last,
-      '新正文 **加粗**\n\n第二段',
-    );
+    await tester.enterText(find.byType(TextField).last, '新正文 **加粗**\n\n第二段');
     await tester.pump();
 
     String? copied;
@@ -1340,27 +1346,30 @@ void main() {
     await tester.tap(find.text('长目录测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('目录（30）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-toc-button')), findsOneWidget);
     expect(find.byTooltip('渲染'), findsOneWidget);
     await tester.tap(find.byTooltip('渲染'));
     await tester.pump();
-    expect(find.textContaining('目录（'), findsNothing);
+    expect(find.byKey(const ValueKey('detail-toc-button')), findsNothing);
     expect(find.byTooltip('原文'), findsOneWidget);
     await tester.tap(find.byTooltip('原文'));
     await tester.pump();
-    expect(find.text('目录（30）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-toc-button')), findsOneWidget);
     expect(find.byTooltip('渲染'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('toc-toggle')));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('detail-toc-button')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('toc-item:0')), findsOneWidget);
 
-    await tester.drag(find.byType(ListView).last, const Offset(0, -1600));
+    await tester.drag(
+      find.byKey(const ValueKey('toc-list-drawer')),
+      const Offset(0, -1600),
+    );
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('toc-item:29')),
       findsOneWidget,
-      reason: '长目录限制高度后应能在内部滚动到最后一项',
+      reason: '长目录在抽屉里独立滚动，能滚到最后一项',
     );
     final before = tester
         .state<ScrollableState>(find.byType(Scrollable).first)
@@ -1377,12 +1386,60 @@ void main() {
     final targetParagraph = find.text('重复正文 B');
     expect(targetParagraph, findsOneWidget);
     final paragraphTop = tester.getTopLeft(targetParagraph).dy;
-    expect(
-      paragraphTop,
-      greaterThan(0),
-      reason: '应跳到第二个“重复标题”对应位置，而不是第一个同名标题',
-    );
+    expect(paragraphTop, greaterThan(0), reason: '应跳到第二个“重复标题”对应位置，而不是第一个同名标题');
     expect(paragraphTop, lessThan(500));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('宽屏详情页目录常驻右侧栏，滚动后仍可随时跳转（#24）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    useViewport(tester, const Size(1200, 800));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    final body = [
+      '# 一级标题',
+      for (var i = 0; i < 12; i++) '开头正文 $i',
+      '## 二级标题',
+      for (var i = 0; i < 12; i++) '中间正文 $i',
+      '### 三级标题',
+      for (var i = 0; i < 12; i++) '结尾正文 $i',
+    ].join('\n\n');
+    repository.entries.add(
+      Entry(
+        id: 'e-toc-wide',
+        title: '宽屏目录测试',
+        body: body,
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('宽屏目录测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byKey(const ValueKey('toc-rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-toc-button')), findsNothing);
+    final mainList = find.byType(ListView).first;
+    await tester.drag(mainList, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('toc-rail')),
+      findsOneWidget,
+      reason: '宽屏目录栏固定在右侧，不随正文滚走',
+    );
+    final scrollable = find.byType(Scrollable).first;
+    final before = tester.state<ScrollableState>(scrollable).position.pixels;
+    await tester.tap(find.byKey(const ValueKey('toc-item:2')));
+    await tester.pumpAndSettle();
+    final after = tester.state<ScrollableState>(scrollable).position.pixels;
+    expect(after, greaterThan(before + 100));
+    expect(find.byKey(const ValueKey('toc-item:2')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1455,9 +1512,7 @@ void main() {
     updates.dispose();
   });
 
-  testWidgets('复杂 Markdown 全文复制保留标记、表格、代码与换行（B19）', (
-    tester,
-  ) async {
+  testWidgets('复杂 Markdown 全文复制保留标记、表格、代码与换行（B19）', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final repository = _FakeRepository();
@@ -1589,23 +1644,14 @@ void main() {
     await tester.tap(find.byType(Checkbox).at(1));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(
-      repository.entries.single.body,
-      '- [ ] 第一块\n\n中间说明\n\n- [x] 第二块',
-    );
+    expect(repository.entries.single.body, '- [ ] 第一块\n\n中间说明\n\n- [x] 第二块');
     expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isTrue);
 
     await tester.tap(find.byType(Checkbox).at(1));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(
-      repository.entries.single.body,
-      '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块',
-    );
-    expect(
-      tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value,
-      isFalse,
-    );
+    expect(repository.entries.single.body, '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块');
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -1642,15 +1688,18 @@ void main() {
 
     await tester.tap(find.byTooltip('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('渲染'), findsOneWidget);
-    expect(find.text('原文'), findsNothing);
-    await tester.tap(find.text('渲染'));
+    expect(find.byKey(const ValueKey('editor-mode-toggle')), findsOneWidget);
+    expect(find.byTooltip('切换到原文'), findsOneWidget);
+    expect(find.byTooltip('保存'), findsOneWidget);
+    expect(find.text('渲染'), findsNothing, reason: '模式切换只显示图标，不再显示文字');
+    expect(find.text('保存'), findsNothing);
+    await tester.tap(find.byTooltip('切换到原文'));
     await tester.pumpAndSettle();
-    expect(find.text('原文'), findsOneWidget);
-    expect(find.text('渲染'), findsNothing);
-    await tester.tap(find.text('原文'));
+    expect(find.byTooltip('切回渲染'), findsOneWidget);
+    expect(find.byIcon(Icons.code), findsWidgets);
+    await tester.tap(find.byTooltip('切回渲染'));
     await tester.pumpAndSettle();
-    expect(find.text('渲染'), findsOneWidget);
+    expect(find.byTooltip('切换到原文'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('B21 手机详情页标题与分类标签在头部，减少上方空白', (tester) async {
@@ -1679,8 +1728,12 @@ void main() {
     expect(find.byKey(const ValueKey('detail-tag-易错')), findsOneWidget);
     expect(find.text('数学'), findsWidgets);
     // 标题应在标签上方，且标签靠近页面顶部（第一屏内）。
-    final titleY = tester.getTopLeft(find.byKey(const ValueKey('detail-title'))).dy;
-    final tagY = tester.getTopLeft(find.byKey(const ValueKey('detail-tag-重点'))).dy;
+    final titleY = tester
+        .getTopLeft(find.byKey(const ValueKey('detail-title')))
+        .dy;
+    final tagY = tester
+        .getTopLeft(find.byKey(const ValueKey('detail-tag-重点')))
+        .dy;
     expect(tagY, greaterThan(titleY));
     expect(tagY, lessThan(320));
     expect(tester.takeException(), isNull);
@@ -1719,12 +1772,16 @@ void main() {
       () => Directory.systemTemp.createTemp('shijian-doc-import-'),
     );
     addTearDown(() async {
-      if (temp != null && await temp.exists()) await temp.delete(recursive: true);
+      if (temp != null && await temp.exists()) {
+        await temp.delete(recursive: true);
+      }
     });
     final dir = temp!;
     final md = File('${dir.path}/笔记.md');
     await tester.runAsync(
-      () => md.writeAsString('\uFEFF# 第一行\n\n| 列 | 值 |\n| --- | --- |\n| A | 1 |'),
+      () => md.writeAsString(
+        '\uFEFF# 第一行\n\n| 列 | 值 |\n| --- | --- |\n| A | 1 |',
+      ),
     );
     final markdown = File('${dir.path}/第二篇.markdown');
     await tester.runAsync(() => markdown.writeAsString('普通正文'));
@@ -1766,7 +1823,6 @@ void main() {
     expect(repository.entries.any((e) => e.title == '空白'), isTrue);
     expect(repository.entries.any((e) => e.title == '第二篇'), isTrue);
   });
-
 
   testWidgets('B23 桌面拖入 Markdown：接收拖放事件后生成普通条目并提示', (tester) async {
     final temp = await tester.runAsync(
@@ -1810,6 +1866,181 @@ void main() {
     expect(find.textContaining('已导入 1 篇文档'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('#25 详情页内部文档链接可跳转并返回，失效链接给出提示', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    Entry make(String id, String title, String body) => Entry(
+      id: id,
+      title: title,
+      body: body,
+      category: '',
+      tags: const [],
+      linkedFileIds: const [],
+      createdAt: now,
+      updatedAt: now,
+      history: const [],
+    );
+    repository.entries.addAll([
+      make('e-link-target', '目标文档', '目标正文内容'),
+      make(
+        'e-link-source',
+        '源文档',
+        '前文\n\n[目标链接](shijian-entry://e-link-target)\n\n'
+            '[坏链接](shijian-entry://missing)',
+      ),
+    ]);
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('源文档'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('目标链接', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('目标文档'), findsOneWidget);
+    expect(find.text('目标正文内容', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('源文档'), findsOneWidget);
+
+    await tester.tap(find.text('坏链接', findRichText: true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('链接指向的文档不在本机或已删除'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#25 编辑页工具栏可筛选并插入本设备文档链接', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    Entry make(String id, String title, String body, {String category = ''}) =>
+        Entry(
+          id: id,
+          title: title,
+          body: body,
+          category: category,
+          tags: const [],
+          linkedFileIds: const [],
+          createdAt: now,
+          updatedAt: now,
+          history: const [],
+        );
+    repository.entries.addAll([
+      make('e-pick-source', '插入源文档', '原正文'),
+      make('e-pick-target', '目标资料', '资料正文', category: '学习'),
+      make('e-pick-other', '生活记录', '其他正文', category: '生活'),
+    ]);
+    repository.categories.addAll(['学习', '生活']);
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('插入源文档'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.visibility_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MarkdownToolbar),
+        matching: find.byTooltip('更多'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('插入文档'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('插入文档'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-source')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-other')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('doc-link-category:学习')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-other')),
+      findsNothing,
+    );
+
+    await tester.enterText(find.byKey(const ValueKey('doc-link-search')), '目标');
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+    );
+    await tester.pumpAndSettle();
+
+    final body = tester
+        .widget<EditableText>(find.byType(EditableText).last)
+        .controller
+        .text;
+    expect(body, contains('[目标资料](shijian-entry://e-pick-target)'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#25 编辑页渲染态点击内部文档链接可跳转', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.addAll([
+      Entry(
+        id: 'e-edit-link-target',
+        title: '编辑链接目标',
+        body: '编辑跳转后的正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+      Entry(
+        id: 'e-edit-link-source',
+        title: '编辑链接来源',
+        body: '[编辑器内链接](shijian-entry://e-edit-link-target)',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    ]);
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('编辑链接来源'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('编辑器内链接', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑链接目标'), findsOneWidget);
+    expect(find.text('编辑跳转后的正文', findRichText: true), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('B10 阅读字号默认标准，可切换并持久化', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();

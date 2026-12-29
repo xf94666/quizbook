@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shijian/data/db/app_database.dart';
@@ -131,7 +132,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('资料 3'), findsOneWidget);
 
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 300)),
