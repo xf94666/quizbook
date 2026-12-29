@@ -25,24 +25,31 @@ class LiveMarkdownEditor extends StatefulWidget {
     this.onBeforeStructureChange,
     this.onSelectAll,
     this.onSelectRange,
+    this.onOpenEntry,
     this.initialScrollAnchor,
     this.initialScrollFraction = 0,
   });
 
   final TextEditingController controller;
+
   /// 从详情预览进入编辑时，按正文块锚点恢复滚动位置（B13）。
   final MarkdownScrollAnchor? initialScrollAnchor;
+
   /// 拿不到块锚点时的兜底：按正文滚动比例恢复滚动位置（0–1；0 表示从顶部开始）。
   final double initialScrollFraction;
   final ActiveEditorChanged? onActiveEditorChanged;
   final LocalImageResolver? resolveLocalImage;
   final VoidCallback? onBeforeStructureChange;
+
   /// 按 Ctrl+A 时回调，由宿主改成整篇全选；为空时保持单块默认全选。
   final VoidCallback? onSelectAll;
 
   /// 长按某个渲染块时回调，参数是该块在整篇正文中的 [start, end) 偏移；
   /// 宿主据此切到原文模式并设好选区，用户继续拖动就能跨行选择、复制或剪切。
   final void Function(int start, int end)? onSelectRange;
+
+  /// 点击内部文档链接时回调（#25）。
+  final void Function(String entryId)? onOpenEntry;
 
   @override
   State<LiveMarkdownEditor> createState() => LiveMarkdownEditorState();
@@ -78,7 +85,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     if (anchor != null) {
       _startAnchorRestore(anchor);
     } else if (widget.initialScrollFraction > 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreInitialScroll());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _restoreInitialScroll(),
+      );
     }
   }
 
@@ -170,9 +179,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
       }
       double next;
       if (mountedIndices.isEmpty) {
-        final ratio = _blocks.length <= 1
-            ? 0.0
-            : target / (_blocks.length - 1);
+        final ratio = _blocks.length <= 1 ? 0.0 : target / (_blocks.length - 1);
         next = ratio * position.maxScrollExtent;
       } else {
         mountedIndices.sort();
@@ -517,7 +524,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     if (block.type == 'heading') {
       final level =
           RegExp(r'^\s{0,3}(#{1,6})').firstMatch(block.raw)?.group(1)?.length ??
-              1;
+          1;
       final size = switch (level) {
         1 => 25.0,
         2 => 21.0,
@@ -538,7 +545,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         fontWeight: level <= 4 ? FontWeight.w700 : FontWeight.w600,
       );
     }
-    if (block.type == 'quote') return const TextStyle(fontSize: 16, height: 1.65);
+    if (block.type == 'quote') {
+      return const TextStyle(fontSize: 16, height: 1.65);
+    }
     return const TextStyle(
       fontSize: markdownBodyFontSize,
       height: markdownBodyLineHeight,
@@ -713,6 +722,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
             data: block.raw,
             selectable: false,
             resolveLocalImage: widget.resolveLocalImage,
+            onOpenEntry: widget.onOpenEntry,
             onToggleTask: (taskIndex, checked) =>
                 _toggleTaskAt(index, taskIndex, checked),
           ),
@@ -723,9 +733,8 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         index,
         SizedBox(
           key: ValueKey('marker-placeholder:$index'),
-          height: MediaQuery.textScalerOf(
-            context,
-          ).scale(markerOnlyBlockHeight(block)),
+          height: MediaQuery.textScalerOf(context)
+              .scale(markerOnlyBlockHeight(block)),
           width: double.infinity,
         ),
         locateCaret: false,
@@ -735,9 +744,8 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         index,
         SizedBox(
           key: ValueKey('blank-block:$index'),
-          height: MediaQuery.textScalerOf(
-            context,
-          ).scale(markdownBlankLineHeight),
+          height: MediaQuery.textScalerOf(context)
+              .scale(markdownBlankLineHeight),
           width: double.infinity,
         ),
         locateCaret: false,
@@ -750,6 +758,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
             data: block.raw,
             selectable: false,
             resolveLocalImage: widget.resolveLocalImage,
+            onOpenEntry: widget.onOpenEntry,
           ),
         ),
       );

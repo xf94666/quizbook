@@ -56,6 +56,7 @@ class MarkdownView extends StatelessWidget {
     this.selectable = true,
     this.resolveLocalImage,
     this.onToggleTask,
+    this.onOpenEntry,
     this.blockKeys,
   });
 
@@ -66,9 +67,13 @@ class MarkdownView extends StatelessWidget {
   final EdgeInsets padding;
   final bool selectable;
   final LocalImageResolver? resolveLocalImage;
+
   /// 任务列表勾选框被点时回调（下标按任务项在正文中出现的顺序，从 0 开始）；
   /// 为空时保持只读的静态图标。
   final void Function(int index, bool checked)? onToggleTask;
+
+  /// 点击 `shijian-entry://` 内部文档链接时回调目标条目 id（#25）。
+  final void Function(String entryId)? onOpenEntry;
 
   /// 按块下标绑定的 GlobalKey：供详情页拿到每个块的 RenderBox 做锚点定位
   /// 与目录跳转（B13/B17）。只外包一层 KeyedSubtree，不影响内部 key。
@@ -80,10 +85,8 @@ class MarkdownView extends StatelessWidget {
     final body = theme.textTheme.bodyLarge ?? const TextStyle(fontSize: 16);
     final codeBackground = AppColors.accentSoft;
     final onToggleTask = this.onToggleTask;
-    int taskItemsIn(String raw) => raw
-        .split('\n')
-        .where((line) => listLineType(line) == 'task')
-        .length;
+    int taskItemsIn(String raw) =>
+        raw.split('\n').where((line) => listLineType(line) == 'task').length;
 
     // B13/B17/B18/B19 的详情页按块分别重建 MarkdownBody；
     // 每个块用固定的全文起始序号 + 块内序号，避免重建时计数器归零把点击落到别的任务项。
@@ -128,7 +131,10 @@ class MarkdownView extends StatelessWidget {
           );
         },
         styleSheet: MarkdownStyleSheet(
-          p: body.copyWith(height: markdownBodyLineHeight, color: AppColors.ink),
+          p: body.copyWith(
+            height: markdownBodyLineHeight,
+            color: AppColors.ink,
+          ),
           a: TextStyle(
             color: AppColors.accentDeep,
             decoration: TextDecoration.underline,
@@ -211,9 +217,7 @@ class MarkdownView extends StatelessWidget {
             horizontal: 10,
             vertical: 7,
           ),
-          tableHeadCellsDecoration: BoxDecoration(
-            color: AppColors.accentSoft,
-          ),
+          tableHeadCellsDecoration: BoxDecoration(color: AppColors.accentSoft),
           tableColumnWidth: const IntrinsicColumnWidth(),
           tableScrollbarThumbVisibility: true,
           checkbox: TextStyle(color: AppColors.accent),
@@ -222,6 +226,22 @@ class MarkdownView extends StatelessWidget {
         onTapLink: (text, href, title) async {
           final uri = href == null ? null : Uri.tryParse(href);
           if (uri == null) return;
+          if (uri.scheme == 'shijian-entry') {
+            final id = uri.host.isNotEmpty
+                ? uri.host
+                : uri.path.replaceFirst(RegExp(r'^/+'), '');
+            final handler = onOpenEntry;
+            if (id.isNotEmpty && handler != null) {
+              handler(id);
+              return;
+            }
+            if (context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('链接指向的文档不在本机或已删除')));
+            }
+            return;
+          }
           final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
           if (!ok && context.mounted) {
             ScaffoldMessenger.of(context)
@@ -287,8 +307,8 @@ class MarkdownView extends StatelessWidget {
   /// Markdown 里的图片是行内元素，两行相邻的图片会被解析进同一个段落，
   /// 挤在同一行里导致后一张看不见；按块渲染可以避免这个问题。
   Widget? _blockImage(String raw) {
-    final match =
-        RegExp(r'^!\[([^\]]*)\]\(([^)\s]+)\)\s*$').firstMatch(raw.trim());
+    final match = RegExp(r'^!\[([^\]]*)\]\(([^)\s]+)\)\s*$')
+        .firstMatch(raw.trim());
     if (match == null) return null;
     final alt = match.group(1);
     final uri = Uri.tryParse(match.group(2)!);
@@ -344,10 +364,7 @@ class MarkdownView extends StatelessWidget {
           Flexible(
             child: Text(
               label.isEmpty ? uri.toString() : '图片：$label',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.accentDeep,
-              ),
+              style: TextStyle(fontSize: 12, color: AppColors.accentDeep),
             ),
           ),
         ],
@@ -391,6 +408,7 @@ class _LocalFileImage extends StatefulWidget {
   final Uri uri;
   final LocalImageResolver resolver;
   final Widget placeholder;
+
   /// 作为块级图片时撑满可用宽度并保持比例。
   final bool expandWidth;
 

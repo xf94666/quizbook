@@ -9,6 +9,7 @@ import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
 import 'package:shijian/features/editor/entry_editor_page.dart';
+import 'package:shijian/features/editor/markdown_toolbar.dart';
 import 'package:shijian/features/entries/entries_page.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
@@ -1861,6 +1862,181 @@ void main() {
     expect(find.textContaining('已导入 1 篇文档'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('#25 详情页内部文档链接可跳转并返回，失效链接给出提示', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    Entry make(String id, String title, String body) => Entry(
+      id: id,
+      title: title,
+      body: body,
+      category: '',
+      tags: const [],
+      linkedFileIds: const [],
+      createdAt: now,
+      updatedAt: now,
+      history: const [],
+    );
+    repository.entries.addAll([
+      make('e-link-target', '目标文档', '目标正文内容'),
+      make(
+        'e-link-source',
+        '源文档',
+        '前文\n\n[目标链接](shijian-entry://e-link-target)\n\n'
+            '[坏链接](shijian-entry://missing)',
+      ),
+    ]);
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('源文档'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('目标链接', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('目标文档'), findsOneWidget);
+    expect(find.text('目标正文内容', findRichText: true), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('源文档'), findsOneWidget);
+
+    await tester.tap(find.text('坏链接', findRichText: true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('链接指向的文档不在本机或已删除'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#25 编辑页工具栏可筛选并插入本设备文档链接', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    Entry make(String id, String title, String body, {String category = ''}) =>
+        Entry(
+          id: id,
+          title: title,
+          body: body,
+          category: category,
+          tags: const [],
+          linkedFileIds: const [],
+          createdAt: now,
+          updatedAt: now,
+          history: const [],
+        );
+    repository.entries.addAll([
+      make('e-pick-source', '插入源文档', '原正文'),
+      make('e-pick-target', '目标资料', '资料正文', category: '学习'),
+      make('e-pick-other', '生活记录', '其他正文', category: '生活'),
+    ]);
+    repository.categories.addAll(['学习', '生活']);
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('插入源文档'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.visibility_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MarkdownToolbar),
+        matching: find.byTooltip('更多'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('插入文档'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('插入文档'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-source')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-other')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('doc-link-category:学习')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-other')),
+      findsNothing,
+    );
+
+    await tester.enterText(find.byKey(const ValueKey('doc-link-search')), '目标');
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+    );
+    await tester.pumpAndSettle();
+
+    final body = tester
+        .widget<EditableText>(find.byType(EditableText).last)
+        .controller
+        .text;
+    expect(body, contains('[目标资料](shijian-entry://e-pick-target)'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#25 编辑页渲染态点击内部文档链接可跳转', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.addAll([
+      Entry(
+        id: 'e-edit-link-target',
+        title: '编辑链接目标',
+        body: '编辑跳转后的正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+      Entry(
+        id: 'e-edit-link-source',
+        title: '编辑链接来源',
+        body: '[编辑器内链接](shijian-entry://e-edit-link-target)',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    ]);
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('编辑链接来源'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('编辑器内链接', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑链接目标'), findsOneWidget);
+    expect(find.text('编辑跳转后的正文', findRichText: true), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('B10 阅读字号默认标准，可切换并持久化', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();

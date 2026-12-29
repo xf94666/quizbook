@@ -27,6 +27,8 @@ import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
 import 'photo_picker_page.dart';
+import '../entries/entry_detail_page.dart';
+import '../entries/entry_link_picker_page.dart';
 import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -68,6 +70,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
 
   bool _sourceMode = false;
   bool _liveEditing = false;
+
   /// 标题下方的分类/标签/资料胶囊是否收起；为空时按屏幕宽度决定（手机默认收起，B16）。
   bool? _headerCollapsed;
   bool _dirty = false;
@@ -405,9 +408,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   Future<void> _openExternal() async {
     final target = _latestSavedEntry() ?? widget.entry;
     if (target == null || target.linkedFileIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('先保存关联资料，再用其他应用打开')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('先保存关联资料，再用其他应用打开')));
       return;
     }
     final files = AppScope.of(context).files;
@@ -423,9 +425,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     }
     if (file == null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')));
       }
       return;
     }
@@ -433,9 +434,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       await files.open(file);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
       }
     }
   }
@@ -694,9 +694,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         if (permission.isAuth || permission.hasAccess) {
           final picked = await Navigator.of(context).push<List<PickedImage>>(
             MaterialPageRoute(
-              builder: (_) => PhotoPickerPage(
-                initialOriginal: defaultOriginal,
-              ),
+              builder: (_) => PhotoPickerPage(initialOriginal: defaultOriginal),
             ),
           );
           pickedImages = picked ?? const <PickedImage>[];
@@ -710,7 +708,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       } else {
         final picked = await FilePicker.pickFiles(type: FileType.image);
         pickedImages = [
-          for (final path in picked.map((file) => file.path).whereType<String>())
+          for (final path
+              in picked.map((file) => file.path).whereType<String>())
             PickedImage(path: path, original: defaultOriginal),
         ];
       }
@@ -761,6 +760,48 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     } else {
       _liveEditorKey.currentState?.finishEditing();
     }
+  }
+
+  Future<void> _pickDocument() async {
+    final picked = await Navigator.of(context).push<Entry>(
+      MaterialPageRoute<Entry>(
+        builder: (_) => EntryLinkPickerPage(excludeEntryId: widget.entry?.id),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final controller = _sourceMode ? _bodyController : _activeBodyController;
+    MarkdownEditing.documentLink(
+      controller,
+      title: picked.displayTitle,
+      entryId: picked.id,
+    );
+    if (_sourceMode) {
+      _bodyFocus.requestFocus();
+      setState(() {});
+    } else {
+      _liveEditorKey.currentState?.finishEditing();
+    }
+  }
+
+  void _openEntryLink(String entryId) {
+    if (!mounted) return;
+    if (entryId == widget.entry?.id) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这就是当前文档')));
+      return;
+    }
+    final exists = AppScope.of(context).entries.all
+        .any((item) => item.id == entryId);
+    if (!exists) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('链接指向的文档不在本机或已删除')));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryDetailPage(entryId: entryId),
+      ),
+    );
   }
 
   Future<void> _pickLinkedFiles() async {
@@ -1080,8 +1121,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   /// 即时渲染里按 Ctrl+A：切到原文模式并选中全部正文（否则只会选中当前块）。
-  void _selectAllBody() =>
-      _selectBodyRange(0, _bodyController.text.length);
+  void _selectAllBody() => _selectBodyRange(0, _bodyController.text.length);
 
   /// 切到原文模式并把 [start, end) 设为选区。
   ///
@@ -1138,6 +1178,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       onBeforeStructureChange: _bodyHistory.breakCoalescing,
       onSelectAll: _selectAllBody,
       onSelectRange: _selectBodyRange,
+      onOpenEntry: _openEntryLink,
     );
   }
 
@@ -1319,11 +1360,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.history,
-                        size: 16,
-                        color: AppColors.accent,
-                      ),
+                      Icon(Icons.history, size: 16, color: AppColors.accent),
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text(
@@ -1362,6 +1399,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                       : _activeBodyController,
                   focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
                   onPickImage: _pickImage,
+                  onPickDocument: _pickDocument,
                 ),
             ],
           ),

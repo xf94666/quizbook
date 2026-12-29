@@ -347,6 +347,26 @@ class _DetailBody extends StatelessWidget {
     showEntryHistorySheet(context, entry);
   }
 
+  void _openEntryLink(BuildContext context, String entryId) {
+    if (entryId == entry.id) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这就是当前文档')));
+      return;
+    }
+    final exists = AppScope.of(context).entries.all
+        .any((item) => item.id == entryId);
+    if (!exists) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('链接指向的文档不在本机或已删除')));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryDetailPage(entryId: entryId),
+      ),
+    );
+  }
+
   Widget _buildTocItems(
     List<MarkdownHeading> headings, {
     required bool inDrawer,
@@ -743,6 +763,8 @@ class _DetailBody extends StatelessWidget {
                           blockKeys: blockKeys,
                           onToggleTask: (index, checked) =>
                               _toggleTask(context, index, checked),
+                          onOpenEntry: (entryId) =>
+                              _openEntryLink(context, entryId),
                         ),
                       ),
                   ],
