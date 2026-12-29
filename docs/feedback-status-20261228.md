@@ -34,7 +34,7 @@
 | **B5** | **图片导入不能选压缩/原图，希望默认压缩** | 🚧 | 8.5.0；`data/storage/image_processor.dart`（长边 1600、JPEG 80、小图不动、透明图铺白底），`我的 → 图片导入` 可切压缩/原图（见 §十） |
 | **B6** | **批量导入图片看不到选中顺序** | 🚧 | 8.5.0；`features/editor/image_import_page.dart` 导入确认页（序号 + 拖动排序 + 单张删除）（见 §十） |
 | **B7** | **选图时不能逐张选「原图」（微信式：默认压缩，勾了才原图）** | ⬜ | 待做，见 §十一；8.5.0 只有全局开关（我的 → 图片导入），选图页/确认页无逐张入口 |
-| **B8** | **选图时点不开大图预览（微信式）** | ⬜ | 待做，见 §十一；`photo_picker_page.dart` 点缩略图只做选中/取消 |
+| **B8** | **选图时点不开大图预览（微信式）** | 🚧 | **修复中（`fix/p1-photo`）**：选图页点缩略图进全屏预览（左右滑、缩放、选择/取消），待验证后标 ✅；见 §十一 |
 | **B9** | **自动备份周期不能选（固定 24 小时一次）** | ✅ | 8.5.0；`SettingsController.autoBackupIntervalHours`（1/3/6/12/24，默认 24）+ 备份页「备份周期」弹窗 + 检查定时器 5 分钟 + 保留份数 `keepCountFor`（24/12/6h→5，3h→8，1h→10）+ `isDue` 判定（见 §十三，单测 `auto_backup_interval_test.dart`） |
 | **B10** | **整体页面字号不能手动调** | ⬜ | 待做，见 §十四；所有字号写死（`markdown_view.dart` / `live_markdown_editor.dart`），`MaterialApp` 无 `builder`、项目无 `textScaler` |
 | **B11** | **预览页与编辑页仍有差异：空格被删、遗留标记只在编辑页可见** | 🚧 | 已改待合并（`fix/editor-p1-fixes`，a0f7140）：只有标记的块渲染态不显示 `#`/`-` 等字符、保留最小高度可点回编辑；连续空行/空格行折叠成一个可点间距且原文不变；见 §十四 |
@@ -44,10 +44,13 @@
 | **B15** | **编辑页行间距偏大，希望适当调小** | ⬜ | 待做，见 §十六；行高 `height: 1.75`（编辑 TextField `:506`、预览 `markdown_view.dart:119`）+ 块间距 `blockSpacing = 12`（`:62`）+ 空块最小高 `_minBlockHeight = 28`（`live_markdown_editor.dart:45`） |
 | **B16** | **手机编辑页顶部的标题/分类/标签/资料区默认展开占屏，希望可收起** | 🚧 | 已改待合并（`fix/editor-p1-fixes`，a0f7140）：手机默认收起，标题右侧可展开/收起，收起时有已选元信息摘要；平板保持展开，见 §十六 |
 | **B17** | **希望有可折叠的 Markdown 目录（大纲）** | 🚧 | **修复中（`fix/p1-top3`）**：详情页可折叠目录 + 点击跳到对应标题，待验证后标 ✅；复用 `markdown_blocks.dart` 的标题解析，见 §十七 |
-| **B18** | **哔哩哔哩截图（保存在 `Screenshot_70` 目录）经常不能自动出现在选图页** | ⬜ | 待做，见 §十八；选图页只读系统媒体库索引，新目录未被索引就不显示；`asset.file` 为 null 时静默跳过；Android 14 部分照片权限也可能限制结果 |
+| **B18** | **哔哩哔哩截图（保存在 `Screenshot_70` 目录）经常不能自动出现在选图页** | 🚧 | **修复中（`fix/p1-photo`）**：选图页加刷新/系统文件选择器兜底与不可读提示；不改系统权限绕过；待验证后标 ✅，见 §十八 |
 | **B19** | **没有一键复制全文按钮，编辑页只能按单块选中，无法方便地复制整篇** | 🚧 | **修复中（`fix/p1-top3`）**：详情页/编辑页加「复制全文」正文原文按钮，待验证后标 ✅；**P1（体验增强，改动小）**；与 #17 不同（#17 只修了 Ctrl+A），跨块拖选/移动仍是 #7（P1） |
 
-> **并行占用（2026-12-29，先标记避免分支冲突）**：`fix/p1-top3` 当前负责 **B13 + B17 + B19**，主要文件为 `flutter_app/lib/features/entries/entry_detail_page.dart`、`flutter_app/lib/features/editor/entry_editor_page.dart`、`flutter_app/lib/widgets/markdown_view.dart`、`flutter_app/lib/features/editor/markdown_blocks.dart` 及对应测试；其他分支不要同时修改这些文件里的同一批功能。其他 P1（如 B7/B8/B10/B12/B18）请走各自分支并先在此登记占用项。
+> **并行占用（2026-12-29，先标记避免分支冲突）**：
+> - `fix/p1-top3`：**B13 + B17 + B19**，主要文件 `flutter_app/lib/features/entries/entry_detail_page.dart`、`flutter_app/lib/features/editor/entry_editor_page.dart`、`flutter_app/lib/widgets/markdown_view.dart`、`flutter_app/lib/features/editor/markdown_blocks.dart` 及对应测试；
+> - `fix/p1-photo`：**B8 + B18**，主要文件 `flutter_app/lib/features/editor/photo_picker_page.dart`、新增 `photo_preview_page.dart` 及选图相关测试；
+> - 其他分支不要同时修改上述文件里的同一批功能。**B7** 需要改 `entry_editor_page.dart` 与 `files_controller.dart`，等 `fix/p1-top3` 合并后再做；**B10/B12/B15** 涉及编辑器/渲染文件，也等 `fix/p1-top3` 合并后再排；其他未占用项先在此登记再开分支。
 
 补充事实（2026-12-28 更新）：PR #47（#3/#16/#6/#7 第一步/模板/分享）已推送；B1、B2、B4 的相邻图片问题已在本分支修完并真机验证，随 **8.4.1** 一起交付。
 
