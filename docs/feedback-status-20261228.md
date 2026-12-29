@@ -39,6 +39,7 @@
 | **B10** | **整体页面字号不能手动调** | ⬜ | 待做，见 §十四；所有字号写死（`markdown_view.dart` / `live_markdown_editor.dart`），`MaterialApp` 无 `builder`、项目无 `textScaler` |
 | **B11** | **预览页与编辑页仍有差异：空格被删、遗留标记只在编辑页可见** | ⬜ | 待做，见 §十四；B3/B4 剩余项复现。编辑页空行块 28px 占位 + 标记-only 块直接画 `#`/`-`，详情页整篇渲染折叠空行并裁掉行首空格、空标记零高度 |
 | **B12** | **表格编辑操作繁琐，希望简化** | ⬜ | 待做，见 §十四；`_TableBlockEditor` 每单元格 TextField + 行列选择条 + 底部 7 个按钮，增删按“当前选中行列”生效 |
+| **B13** | **从预览进入编辑不记忆滚动位置，编辑页总是从顶部开始** | ⬜ | 待做，见 §十五；详情页 `ListView`（`:286`）与编辑页 `LiveMarkdownEditor` 的 `ListView`（`:610`）都没有 `ScrollController`，进入编辑页不传任何初始位置 |
 
 补充事实（2026-12-28 更新）：PR #47（#3/#16/#6/#7 第一步/模板/分享）已推送；B1、B2、B4 的相邻图片问题已在本分支修完并真机验证，随 **8.4.1** 一起交付。
 
@@ -566,3 +567,75 @@ A 档四项 →（B5+B6 一个分支 → #13 一个分支 → #18 一个分支�
 ### 下一步建议
 
 先确认这三项的口径（字号档位是固定几档还是滑杆、B11 只做显示层对齐还是等三档、表格是否保留源码兜底），确认后再开分支改代码；本次只更新了本文档，没有动代码。
+
+## 十五、2026-12-29 追加反馈：从预览进入编辑记忆滚动位置（B13）
+
+**需求**：在详情页（预览）滑到中间/靠底的位置后点“编辑”，进入编辑页时编辑页应该停在对应的内容位置，而不是回到顶部再让用户手动往下滑。
+
+### 现状与根因（代码证据）
+
+- **详情页**（`flutter_app/lib/features/entries/entry_detail_page.dart`）：
+  - 整页用 `ListView`（`:286`，包含 meta 标签、标题、关联资料、正文/原文、标签），**没有 `ScrollController`**；
+  - 点顶部编辑按钮（`:242-247`）和右上角菜单里的“编辑”（`:269-274`）都是直接 `Navigator.push(EntryEditorPage(entry: entry))`，不带任何滚动信息；
+- **编辑页**（`flutter_app/lib/features/editor/entry_editor_page.dart`）：
+  - `EntryEditorPage` 只有 `entry` / `template` 参数（`:27-34`），`_buildBody()` 原样返回 `LiveMarkdownEditor(...)`（`:938-949`），没有位置参数；
+  - 原文模式 `_buildSourceBody()` 是 `expands: true` 的 `TextField`（`:851-877`），也没有 `scrollController`；
+- **编辑器内容**（`flutter_app/lib/features/editor/live_markdown_editor.dart`）：
+  - `_buildBody()` 返回的 `ListView`（`:610-625`）**没有 controller、没有 initialScrollOffset**，每次新建页面必然从 offset 0 开始；
+  - 进入编辑页时也没有 `autofocus`（全库 `autofocus` 只在 `entries_page.dart`、`nearby_page.dart`、`template_editor_page.dart` 等搜索/命名处），所以不是键盘把页面顶回去，纯粹就是“新页面从顶部开始”。
+
+### 为什么不能直接“同像素 offset 照搬”
+
+两页的滚动模型不同，这是重点，也是 B3/B11 的连带影响：
+1. 详情页是**整页一个 ListView**：正文之前还有 meta 胶囊、27px 标题、分隔线、关联资料等（`:289-426`），正文只是其中一个子项 `MarkdownView(data: entry.body)`（`:447-452`）；整体可滚动高度 = 页头 + 预览渲染后的正文。
+2. 编辑页的 ListView **只有正文块**（`_buildHeader()` 在 ListView 外面），且块是 `splitMarkdownBlocks()` 的产物；
+3. 同一份正文，两页渲染高度不同：空行在编辑页每行占 28px（`_minBlockHeight`，见 §十四 B11）、预览页按 CommonMark 折叠成一个段落间距；图片尺寸/间距也是两套（B3 仅对齐了一档）；正文里如果有大标题，预览的 27px 页头标题还与正文 `# 标题` 重复。
+→ 直接把详情页的 `offset` 像素值传给编辑页，落点一定不准。
+
+### 方案（按成本从低到高）
+
+**方案一：按“正文内滚动比例”记忆（推荐先做，改动小、当天可验）**
+1. 详情页 `_DetailBody` 改为持有 `ScrollController`（目前是 `StatelessWidget`，可把 controller 放在 `EntryDetailPage` 的 State 里传进 `_DetailBody`，或把 `_DetailBody` 升为 StatefulWidget），给 `ListView` 挂上；
+2. 点编辑前计算“正文区比例”：
+   - `bodyTop` = 正文起点在滚动内容里的偏移（用挂 key 的正文 `GlobalKey` 的 `RenderBox.localToGlobal` + 当前 `offset` 推出，或直接按“页头高度”测量）；
+   - `fraction = ((offset - bodyTop) / (maxScrollExtent - bodyTop)).clamp(0, 1)`；未滑动/正文不滚动时 fraction = 0；
+   - 把这个 fraction 作为新参数传给 `EntryEditorPage(entry: entry, initialScrollFraction: fraction)`（详情页两处入口都传；列表页 `entries_page.dart:32-36` 直接进编辑没有预览上下文，保持从顶部开始）；
+3. `EntryEditorPage` 透传给 `LiveMarkdownEditor(initialScrollFraction: ...)`；
+4. `LiveMarkdownEditor` 的 ListView 挂 `ScrollController`，在 `initState` 用 `WidgetsBinding.instance.addPostFrameCallback` 里 `if (mounted && controller.hasClients)` 执行 `controller.jumpTo(fraction * position.maxScrollExtent)`；只在首次进入执行一次，之后用户自己滚动/切换原文渲染/保存刷新不重置；空正文（`_blocks.isEmpty` 走占位 `SizedBox.expand`，无滚动）时直接跳过；
+5. 原文模式（`_sourceMode`）可选：给 `TextField` 的 `scrollController` 按同一比例在切换到原文或进入原文模式时跳一次，首版可不做，文档写明即可；
+6. 注意图片异步加载会改变 `maxScrollExtent`：正文含本地图时首帧高度可能偏小，跳转后可等一帧或图片 `Image` 加载完成后按同一 fraction 再对齐一次（首版可接受偏差，真机回归看效果）。
+
+**方案二：按块锚定（精确，建议作为 B3/B11 之后的一步）**
+- 详情页也按 `splitMarkdownBlocks()` 逐块渲染（与编辑页同一份块模型），用 `Scrollable.ensureVisible` / `RenderBox` 记录“视口顶部是第 N 块 + 块内比例”；
+- 编辑页按同一块 index 做 `ensureVisible` + 块内偏移，做到“同一段文字就是同一段”。
+- 前提是先解决 B11（空行占位与预览折叠）和 B3 剩余；成本在详情页渲染模型改造，不建议现在直接做。
+
+**方案三：按“顶部文本锚点”找回块（不推荐）**
+- 详情页取视口顶部附近的文本前缀，编辑页在 `_blocks` 里查包含该前缀的块再 `ensureVisible`；
+- 问题：详情页是整篇 `MarkdownView` 单个 widget，拿“视口顶部文本”需要拆 RenderBox 做 hitTest，难度不比方案二低，收益还更不精确。
+
+### 返回详情页时的位置（顺带确认）
+
+- 详情页是通过 `Navigator.push` 进入编辑页的，详情页所在的 route 和 `ListView` 的 `ScrollPosition` 一直保留；保存后条目更新走 `ListenableBuilder` 重建 `_DetailBody`，`ListView` 没有换 key/controller，滚动 offset 一般会保留（不会自动回到顶部）；编辑后正文变短导致 `maxScrollExtent` 变小时 Flutter 会自己 clamp。
+- 所以本项主要缺的是“预览 → 编辑”的方向；返回方向现有实现基本满足，但建议真机回归一次“滑到底进编辑、保存返回”看是否停在原处，并在测试里补一条断言防止以后误加 key/重建导致回顶。
+
+### 级别
+
+**P1**（工作量最小，甚至可以排在三项新需求最前面做）。
+- 不是 P0：不坏、能用，只是每次读长文进编辑都要重新滑，属于体验问题；
+- 不是 P2：方案一只动 3 个文件（详情页挂 controller+传参、编辑页透传、编辑器首帧 jump），不碰数据与 Markdown 渲染，1 天内可做完可验证；
+- 精度受 B11/B3 影响（空行/图片高度两页不一致），第一版目标定成“进入编辑大致落在同一段、不用再从顶部滑”，不要承诺像素级一致。
+
+### 改动面与风险
+
+- 文件：`entry_detail_page.dart`（controller + 计算 fraction + 两处入口传参）、`entry_editor_page.dart`（参数透传、可选原文模式）、`live_markdown_editor.dart`（ScrollController + 首帧 jump + dispose）；
+- 风险：
+  - `_DetailBody` 从 StatelessWidget 改 StatefulWidget 或传 controller，注意 `ListenableBuilder` 重建时 controller 不能被重建（否则位置会丢）；
+  - `postFrameCallback` 里要判 `mounted` 与 `hasClients`，并在 `dispose` 时释放 controller；
+  - 含图片条目首帧高度不稳，需真机看落点偏差；
+  - 测试：新增 widget 测试（长正文用于可滚动）——先 `jumpTo` 详情页 controller 到中间，点编辑，`pumpAndSettle` 后断言编辑页 `Scrollable` 的 offset 明显大于 0 且在预期区间；并回归 `editor_focus_test.dart`、`live_markdown_editor_test.dart`（新增 controller 后焦点/点按用例不受影响）。
+- 建议顺序：若下一轮只做一项，**B13（方案一）** 投入最小、感知直接；和 B10（字号）、B12（表格）、B11（显示对齐）互不冲突，可单独开分支。
+
+### 下一步建议
+
+确认方案（按比例 vs 等 B3/B11 后按块锚定）以及原文模式是否一起做，再开分支改代码；本次仍只更新文档，未改代码。
