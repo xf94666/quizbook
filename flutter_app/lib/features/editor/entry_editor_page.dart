@@ -1322,31 +1322,48 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 }
               },
             ),
-            TextButton.icon(
-              onPressed: () => setState(() {
-                _sourceMode = !_sourceMode;
-                _liveEditing = false;
-                _activeBodyController = _bodyController;
-                _activeBodyFocus = _bodyFocus;
-              }),
-              icon: Icon(
-                _sourceMode ? Icons.code : Icons.visibility_outlined,
-                size: 18,
-              ),
-              label: Text(_sourceMode ? '原文' : '渲染'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.ink2),
-            ),
-            TextButton(
-              onPressed: _saving ? null : _save,
-              child: Text(
-                '保存',
-                style: TextStyle(
-                  color: _saving ? AppColors.muted : AppColors.accentDeep,
-                  fontWeight: FontWeight.w600,
+            Semantics(
+              selected: _sourceMode,
+              child: IconButton(
+                key: const ValueKey('editor-mode-toggle'),
+                tooltip: _sourceMode ? '切回渲染' : '切换到原文',
+                onPressed: () => setState(() {
+                  _sourceMode = !_sourceMode;
+                  _liveEditing = false;
+                  _activeBodyController = _bodyController;
+                  _activeBodyFocus = _bodyFocus;
+                }),
+                icon: Icon(
+                  _sourceMode ? Icons.code : Icons.visibility_outlined,
+                  size: 21,
+                ),
+                style: IconButton.styleFrom(
+                  foregroundColor: _sourceMode
+                      ? AppColors.accentDeep
+                      : AppColors.ink2,
+                  backgroundColor: _sourceMode ? AppColors.accentSoft : null,
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            IconButton(
+              key: const ValueKey('editor-save'),
+              tooltip: _saving ? '保存中' : '保存',
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check, size: 22),
+              style: IconButton.styleFrom(
+                foregroundColor: _saving
+                    ? AppColors.muted
+                    : AppColors.accentDeep,
+                backgroundColor: _saving ? null : AppColors.accentSoft,
+              ),
+            ),
+            const SizedBox(width: 4),
           ],
         ),
         body: SafeArea(

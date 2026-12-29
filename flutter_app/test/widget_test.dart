@@ -221,7 +221,7 @@ void main() {
     await tester.enterText(fields.first, '测试标题');
     await tester.enterText(fields.last, '# 正文\n\n- 列表');
     await tester.pump();
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(seconds: 1));
@@ -470,7 +470,7 @@ void main() {
     await tester.tap(find.byTooltip('编辑'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
@@ -483,7 +483,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byType(TextField).first, '置顶条目改');
     await tester.pump();
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
@@ -1688,15 +1688,18 @@ void main() {
 
     await tester.tap(find.byTooltip('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('渲染'), findsOneWidget);
-    expect(find.text('原文'), findsNothing);
-    await tester.tap(find.text('渲染'));
+    expect(find.byKey(const ValueKey('editor-mode-toggle')), findsOneWidget);
+    expect(find.byTooltip('切换到原文'), findsOneWidget);
+    expect(find.byTooltip('保存'), findsOneWidget);
+    expect(find.text('渲染'), findsNothing, reason: '模式切换只显示图标，不再显示文字');
+    expect(find.text('保存'), findsNothing);
+    await tester.tap(find.byTooltip('切换到原文'));
     await tester.pumpAndSettle();
-    expect(find.text('原文'), findsOneWidget);
-    expect(find.text('渲染'), findsNothing);
-    await tester.tap(find.text('原文'));
+    expect(find.byTooltip('切回渲染'), findsOneWidget);
+    expect(find.byIcon(Icons.code), findsWidgets);
+    await tester.tap(find.byTooltip('切回渲染'));
     await tester.pumpAndSettle();
-    expect(find.text('渲染'), findsOneWidget);
+    expect(find.byTooltip('切换到原文'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('B21 手机详情页标题与分类标签在头部，减少上方空白', (tester) async {
@@ -1769,8 +1772,9 @@ void main() {
       () => Directory.systemTemp.createTemp('shijian-doc-import-'),
     );
     addTearDown(() async {
-      if (temp != null && await temp.exists())
+      if (temp != null && await temp.exists()) {
         await temp.delete(recursive: true);
+      }
     });
     final dir = temp!;
     final md = File('${dir.path}/笔记.md');
