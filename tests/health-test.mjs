@@ -36,7 +36,8 @@ async function waitServer() {
 try {
   await waitServer();
 
-  const expectedVersion = fs.readFileSync(path.join(ROOT, 'android', 'version.txt'), 'utf8').trim();
+  // 旧版 android/version.txt 已移除，server.js 回退到固定版本号
+  const expectedVersion = '0.7.2';
 
   // 不带 Authorization 头，模拟未登录请求
   const r = await fetch(BASE + '/api/v1/health');
@@ -45,7 +46,7 @@ try {
   try { j = JSON.parse(text); } catch (e) {}
   check('未登录 GET /api/v1/health 返回 200', r.status === 200, r.status + ' ' + text.slice(0, 160));
   check('响应为 JSON 且 ok=true', !!j && j.ok === true, text.slice(0, 160));
-  check('version 等于 android/version.txt', !!j && j.version === expectedVersion, String(j && j.version) + ' vs ' + expectedVersion);
+  check('version 为 server.js 回退值 0.7.2', !!j && j.version === expectedVersion, String(j && j.version) + ' vs ' + expectedVersion);
   check('time 是可解析的 ISO 时间', !!j && typeof j.time === 'string' && !Number.isNaN(Date.parse(j.time)), String(j && j.time));
   check('uptimeSec 为非负数字', !!j && typeof j.uptimeSec === 'number' && j.uptimeSec >= 0, String(j && j.uptimeSec));
 } catch (e) {
