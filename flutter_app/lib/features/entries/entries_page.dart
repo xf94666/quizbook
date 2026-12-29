@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
@@ -10,6 +11,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/library_file.dart';
 import '../../state/entries_controller.dart';
+import '../../widgets/entry_history_sheet.dart';
 import '../editor/entry_editor_page.dart';
 import '../share/share_page.dart';
 import 'entry_card.dart';
@@ -21,6 +23,9 @@ class EntriesPage extends StatefulWidget {
 
   /// 桌面快捷键 Ctrl+F 请求打开并聚焦搜索框。
   static final ValueNotifier<int> focusSearchRequest = ValueNotifier<int>(0);
+
+  /// 桌面菜单「文件 → 导入文件」请求打开文件选择器。
+  static final ValueNotifier<int> importFileRequest = ValueNotifier<int>(0);
 
   @override
   State<EntriesPage> createState() => _EntriesPageState();
@@ -38,11 +43,13 @@ class _EntriesPageState extends State<EntriesPage> {
   void initState() {
     super.initState();
     EntriesPage.focusSearchRequest.addListener(_onFocusSearchRequest);
+    EntriesPage.importFileRequest.addListener(_onImportFileRequest);
   }
 
   @override
   void dispose() {
     EntriesPage.focusSearchRequest.removeListener(_onFocusSearchRequest);
+    EntriesPage.importFileRequest.removeListener(_onImportFileRequest);
     _searchController.dispose();
     super.dispose();
   }
@@ -50,6 +57,11 @@ class _EntriesPageState extends State<EntriesPage> {
   void _onFocusSearchRequest() {
     if (!mounted) return;
     if (!_searchOpen) setState(() => _searchOpen = true);
+  }
+
+  void _onImportFileRequest() {
+    if (!mounted) return;
+    _pickFiles();
   }
 
   void _openEditor([Entry? entry]) {
@@ -102,6 +114,27 @@ class _EntriesPageState extends State<EntriesPage> {
 
   Future<void> _togglePin(Entry entry) async {
     await AppScope.of(context).entries.togglePinned(entry);
+  }
+
+  Future<void> _copyBody(Entry entry) async {
+    final text = entry.body;
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (text.trim().isEmpty) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('正文是空的，没有可复制的内容')));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已复制全文')));
+  }
+
+  void _showHistory(Entry entry) {
+    showEntryHistorySheet(context, entry);
   }
 
   Future<void> _openExternal(Entry entry) async {
@@ -501,6 +534,8 @@ class _EntriesPageState extends State<EntriesPage> {
             onDelete: () => _delete(entry),
             onPin: () => _togglePin(entry),
             onShare: () => _share(entry),
+            onCopy: () => _copyBody(entry),
+            onShowHistory: () => _showHistory(entry),
             onOpenExternal: entry.linkedFileIds.isEmpty
                 ? null
                 : () => _openExternal(entry),

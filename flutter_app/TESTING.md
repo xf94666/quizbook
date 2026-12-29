@@ -67,28 +67,28 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 
 | 功能 | 主要用户行为/风险 | 自动化测试 | 说明 |
 | --- | --- | --- | --- |
-| 条目 CRUD、时间轴排序、搜索/筛选、置顶、回收站 | 新增/保存/列表排序/筛选/还原/过期清理；编辑保存保留置顶；无改动保存不刷新 `updatedAt`/不加历史 | `entry_repository_test.dart`、`widget_test.dart` | 假仓库与真实 SQLite 仓库都有 |
+| 条目 CRUD、时间轴排序、搜索/筛选、置顶、回收站、更多菜单 | 新增/保存/列表排序/筛选/还原/过期清理；编辑保存保留置顶；无改动保存不刷新 `updatedAt`/不加历史；列表/详情/编辑页更多菜单由同一动作矩阵决定（列表/详情含置顶/编辑/分享/复制全文/历史/外开/删除，编辑已有条目含置顶/分享/复制/历史/外开/存为模板/删除，新建仅分享/复制/选模板/存为模板）；置顶状态保存不覆盖 | `entry_repository_test.dart`、`entry_more_menu_test.dart`、`widget_test.dart` | 假仓库与真实 SQLite 仓库都有；#23 |
 | 卡片布局 | 分类名长短不改变右侧三个点位置 | `entry_card_alignment_test.dart` | 组件级布局回归 |
 | 分类/标签管理 | 新建、改名、删除、联动条目与模板 | `entry_repository_test.dart`、`widget_test.dart`、`template_repository_test.dart` | 管理页与选择弹层 |
 | 模板 | 新建/编辑/删除、JSON 往返、分类标签联动 | `template_repository_test.dart` | 模板入口页面级流程用于后续继续补 widget 用例 |
 | 旧数据库兼容 | 旧 `kind` 列保留、v5 升级 v6 | `entry_db_compat_test.dart`、`template_repository_test.dart` | 使用真实 SQLite 迁移 |
 | 本地资料文件 | 文件元数据、缺失回退 | `files_controller_test.dart`、`entry_linked_files_test.dart` | |
 | 条目关联资料 | 编辑页多选关联、详情页打开全部关联、导入导出保留 | `entry_linked_files_test.dart` | |
-| 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态不显示标记字符、按对应样式留空行高度并可点回编辑；连续空行/空格行逐个保留一行高度不折叠、原文不变，详情预览与编辑页规则一致；纯空白行原样保留；空任务块文字区可点进编辑 | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_view_test.dart`、`markdown_tools_all_test.dart`、`editor_focus_test.dart` | 含输入连接回归 |
+| 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片/内部文档链接不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态不显示标记字符、按对应样式留空行高度并可点回编辑；连续空行/空格行逐个保留一行高度不折叠、原文不变，详情预览与编辑页规则一致；纯空白行原样保留；空任务块文字区可点进编辑；编辑页顶栏模式切换/保存为图标按钮（tooltip/Semantics/原文态选中底） | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_view_test.dart`、`markdown_tools_all_test.dart`、`markdown_editing_test.dart`、`editor_focus_test.dart`、`widget_test.dart` | 含输入连接回归；#25/#26 |
 | 编辑页滚动与手机布局 | 从预览滑到中间进编辑按正文块锚点恢复位置（纯文字/图文混排/图片异步加载/代码块表格不偏，用户手动滚动后不被拉回，旧比例兜底）；手机（最短边 `<600`）头部标题胶囊默认收起可展开、输入时隐藏统计栏只留工具栏并带撤销/重做；平板保持统计栏常驻 | `live_markdown_editor_test.dart`、`widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、按正文块锚点定位…、按块锚点恢复图文混排…、原文预览进入编辑…） | B13/B14/B16 |
-| 详情页目录与复制全文 | 详情页可折叠 Markdown 大纲（默认收起、无标题不显示、长目录内部滚动、重复标题定位正确、C# 等语言名保留 #、忽略代码块/引用中的 #、点击跳转并收起）；详情页/编辑页更多菜单一键复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板 | `markdown_blocks_test.dart`（extractHeadings）、`widget_test.dart`（详情页可折叠目录…、详情页长目录…、详情页更多菜单一键复制…、复杂 Markdown 全文复制…、详情页纯空白正文复制…、编辑页更多菜单一键复制…） | B17/B19 |
+| 详情页目录、内部链接与复制全文 | 目录不再放正文顶部：无标题不显示、原文模式隐藏、手机顶栏目录按钮打开右侧抽屉（长目录抽屉内独立滚动、跳转后关闭、中段可重开）、宽屏 ≥900 常驻右侧栏；详情页/编辑页更多菜单一键复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；工具栏「插入文档」选择页搜索/分类筛选/排除当前条目，插入 `shijian-entry://<id>`，详情与编辑渲染态点击跳转并返回，失效目标提示 | `markdown_blocks_test.dart`（extractHeadings）、`markdown_editing_test.dart`、`widget_test.dart` | 覆盖 #24/#25、B17/B19 |
 | 编辑焦点/键盘 | 回车换行、切换块、表格增删行列、单元格内输入换行后焦点和键盘保持；即时渲染 Ctrl+A 切原文并全选整篇 | `editor_focus_test.dart`、`live_markdown_editor_test.dart`、`widget_test.dart` | 必测三层断言见 §3 |
 | 表格编辑 | 任意行列选择/插入/删除、删最后列移除整表、对齐、横向滚动、部分选择 | `markdown_blocks_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart` | 覆盖行号选中不取消选择 |
 | 撤销/重做 | 连续输入合并、结构操作独立成步、redo 截断、编辑页/表格/字数行按钮 | `edit_history_test.dart`、`widget_test.dart`、`live_markdown_editor_test.dart` | 含整表删除后撤销恢复 |
-| Markdown 编辑命令 | 加粗/斜体/列表/标题/代码块/链接/表格等生成的 Markdown 都可解析 | `markdown_editing_test.dart`、`markdown_tools_all_test.dart`、`markdown_blocks_test.dart` | |
-| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标；详情页多个分离任务块勾选后可取消且不误改其他项；顶部原文/渲染切换按钮显示当前状态 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | 组件渲染矩阵；详情页任务勾选与顶部状态见 `widget_test.dart` |
+| Markdown 编辑命令 | 加粗/斜体/列表/标题/代码块/链接/内部文档链接/表格等生成的 Markdown 都可解析；内部链接标题方括号转义 | `markdown_editing_test.dart`、`markdown_tools_all_test.dart`、`markdown_blocks_test.dart` | #25 |
+| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标；详情页多个分离任务块勾选后可取消且不误改其他项；顶部原文/渲染切换按钮显示当前状态；`shijian-entry://` 内部链接走 `onOpenEntry` 回调而不是外部浏览器，未知/缺失目标提示 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | #25；详情页任务勾选与顶部状态见 `widget_test.dart` |
 | 日历概览 | 按天统计与列表；按分类/标签筛选（本月统计与当天列表同步过滤） | `widget_test.dart`（日历概览可按分类筛选） | 2026-12-27 新增 |
 | 导出/导入 | manifest 校验、逐项校验、失败项、旧版 ZIP 导入、往返不重复 | `backup_verify_test.dart`、`data_exporter_test.dart`、`legacy_importer_test.dart` | 文件系统用临时目录 |
 | 自动备份 | 写出带校验 ZIP、本地列表读取、保留份数 | `backup_verify_test.dart` | 安卓公共目录/卸载保留属于真机边界，见 §5 |
 | 账号/同步 API | 地址归一化、登录、错误文案、同步检查 | `api_client_test.dart`、`session_controller_test.dart` | 网络用 mock；真实登录用 `integration_test/login_smoke_test.dart` |
 | 局域网/待导入 | 接收确认、文件落盘、缓存列出/删除 | `lan_controller_test.dart`、`inbox_controller_test.dart` | |
 | 更新检查 | 版本比较、Release 资产选择、同版本不提示 | `update_controller_test.dart` | |
-| 应用启动/导航 | 首屏、底部三栏、编辑页流程、撤销操作 | `widget_test.dart`、`integration_test/windows_start_test.dart` | |
+| 应用启动/导航 | 首屏、底部三栏、编辑页流程、撤销操作；桌面宽屏顶部菜单栏（文件/编辑/视图/帮助）与手机窄屏隐藏菜单栏 | `widget_test.dart`、`integration_test/windows_start_test.dart` | B22 首版：桌面菜单栏仅宽屏桌面显示 |
 | Windows 安装器/更新 | 优先选择 Setup 安装器、静默覆盖当前目录、保留数据 | `update_controller_test.dart`、`scripts/build_windows_installer.ps1` | Setup 编译与静默安装需实际执行脚本验证 |
 | Android 构建产物 | 默认只出 arm64-v8a 手机包；模拟器另出 x86_64 | `scripts/verify.ps1 -BuildApk/-BuildEmulator` | 校验只含目标 ABI 的 `libflutter/libapp/libsqlite3` |
 

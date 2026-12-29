@@ -211,6 +211,20 @@ class MarkdownEditing {
     wrap(controller, '[', '](https://)', placeholder: '链接文字');
   }
 
+  /// 插入指向本设备另一条文档的 Markdown 链接（#25）。
+  static void documentLink(
+    TextEditingController controller, {
+    required String title,
+    required String entryId,
+  }) {
+    final trimmed = title.trim();
+    final label = (trimmed.isEmpty ? '无标题' : trimmed).replaceAllMapped(
+      RegExp(r'([\\\[\]])'),
+      (match) => '\\${match[0]}',
+    );
+    insert(controller, '[$label](shijian-entry://$entryId)');
+  }
+
   static void image(TextEditingController controller) {
     wrap(controller, '![', '](https://)', placeholder: '图片说明');
   }

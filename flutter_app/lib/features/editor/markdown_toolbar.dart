@@ -5,12 +5,15 @@ import '../../core/theme/app_theme.dart';
 import '../../state/settings_controller.dart';
 import 'markdown_editing.dart';
 
+void _noopTool(TextEditingController controller) {}
+
 class MarkdownToolbar extends StatelessWidget {
   const MarkdownToolbar({
     super.key,
     required this.controller,
     this.focusNode,
     this.onPickImage,
+    this.onPickDocument,
     this.leading,
   });
 
@@ -26,6 +29,7 @@ class MarkdownToolbar extends StatelessWidget {
     'heading',
     'inlineCode',
     'link',
+    'docLink',
     'time',
     'strike',
     'numbered',
@@ -38,6 +42,7 @@ class MarkdownToolbar extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode? focusNode;
   final VoidCallback? onPickImage;
+  final VoidCallback? onPickDocument;
 
   static final List<_ToolDef> _allTools = [
     _ToolDef(
@@ -81,6 +86,12 @@ class MarkdownToolbar extends StatelessWidget {
       label: '链接',
       icon: Icons.link,
       apply: MarkdownEditing.link,
+    ),
+    _ToolDef(
+      id: 'docLink',
+      label: '插入文档',
+      icon: Icons.article_outlined,
+      apply: _noopTool,
     ),
     _ToolDef(
       id: 'time',
@@ -140,6 +151,7 @@ class MarkdownToolbar extends StatelessWidget {
       final id = rawId == 'h1' || rawId == 'h2' ? 'heading' : rawId;
       final tool = byId[id];
       if (tool == null || !seen.add(id)) continue;
+      if (id == 'docLink' && onPickDocument == null) continue;
       result.add(tool);
     }
     return result;
@@ -148,6 +160,10 @@ class MarkdownToolbar extends StatelessWidget {
   void _run(_ToolDef tool) {
     if (tool.id == 'image' && onPickImage != null) {
       onPickImage!();
+      return;
+    }
+    if (tool.id == 'docLink') {
+      onPickDocument?.call();
       return;
     }
     tool.apply(controller);
@@ -271,7 +287,11 @@ class MarkdownToolbar extends StatelessWidget {
                           ),
                           TextButton(
                             onPressed: () async {
-                              final reset = [...MarkdownToolbar.defaultOrder];
+                              final reset = [
+                                ...MarkdownToolbar.defaultOrder.where(
+                                  byId.containsKey,
+                                ),
+                              ];
                               await settings.setToolbarOrder(reset);
                               if (!sheetContext.mounted) return;
                               setSheetState(() {

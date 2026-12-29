@@ -50,6 +50,21 @@ void main() {
     expect(release.windowsInstallerAsset!.name, endsWith('Setup.exe'));
   });
 
+  test('没有检查结果时浏览器地址回退到 releases/latest', () {
+    final updates = UpdateController.forTest();
+    expect(updates.releasePageUrl, UpdateController.fallbackReleasePageUrl);
+    updates.latest = AppRelease.fromJson({
+      'tag_name': 'v8.2.0',
+      'html_url': 'https://github.com/xf94666/quizbook/releases/tag/v8.2.0',
+      'assets': const [],
+    });
+    expect(
+      updates.releasePageUrl,
+      'https://github.com/xf94666/quizbook/releases/tag/v8.2.0',
+    );
+    updates.dispose();
+  });
+
   test('Windows 更新优先使用安装器，没有安装器时回退 ZIP', () {
     final withInstaller = UpdateController.forTest();
     withInstaller.latest = AppRelease.fromJson({

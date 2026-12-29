@@ -13,9 +13,11 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_template.dart';
+import '../../data/models/library_file.dart';
 import '../../data/models/picked_image.dart';
 import '../../data/storage/image_processor.dart';
 import '../../state/draft_store.dart';
+import '../../widgets/entry_history_sheet.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
 import 'edit_history.dart';
@@ -25,6 +27,8 @@ import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
 import 'photo_picker_page.dart';
+import '../entries/entry_detail_page.dart';
+import '../entries/entry_link_picker_page.dart';
 import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -59,12 +63,14 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   late String _category;
   late List<String> _tags;
   late List<String> _linkedFileIds;
+  late bool _pinned;
   late final EditHistory _bodyHistory;
   final GlobalKey<LiveMarkdownEditorState> _liveEditorKey =
       GlobalKey<LiveMarkdownEditorState>();
 
   bool _sourceMode = false;
   bool _liveEditing = false;
+
   /// 标题下方的分类/标签/资料胶囊是否收起；为空时按屏幕宽度决定（手机默认收起，B16）。
   bool? _headerCollapsed;
   bool _dirty = false;
@@ -99,6 +105,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     final templateTags = widget.entry?.tags ?? template?.tags;
     _tags = [...?templateTags];
     _linkedFileIds = [...?widget.entry?.linkedFileIds];
+    _pinned = widget.entry?.pinned ?? false;
     _titleController.addListener(_onTitleChanged);
     _bodyController.addListener(_onBodyChanged);
     if (template != null) {
@@ -308,6 +315,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             category: _category,
             tags: sortedTags,
             linkedFileIds: [..._linkedFileIds],
+            pinned: _pinned,
             updatedAt: now,
             history: history,
           )
@@ -318,6 +326,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             category: _category,
             tags: sortedTags,
             linkedFileIds: [..._linkedFileIds],
+            pinned: _pinned,
             createdAt: now,
             updatedAt: now,
             history: history,
@@ -369,6 +378,102 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('已存为模板「$name」')));
+  }
+
+  Entry? _latestSavedEntry() {
+    final id = widget.entry?.id;
+    if (id == null || !mounted) return null;
+    final entries = AppScope.of(context).entries;
+    for (final item in entries.all) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  Future<void> _togglePinned() async {
+    final latest = _latestSavedEntry();
+    if (latest == null) return;
+    final next = !latest.pinned;
+    await AppScope.of(context).entries.togglePinned(latest);
+    if (!mounted) return;
+    setState(() => _pinned = next);
+  }
+
+  void _showHistory() {
+    final target = _latestSavedEntry() ?? widget.entry;
+    if (target == null) return;
+    showEntryHistorySheet(context, target);
+  }
+
+  Future<void> _openExternal() async {
+    final target = _latestSavedEntry() ?? widget.entry;
+    if (target == null || target.linkedFileIds.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('先保存关联资料，再用其他应用打开')));
+      return;
+    }
+    final files = AppScope.of(context).files;
+    LibraryFile? file;
+    for (final id in target.linkedFileIds) {
+      for (final item in files.files) {
+        if (item.id == id) {
+          file = item;
+          break;
+        }
+      }
+      if (file != null) break;
+    }
+    if (file == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')));
+      }
+      return;
+    }
+    try {
+      await files.open(file);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
+  Future<void> _deleteEntry() async {
+    final target = _latestSavedEntry() ?? widget.entry;
+    if (target == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除条目？'),
+        content: Text(
+          _dirty
+              ? '「${target.displayTitle}」会移入垃圾站，30 天内可以还原；当前未保存的修改也会丢失。'
+              : '「${target.displayTitle}」会移入垃圾站，30 天内可以还原。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await AppScope.of(context).entries.trashEntry(target.id);
+    await _clearDraft();
+    if (!mounted) return;
+    setState(() {
+      _dirty = false;
+      _leaving = true;
+    });
+    Navigator.of(context).pop();
   }
 
   void _share() {
@@ -589,9 +694,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         if (permission.isAuth || permission.hasAccess) {
           final picked = await Navigator.of(context).push<List<PickedImage>>(
             MaterialPageRoute(
-              builder: (_) => PhotoPickerPage(
-                initialOriginal: defaultOriginal,
-              ),
+              builder: (_) => PhotoPickerPage(initialOriginal: defaultOriginal),
             ),
           );
           pickedImages = picked ?? const <PickedImage>[];
@@ -605,7 +708,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       } else {
         final picked = await FilePicker.pickFiles(type: FileType.image);
         pickedImages = [
-          for (final path in picked.map((file) => file.path).whereType<String>())
+          for (final path
+              in picked.map((file) => file.path).whereType<String>())
             PickedImage(path: path, original: defaultOriginal),
         ];
       }
@@ -656,6 +760,48 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     } else {
       _liveEditorKey.currentState?.finishEditing();
     }
+  }
+
+  Future<void> _pickDocument() async {
+    final picked = await Navigator.of(context).push<Entry>(
+      MaterialPageRoute<Entry>(
+        builder: (_) => EntryLinkPickerPage(excludeEntryId: widget.entry?.id),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final controller = _sourceMode ? _bodyController : _activeBodyController;
+    MarkdownEditing.documentLink(
+      controller,
+      title: picked.displayTitle,
+      entryId: picked.id,
+    );
+    if (_sourceMode) {
+      _bodyFocus.requestFocus();
+      setState(() {});
+    } else {
+      _liveEditorKey.currentState?.finishEditing();
+    }
+  }
+
+  void _openEntryLink(String entryId) {
+    if (!mounted) return;
+    if (entryId == widget.entry?.id) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这就是当前文档')));
+      return;
+    }
+    final exists = AppScope.of(context).entries.all
+        .any((item) => item.id == entryId);
+    if (!exists) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('链接指向的文档不在本机或已删除')));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryDetailPage(entryId: entryId),
+      ),
+    );
   }
 
   Future<void> _pickLinkedFiles() async {
@@ -975,8 +1121,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   /// 即时渲染里按 Ctrl+A：切到原文模式并选中全部正文（否则只会选中当前块）。
-  void _selectAllBody() =>
-      _selectBodyRange(0, _bodyController.text.length);
+  void _selectAllBody() => _selectBodyRange(0, _bodyController.text.length);
 
   /// 切到原文模式并把 [start, end) 设为选区。
   ///
@@ -1033,6 +1178,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       onBeforeStructureChange: _bodyHistory.breakCoalescing,
       onSelectAll: _selectAllBody,
       onSelectRange: _selectBodyRange,
+      onOpenEntry: _openEntryLink,
     );
   }
 
@@ -1128,6 +1274,13 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   Widget build(BuildContext context) {
     final isPhone = MediaQuery.sizeOf(context).shortestSide < 600;
     final editing = _sourceMode || _liveEditing;
+    final isExisting = widget.entry != null;
+    final latest = _latestSavedEntry() ?? widget.entry;
+    final menuActions = entryMenuActions(
+      page: isExisting ? EntryMenuPage.editorExisting : EntryMenuPage.editorNew,
+      hasHistory: latest?.history.isNotEmpty ?? false,
+      hasLinkedFiles: latest?.linkedFileIds.isNotEmpty ?? false,
+    );
     return PopScope(
       canPop: !_dirty || _leaving,
       onPopInvokedWithResult: (didPop, result) {
@@ -1144,44 +1297,73 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           title: Text(widget.entry == null ? '新建条目' : '编辑条目'),
           actions: [
             EntryMoreMenu(
-              showPin: false,
-              showEdit: false,
-              showDelete: false,
-              showCopy: true,
-              showTemplatePick: widget.entry == null,
-              showTemplateSave: true,
-              onSelected: (value) {
-                if (value == 'pick') _pickTemplate();
-                if (value == 'save') _saveAsTemplate();
-                if (value == 'share') _share();
-                if (value == 'copy') _copyBody();
+              pinned: _pinned,
+              actions: menuActions,
+              onSelected: (action) {
+                switch (action) {
+                  case EntryMenuAction.pin:
+                    _togglePinned();
+                  case EntryMenuAction.share:
+                    _share();
+                  case EntryMenuAction.copy:
+                    _copyBody();
+                  case EntryMenuAction.history:
+                    _showHistory();
+                  case EntryMenuAction.openExternal:
+                    _openExternal();
+                  case EntryMenuAction.pickTemplate:
+                    _pickTemplate();
+                  case EntryMenuAction.saveTemplate:
+                    _saveAsTemplate();
+                  case EntryMenuAction.delete:
+                    _deleteEntry();
+                  case EntryMenuAction.edit:
+                    break;
+                }
               },
             ),
-            TextButton.icon(
-              onPressed: () => setState(() {
-                _sourceMode = !_sourceMode;
-                _liveEditing = false;
-                _activeBodyController = _bodyController;
-                _activeBodyFocus = _bodyFocus;
-              }),
-              icon: Icon(
-                _sourceMode ? Icons.code : Icons.visibility_outlined,
-                size: 18,
-              ),
-              label: Text(_sourceMode ? '原文' : '渲染'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.ink2),
-            ),
-            TextButton(
-              onPressed: _saving ? null : _save,
-              child: Text(
-                '保存',
-                style: TextStyle(
-                  color: _saving ? AppColors.muted : AppColors.accentDeep,
-                  fontWeight: FontWeight.w600,
+            Semantics(
+              selected: _sourceMode,
+              child: IconButton(
+                key: const ValueKey('editor-mode-toggle'),
+                tooltip: _sourceMode ? '切回渲染' : '切换到原文',
+                onPressed: () => setState(() {
+                  _sourceMode = !_sourceMode;
+                  _liveEditing = false;
+                  _activeBodyController = _bodyController;
+                  _activeBodyFocus = _bodyFocus;
+                }),
+                icon: Icon(
+                  _sourceMode ? Icons.code : Icons.visibility_outlined,
+                  size: 21,
+                ),
+                style: IconButton.styleFrom(
+                  foregroundColor: _sourceMode
+                      ? AppColors.accentDeep
+                      : AppColors.ink2,
+                  backgroundColor: _sourceMode ? AppColors.accentSoft : null,
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            IconButton(
+              key: const ValueKey('editor-save'),
+              tooltip: _saving ? '保存中' : '保存',
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check, size: 22),
+              style: IconButton.styleFrom(
+                foregroundColor: _saving
+                    ? AppColors.muted
+                    : AppColors.accentDeep,
+                backgroundColor: _saving ? null : AppColors.accentSoft,
+              ),
+            ),
+            const SizedBox(width: 4),
           ],
         ),
         body: SafeArea(
@@ -1195,11 +1377,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.history,
-                        size: 16,
-                        color: AppColors.accent,
-                      ),
+                      Icon(Icons.history, size: 16, color: AppColors.accent),
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text(
@@ -1238,6 +1416,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                       : _activeBodyController,
                   focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
                   onPickImage: _pickImage,
+                  onPickDocument: _pickDocument,
                 ),
             ],
           ),
