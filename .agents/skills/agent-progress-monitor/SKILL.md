@@ -1,6 +1,6 @@
 ---
 name: agent-progress-monitor
-description: 把任务或子代理进度显示到本机“Agent 实时进度”窗口时使用（用户说“实时汇报进度”“看子代理进度”，或启用 fast-parallel、创建 Organizer 时）。向 tasks/<taskId>.json 写任务、步骤和节点结果，子代理通过 runs/ 心跳供监督者巡检。
+description: 把任务或子代理进度显示到本机“Agent 实时进度”窗口时使用（用户说“实时汇报进度”“看子代理进度”，或创建 Organizer 时）。向 tasks/<taskId>.json 写任务、步骤和节点结果，子代理通过 runs/ 心跳供监督者巡检。
 ---
 
 # Agent 实时进度窗口
@@ -26,7 +26,7 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 - 测试：`.local\test-monitor-tie-window.mjs`（临时目录 + 端口 19262 + 假浏览器）。
 
 ## 何时启用
-- 用户说“实时汇报进度 / 打开进度窗口 / 看子代理进度 / 看它在干什么”，或启用 fast-parallel，或创建 Organizer / 任务预计超过 30 秒。
+- 用户说“实时汇报进度 / 打开进度窗口 / 看子代理进度 / 看它在干什么”，或创建 Organizer / 任务预计超过 30 秒。
 - 纯问答、很短命令不用。
 
 ## 写入规则
@@ -35,7 +35,7 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 - `steps[]`：`id`（稳定唯一）、`title`、`agent`、`status`（`pending | doing | blocked | done`）、`parent`（可选）、`tags`（必须带：如 `backend` / `frontend` / `android` / `test` / `ui-test` / `browser` / `device` / `docs` / `report` / `ops` / `deploy` / `ssh` / `cleanup` / `readonly` / `disk`）、规模输入（`files`、`lines` 数字，或 `scope`: `tiny|small|medium|large|xlarge`、`complexity`: 0.5–3）、`note`、`result`。
 - **不要写时间字段**：不写 `startedAt` / `doneAt` / `addedAt` / 任何 `HH:mm`，也不用先取 `Get-Date`。时间完全由 monitor 服务端观察：轮询发现任务或步骤从未完成→doing→done/blocked 的状态变化时，用服务端当前时间写入台账 `observations.json`（按 taskId+stepId 保存 `firstSeenAt/doingAt/doneAt/blockedAt` 与 `statusHistory`，重启后从台账恢复）；任务创建/首次看到时间取文件 birthtime/服务端首次看到时间。旧任务里遗留的模型 HH:mm 只作兼容回退，优先级低于服务端观察时间。**旧步骤/旧任务没有任何时间依据时不要编造，也不要补写时间**：服务端算不出实际用时的步骤在页面明确显示“实际未知”。
 - **不要凭感觉写 `estimateMin`**：monitor 会按步骤 `tags` + 规模输入用 `estimate.mjs` 公式自动算（类别实际用时基准 × 规模系数，并做历史层级收缩）；只有步骤完全没有 tags 时，手填 `estimateMin` 才作为兜底并标 `低置信`，不进入可靠校准。旧任务/旧步骤缺 tags 与规模时，服务端会从步骤 tags、任务 tags、标题关键词推断并按公式补估，页面标 `补估` + `低置信`（`estimateBackfill=true`）；无步骤且无估时的历史任务页面显示 `暂无预估（历史任务未记录）`，不是数据丢失。
-- 先粗后细：开始只写 3–6 个粗步骤；开发/改造任务按 fast-parallel 的工程阶段写粗步骤，至少体现「需求分析 / 方案设计 / 并行实现与监督 / 独立测试 / 最终验收」；拆分确定后用新 `id` + `parent` 追加子步骤，旧步骤不改写，**父子最多 2 层**（如 `s1` → `s1.a` / `s1.b` / `s1.c`）。`agent` 必须写清角色：`主代理`、`规划者`、`执行子代理X`、`监督者`、`测试者`；执行子代理、监督者、测试者各自使用独立名称。新增步骤同样要带 `tags`（和规模输入），否则页面/剩余时长估计会按通用类默认规模给出低置信估计。
+- 先粗后细：开始只写 3–6 个粗步骤；开发/改造任务至少体现「需求分析 / 方案设计 / 实现与检查 / 验证 / 最终验收」；拆分确定后用新 `id` + `parent` 追加子步骤，旧步骤不改写，**父子最多 2 层**（如 `s1` → `s1.a` / `s1.b` / `s1.c`）。`agent` 必须写清角色：`主代理`、`规划者`、`执行子代理X`、`监督者`、`测试者`；执行子代理、监督者、测试者各自使用独立名称。新增步骤同样要带 `tags`（和规模输入），否则页面/剩余时长估计会按通用类默认规模给出低置信估计。
 - 状态按真实流转：`pending → doing`（写一句 `note`）`→ done`（写一句 `result`）；卡住写 `blocked` + `note`（写清具体原因、已试方案、需谁处理）；不从 `pending` 直跳 `done`。监督者判定阻塞后通知当前 Owner 立即改为 `blocked` 并记录；不允许用 `doing` 长期掩盖阻塞。
 - **单代理同时只做一条（硬规则）**：同一个 `agent` 在同一时刻只能有 **1 条叶子步骤**为 `doing`（多个代理并行时总 `doing` 随代理数增加，但每个代理仍只有 1 条）。拆分子步骤必须写 `parent` 指向父步骤 id；**有子步骤的父步骤不要再标 `doing`/不要和子步骤同时 doing**——父子都标 doing 会显示成“同一代理多条进行中”。父步骤状态到位时可直接随最后一个子步骤标 `done`（或在子步骤全部 done 后再标 done）。
 - 渲染层保护（monitor/UI 自动做，但不要依赖它兜底）：有子步骤的父步骤不进入“正在做/待做/已完成”列表；同一 `agent` 若因数据仍有多条 `doing`，页面只显示最近开始的一条并标 `数据异常`。看到 `数据异常` 应回到 JSON 修状态（把多余的改回 `pending` 或补 `done`）。
@@ -46,11 +46,11 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 - 节点必写（硬要求）：开工、拆分、开始/完成一步、卡住、收尾、无法继续时都必须立即写盘；不能只写初始计划后长期不更新，也不能等最后凭记忆补。
 - 不改别人的任务文件；不把本机路径、任务文件或截图提交进业务仓库；记录失败不阻塞开发。
 
-## 角色、运行心跳与监督（与 fast-parallel 配合）
-- 角色职责、拆片粒度与监督阈值以 `fast-parallel` 的「角色模型」「监督者巡检与止损」为唯一权威；本 Skill 只定义进度/心跳文件怎么落盘。
+## 角色、运行心跳与监督
+- 角色职责与监督方式以当前任务约定为准；本 Skill 只定义进度/心跳文件怎么落盘。
 - **执行子代理心跳文件**：每个执行子代理写自己的 `D:\Code\Project\vibe\agent-monitor\runs\<taskId>\<runId>.json`（`runId` 如 `s1.a` 或 `s1-a`，不得与别人重名），不得写 `tasks/*.json`。字段：`taskId`、`runId`、`stepId`、`agent`、`role`（`executor` / `supervisor` / `tester`）、`phase`（当前动作，动词短语）、`progress`（字符串或对象，如 `{"moved":444,"total":444}`）、`status`（`running | done | blocked`）、`lastError`、`errorCount`。**不写时间字段**，监督者按文件 mtime 判断心跳新鲜度。
 - 刷新时机：开工写第一版；阶段切换/关键进展/遇阻/同一错误累计/完成时立即刷新；长动作至少每 10–15 秒刷新一次；完成写 `status=done`，卡住写 `status=blocked` + `lastError` + `errorCount`。
-- **监督者**：独立角色，不写 `tasks/*.json` 和业务代码；它写自己的 `runs/<taskId>/supervisor.json`（`role=supervisor`，记录本轮巡检结论与已发起动作）并读取 `tasks/<taskId>.json` 与所有 `runs/<taskId>/*.json`，按 `fast-parallel` 阈值判定并上报。发现异常后通知当前任务 Owner 更新对应步骤为 `blocked` 并写原因；Owner 失联时直接上报主代理/用户。
+- **监督者**：独立角色，不写 `tasks/*.json` 和业务代码；它写自己的 `runs/<taskId>/supervisor.json`（`role=supervisor`，记录本轮巡检结论与已发起动作）并读取 `tasks/<taskId>.json` 与所有 `runs/<taskId>/*.json`，发现异常后上报并处理。发现异常后通知当前任务 Owner 更新对应步骤为 `blocked` 并写原因；Owner 失联时直接上报主代理/用户。
 - **测试者**：独立角色，不改实现代码、不写 `tasks/*.json`；写自己的 `runs/<taskId>/tester.json` 或 `.local/verify-artifacts/` 下的测试报告（含命令、退出码、截图路径、通过/失败清单），并同时回报规划者与主代理；失败退回修复后必须重新测试再回报。
 - 派发写入子代理前，规划者把它负责的切片拆成 2–5 条子步骤（`parent` + 独立 `agent` + `pending`）写入任务台账；浏览器/设备/远端验收等耗时较长的任务也要拆阶段步骤。
 - 有子步骤的父步骤等所有子步骤完成后再标 `done`（时间由服务端观察自动记录，不用手写）；父步骤不要和子步骤同时标 `doing`，子步骤必须写 `parent`；同一个 `agent` 同时只保留 1 条叶子 `doing`。
