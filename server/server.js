@@ -34,12 +34,8 @@ const desktopUpdater = process.env.QUIZBOOK_DESKTOP === '1'
   ? createDesktopUpdater({ root: ROOT })
   : null;
 
-// 健康检查用的版本号：以 android/version.txt 为准，文件缺失或为空时回退。
+// 健康检查用的版本号：旧 WebView 版已移除，服务端固定返回其最后版本号。
 function appVersion() {
-  try {
-    const v = fs.readFileSync(path.join(ROOT, 'android', 'version.txt'), 'utf8').trim();
-    if (v) return v;
-  } catch (e) {}
   return '0.7.2';
 }
 
