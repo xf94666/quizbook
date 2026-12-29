@@ -10,10 +10,10 @@
 ## 一眼看进度
 
 - **P0**：没有未完成项；B20 已随 8.6.0 覆盖重发，两设备互传真机复验仍欠。
-- **P1**：B7、B10、B12、B15、B21、B23、B24 与 B22 基础宽屏版已随 8.6.0 覆盖重发；真正未开工的 P1 大项只剩 **#7 跨块选择与「移动到…」**；**#19 关于/检查更新入口合并 + 浏览器查看常驻**已在未合并分支 `fix/update-about-entry` 修完（等合并授权）；**#23 三点菜单不一致**、**#24 目录改侧栏**、**#25 工具栏插入文档内部链接（搜索/筛选选择器 + 点击跳转）**、**#26 编辑/预览按钮图标优先优化**已拆成 4 个独立任务并在分支 `feat/p1-batch` 的同一个 worktree 串行实现（共用 `entry_detail_page.dart`/`entry_editor_page.dart` 的文件边界，不并行冲突；每个任务独立提交、独立测试）。
+- **P1**：B7、B10、B12、B15、B21、B23、B24 与 B22 基础宽屏版已随 8.6.0 覆盖重发；真正未开工的 P1 大项只剩 **#7 跨块选择与「移动到…」**；**#19 关于/检查更新入口合并 + 浏览器查看常驻**已在未合并分支 `fix/update-about-entry` 修完（等合并授权）；**#23 三点菜单统一**、**#24 目录改侧栏**、**#25 工具栏插入文档内部链接**、**#26 编辑页图标优先**已在分支 `feat/p1-batch` 完成并各有一笔独立提交（🧪 待合并），自动化测试全过、截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)。
 - **P2**：#8 飞书 webhook（部分）、§4 停用关联资料/旧数据迁移/跨端引用携带（#25 只做增量内部链接，不混入 §4 迁移）、#15 学习/工作分区、#4 页面逻辑（需求不明确）、B3 剩余架构边界、B22 深度桌面化。
 - **当前实现核对**：`关联资料` 功能仍在运行（§4 未实施）；详情页只在已有资料时显示、没有「添加资料」胶囊，手机编辑页标题信息默认收起，需点标题右侧箭头展开后点「关联资料」胶囊添加；首页回形针/拖拽是导入独立资料条目，不会挂到当前条目。详见 `docs/feedback-details.md` 附录 A。
-- **待复验**：8.6.0 覆盖重发的 B7/B20/B21/B23/B24 缺真机点验；8.5.0 的 B5/B6/#13/#18 缺真机/双设备复验；8.6.0 原版的 B8/B18 缺真机相册权限/未索引目录实测。
+- **待复验**：8.6.0 覆盖重发的 B7/B20/B21/B23/B24 缺真机点验；8.5.0 的 B5/B6/#13/#18 缺真机/双设备复验；8.6.0 原版的 B8/B18 缺真机相册权限/未索引目录实测；`feat/p1-batch` 的 #23–#26 只有 Widget 测试与 390×844/1200×800 截图，缺真机/桌面实点与合并授权。
 
 ## 当前未完成
 
@@ -28,23 +28,23 @@
 | #15 | P2 | 学习/工作彻底隔离（分区） | ⬜ | 暂用分类/标签 | 用户确认要做再立项 |
 | B3 | P2（剩余） | 详情页/编辑页仍不一致：嵌套混合列表边界、标题重复 | 🚧 | 8.4.1/8.5.0 已对齐主体；8.5.1 B11 补空行/空格行保真 | 剩余属架构边界，按需另立项 |
 | B22 | P2（深度） | Windows 深度桌面化：最小窗口尺寸、完整桌面布局/菜单等 | 🚧 | 基础宽屏版已随 8.6.0 覆盖重发（≥900 侧栏、快捷键、鼠标滚动、内容放宽到 1100）；深度版未开始 | 单独立项；基础版真机/实际桌面点验仍欠 |
-| #23 | P1 | 列表/预览/编辑页三个点「更多」菜单项目不一致，编辑页缺置顶/历史/外部打开/删除，列表缺复制/历史 | 🚧 | `feat/p1-batch`（进行中）；`entry_more_menu.dart`、`entry_card.dart`、`entry_detail_page.dart`、`entry_editor_page.dart` | 用同一动作矩阵生成菜单；补列表/预览/编辑三处菜单项与顺序测试、编辑页未保存改动保护 |
-| #24 | P1 | Markdown 目录固定在正文顶部，长文看到后段时必须回到顶部才能再打开 | 🚧 | `feat/p1-batch`（进行中）；详情页 `entry_detail_page.dart` + `widget_test.dart` | 改成常驻侧栏/抽屉：手机右侧抽屉、宽屏常驻右栏，移除顶部内联卡；复用 extractHeadings/块 key 跳转；测试同步改写 |
-| #25 | P1 | 编辑正文时没有工具栏「插入文档」入口和内部超链接选择器，无法像分享页那样搜索/筛选本设备文档并插入可点击跳转的链接 | 🚧 | `feat/p1-batch`（进行中）；`markdown_toolbar.dart`、编辑/详情页、`markdown_view.dart`、分享选择器复用 | 只做增量内部链接：`[标题](shijian-entry://<id>)` + 类似分享页的搜索/筛选选择器（排除当前条目）+ `MarkdownView` 内部 scheme 跳转；不迁移旧数据、不停用关联资料 |
-| #26 | P1 | 编辑/预览页按钮文字偏多（编辑页「原文/渲染」「保存」为文字按钮），图标已能表达的动作仍占宽度，缺少统一图标按钮规范 | 🚧 | `feat/p1-batch`（进行中）；编辑页顶栏 + 相关 widget 测试 | 统一「图标优先、文字按需」：可识别动作改图标按钮+tooltip/Semantics、双态加选中态、保存保留主操作强调；弹窗/表单 chip 保留文字 |
+| #23 | P1 | 列表/预览/编辑页三个点「更多」菜单项目不一致，编辑页缺置顶/历史/外部打开/删除，列表缺复制/历史 | 🧪 | `feat/p1-batch@2b386a5`；`entry_more_menu.dart`、`entry_history_sheet.dart`、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart` | `entry_more_menu_test.dart` + 全量测试通过；截图 `docs/p1-batch-20261229.md` §二；待合并授权/真机复验 |
+| #24 | P1 | Markdown 目录固定在正文顶部，长文看到后段时必须回到顶部才能再打开 | 🧪 | `feat/p1-batch@c8a2c35`；`entry_detail_page.dart` + `widget_test.dart` | 手机右侧抽屉 + 宽屏右侧常驻栏已实现，原内联卡已删；目录抽屉跳转/长目录滚动/宽屏栏测试通过；截图 §三；待合并授权/真机复验 |
+| #25 | P1 | 编辑正文时没有工具栏「插入文档」入口和内部超链接选择器，无法像分享页那样搜索/筛选本设备文档并插入可点击跳转的链接 | 🧪 | `feat/p1-batch@6556479`；`entry_link_picker_page.dart`、`markdown_toolbar.dart`、`markdown_editing.dart`、`live_markdown_editor.dart`、`entry_editor_page.dart`、`entry_detail_page.dart`、`markdown_view.dart` | 选择器搜索/分类筛选/排除当前条目、插入 `shijian-entry://<id>`、详情与编辑渲染态跳转/失效提示测试通过；截图 §四；仅增量内部链接，未做 §4 迁移/资料链接；待合并授权/真机复验 |
+| #26 | P1 | 编辑/预览页按钮文字偏多（编辑页「原文/渲染」「保存」为文字按钮），图标已能表达的动作仍占宽度，缺少统一图标按钮规范 | 🧪 | `feat/p1-batch@8ce7351`；`entry_editor_page.dart` + `widget_test.dart`、`entry_linked_files_test.dart` | 模式切换与保存改图标按钮 + tooltip/Semantics/选中态/强调色测试通过；截图 §五；待合并授权/真机复验 |
 
 ### 本轮拆分（分支 feat/p1-batch，单 worktree 串行）
 
-四个任务共用详情页/编辑页文件，按文件边界不重叠原则不拆并行 worktree，改为同一 worktree 内 4 个独立提交、独立验证：
+四个任务共用详情页/编辑页文件，按文件边界不重叠原则不拆并行 worktree，改为同一 worktree 内 4 个独立提交、独立验证，现已全部完成：
 
-1. **#23 三点菜单统一**：先抽出纯函数动作矩阵，再让列表/预览/编辑按矩阵渲染；补跨页面菜单一致性测试与编辑页未保存删除确认。
-2. **#24 目录改侧栏**：移除详情页顶部内联目录；手机 AppBar 目录按钮 + 右侧 `endDrawer`，宽屏常驻右栏；复用标题提取/块 key 跳转并改写原内联目录断言。
-3. **#25 工具栏插入文档内部链接**：新增选择器（复用分享页搜索/分类标签筛选）+ 工具栏按钮 + 内部 scheme 渲染点击跳转；不改数据库/不迁移旧数据。
-4. **#26 图标优先按钮优化**：编辑页「原文/渲染」「保存」等改图标按钮 + tooltip/Semantics + 选中态；保留确认弹窗与表单 chip 文案。
+1. **#23 三点菜单统一** ✅ 提交 `2b386a5`：抽出 `entryMenuActions(...)` 动作矩阵，列表/详情/编辑按矩阵渲染；补齐列表复制全文/编辑历史、编辑页置顶/编辑历史/在其他应用打开/删除，删除未保存内容会提示；置顶状态保存不覆盖。
+2. **#24 目录改侧栏** ✅ 提交 `c8a2c35`：移除顶部内联目录；手机顶栏目录图标 + 右侧 `endDrawer`，宽屏常驻右侧栏；沿用标题提取/块 key 跳转，长目录在抽屉内独立滚动。
+3. **#25 工具栏插入文档内部链接** ✅ 提交 `6556479`：新增 `EntryLinkPickerPage`（搜索 + 分类筛选、排除当前条目）+ 工具栏「插入文档」+ `shijian-entry://` 渲染点击跳转；不改数据库/不迁移旧数据。
+4. **#26 图标优先按钮优化** ✅ 提交 `8ce7351`：编辑页「原文/渲染」「保存」改图标按钮 + tooltip/Semantics + 原文态选中底 + 保存强调色；弹窗、表单 chip、状态文字保留。
 
 **明确不改**：§4 停用关联资料、旧 `linkedFileIds` 迁移、真正内联展开全文的嵌套文档、数据库结构/同步协议、B23 导入分流、发版/版本号。
-**验收路径**：`flutter analyze --no-pub` + `flutter test --no-pub`（含编辑焦点/渲染/关联资料回归）、390×844 手机与宽屏布局截图、本次截图验收文档。
-**文件边界**：`flutter_app/lib/widgets/entry_more_menu.dart`、`entry_card.dart`、`entry_detail_page.dart`、`entry_editor_page.dart`、`markdown_toolbar.dart`、`markdown_view.dart`、分享选择器相关文件、对应 `flutter_app/test/*`、`docs/*`；不碰 `server/`、`web/`、`android/`、`windows/`、`pubspec` 依赖。
+**验收结果**：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 195 通过、5 跳过；390×844 手机与 1200×800 宽屏截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)。真机/桌面实点与合并发布尚未做。
+**文件边界**：实际改动 `entry_more_menu.dart`、`entry_history_sheet.dart`（新增）、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart`、`markdown_editing.dart`、`markdown_toolbar.dart`、`live_markdown_editor.dart`、`markdown_view.dart`、`entry_link_picker_page.dart`（新增）、对应 `test/*`、`TESTING.md`、`docs/*`；未碰 `server/`、`web/`、`android/`、`windows/`、`pubspec` 依赖。
 
 ## 本次 8.6.0 覆盖重发
 
