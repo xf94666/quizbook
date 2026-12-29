@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
+import 'package:shijian/features/editor/markdown_blocks.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
 TextField _cellField(WidgetTester tester, String key) {
@@ -345,7 +346,7 @@ void main() {
     expect(controller.text, '## \n\n> \n\n1. \n\n- ');
   });
 
-  testWidgets('连续空行/空格行在渲染态折叠成一个可点间距，原文本不变（B11）', (
+  testWidgets('连续空行/空格行逐个保留一行高度、不折叠，原文本不变（B11）', (
     tester,
   ) async {
     final controller = TextEditingController(text: '第一段\n\n\n   \n第二段');
@@ -357,14 +358,45 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(MarkdownView), findsNWidgets(2));
-    final gap = find.byKey(const ValueKey('blank-gap:1'));
-    expect(gap, findsOneWidget);
-    expect(find.byKey(const ValueKey('blank-gap:2')), findsNothing);
-    expect(find.byKey(const ValueKey('blank-gap:3')), findsNothing);
-    await tester.tap(gap);
+    for (final index in [1, 2, 3]) {
+      final blank = find.byKey(ValueKey('blank-block:$index'));
+      expect(blank, findsOneWidget, reason: '第 $index 个空白行仍单独渲染');
+      expect(tester.getSize(blank).height, markdownBlankLineHeight);
+    }
+    await tester.tap(find.byKey(const ValueKey('blank-block:3')));
     await tester.pump();
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '   ',
+    );
     expect(controller.text, '第一段\n\n\n   \n第二段');
+  });
+
+  testWidgets('只有标记的空块按对应样式留空行高度，不显示残留字符（B11）', (tester) async {
+    final controller = TextEditingController(text: '# \n\n> \n\n- ');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('#'), findsNothing);
+    expect(find.text('>'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('marker-placeholder:0')))
+          .height,
+      markerOnlyBlockHeight(MarkdownBlock.fromRaw('# ')),
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('marker-placeholder:2')))
+          .height,
+      markerOnlyBlockHeight(MarkdownBlock.fromRaw('> ')),
+    );
+    expect(controller.text, '# \n\n> \n\n- ');
   });
 
   testWidgets('按 initialScrollFraction 首次进入时定位到正文对应位置（B13）', (

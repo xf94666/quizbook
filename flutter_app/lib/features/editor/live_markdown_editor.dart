@@ -45,10 +45,6 @@ class LiveMarkdownEditor extends StatefulWidget {
 }
 
 class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
-  static const double _minBlockHeight = 28;
-
-  static const double _blankGapHeight = 20;
-
   final TextEditingController _activeController = TextEditingController();
   final FocusNode _activeFocus = FocusNode();
   final GlobalKey _activeEditorKey = GlobalKey();
@@ -313,27 +309,12 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     });
   }
 
-  String _plainContent(String type, String raw) {
-    if (type == 'task') return taskContent(raw);
-    if (type == 'heading') {
-      return raw.replaceFirst(RegExp(r'^\s{0,3}#{1,6}\s*'), '');
-    }
-    if (type == 'bullet') return raw.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
-    if (type == 'ordered') return raw.replaceFirst(RegExp(r'^\s*\d+\.\s+'), '');
-    if (type == 'quote') return raw.replaceFirst(RegExp(r'^\s{0,3}>\s?'), '');
-    return raw;
-  }
+  String _plainContent(String type, String raw) =>
+      plainMarkdownContent(type, raw);
 
   /// 只有标记没有正文的块（如 `# `、`## `、`- `、`1. `、`> `）。
-  /// 这类块直接交给 Markdown 渲染会变成 0 高度（点不到），但把标记画出来
-  /// 又会在编辑页留下预览页看不到的残留符号（B11）；所以渲染态用一块
-  /// 不显示字符的最小高度占位，保留点击回到编辑。
-  bool _isMarkerOnly(MarkdownBlock block) {
-    if (block.isAtomic) return false;
-    if (block.type == 'paragraph' || block.type == 'task') return false;
-    if (block.raw.trim().isEmpty) return false;
-    return _plainContent(block.type, block.raw).trim().isEmpty;
-  }
+  /// 渲染态不显示标记字符，按对应样式的空行高度占位，并保留点击回到编辑。
+  bool _isMarkerOnly(MarkdownBlock block) => isMarkerOnlyBlock(block);
 
   /// 把渲染块上的点击位置换算成块内字符 offset（“点哪落哪”）。
   /// 排版按 `MarkdownView` 的字号近似：正文 16/1.75、标题按层级、
@@ -440,12 +421,8 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     onSelectRange(start, raw.isEmpty ? start : start + raw.length);
   }
 
-  Widget _renderedBlock(Widget child) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _minBlockHeight),
-      child: Align(alignment: Alignment.centerLeft, child: child),
-    );
-  }
+  Widget _renderedBlock(Widget child) =>
+      Align(alignment: Alignment.centerLeft, child: child);
 
   void _activate(int index, {int? offset}) {
     if (index < 0 || index >= _blocks.length) return;
@@ -582,19 +559,21 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     } else if (_isMarkerOnly(block)) {
       content = _tapToEdit(
         index,
-        _renderedBlock(
-          SizedBox(
-            key: ValueKey('marker-placeholder:$index'),
-            height: _minBlockHeight,
-            width: double.infinity,
-          ),
+        SizedBox(
+          key: ValueKey('marker-placeholder:$index'),
+          height: markerOnlyBlockHeight(block),
+          width: double.infinity,
         ),
         locateCaret: false,
       );
     } else if (block.raw.trim().isEmpty) {
       content = _tapToEdit(
         index,
-        const SizedBox(height: _minBlockHeight, width: double.infinity),
+        SizedBox(
+          key: ValueKey('blank-block:$index'),
+          height: markdownBlankLineHeight,
+          width: double.infinity,
+        ),
         locateCaret: false,
       );
     } else {
@@ -630,20 +609,6 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     );
   }
 
-  /// 中间夹着连续空行/空格行时，渲染态只留一个可点的小间距，
-  /// 与详情页整篇渲染把连续空行折叠成一次段间距保持一致（B11）。
-  Widget _blankGap(int index) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _activate(index),
-      child: SizedBox(
-        key: ValueKey('blank-gap:$index'),
-        height: _blankGapHeight,
-        width: double.infinity,
-      ),
-    );
-  }
-
   Widget _buildBody() {
     if (_blocks.isEmpty) {
       return GestureDetector(
@@ -664,29 +629,17 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
       );
     }
     final children = <Widget>[];
-    int? pendingBlank;
-    var anyEmitted = false;
+    var previousBlank = false;
     for (var i = 0; i < _blocks.length; i++) {
       final block = _blocks[i];
-      if (_active != i && block.raw.trim().isEmpty) {
-        pendingBlank ??= i;
-        continue;
-      }
-      if (anyEmitted) {
-        if (pendingBlank != null) {
-          children.add(_blankGap(pendingBlank));
-        } else {
-          // 块间距与详情页的 MarkdownView.blockSpacing 同一个值（B3）。
-          children.add(const SizedBox(height: MarkdownView.blockSpacing));
-        }
+      // 每个空行/空格行单独渲染一行高度，连续空行不再折叠（B11）。
+      final isBlank = _active != i && block.raw.trim().isEmpty;
+      if (children.isNotEmpty && !isBlank && !previousBlank) {
+        // 块间距与详情页的 MarkdownView.blockSpacing 同一个值（B3）。
+        children.add(const SizedBox(height: MarkdownView.blockSpacing));
       }
       children.add(_buildBlock(i));
-      anyEmitted = true;
-      pendingBlank = null;
-    }
-    if (!anyEmitted) {
-      // 整篇只有空白块（全空格/全空行）：保留第一个空白块的可点区域。
-      children.add(_buildBlock(0));
+      previousBlank = isBlank;
     }
     children.add(
       GestureDetector(

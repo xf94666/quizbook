@@ -79,7 +79,7 @@ class MarkdownView extends StatelessWidget {
 
     Widget bodyFor(String text) => MarkdownBody(
         data: text,
-        selectable: selectable,
+        selectable: false,
         softLineBreak: true,
         checkboxBuilder: onToggleTask == null
             ? null
@@ -218,36 +218,44 @@ class MarkdownView extends StatelessWidget {
         },
       );
 
-    final blocks = splitMarkdownBlocks(separateImageLines(data));
-    final hasImage = blocks.any((block) => block.type == 'image');
-    Widget content;
-    if (hasImage) {
-      final children = <Widget>[];
-      final buffer = StringBuffer();
-      void flush() {
-        final text = buffer.toString();
-        buffer.clear();
-        if (text.trim().isEmpty) return;
-        children.add(bodyFor(text));
+    final blocks = splitMarkdownBlocks(data);
+    final children = <Widget>[];
+    var previousBlank = false;
+    for (var i = 0; i < blocks.length; i++) {
+      final block = blocks[i];
+      final isBlank = block.raw.trim().isEmpty;
+      final Widget child;
+      if (isBlank) {
+        // 每个空行/空格行单独保留一行高度，连续空行不再折叠（B11）。
+        child = SizedBox(
+          key: ValueKey('markdown-blank:$i'),
+          height: markdownBlankLineHeight,
+          width: double.infinity,
+        );
+      } else if (block.type == 'image') {
+        child = _blockImage(block.raw) ?? bodyFor(block.raw);
+      } else if (isMarkerOnlyBlock(block)) {
+        // 只有标记没有正文：按对应样式留出空行高度，不显示残留标记字符。
+        child = SizedBox(
+          key: ValueKey('markdown-marker:$i'),
+          height: markerOnlyBlockHeight(block),
+          width: double.infinity,
+        );
+      } else {
+        child = bodyFor(block.raw);
       }
-
-      for (final block in blocks) {
-        final image = block.type == 'image' ? _blockImage(block.raw) : null;
-        if (image != null) {
-          flush();
-          children.add(image);
-        } else {
-          buffer.write(block.raw);
-          buffer.write('\n');
-        }
+      if (children.isNotEmpty && !isBlank && !previousBlank) {
+        children.add(const SizedBox(height: blockSpacing));
       }
-      flush();
-      content = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      );
-    } else {
-      content = bodyFor(data);
+      children.add(child);
+      previousBlank = isBlank;
+    }
+    Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    if (selectable) {
+      content = SelectionArea(child: content);
     }
     return Padding(padding: padding, child: content);
   }

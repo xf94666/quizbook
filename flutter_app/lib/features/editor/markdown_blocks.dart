@@ -34,6 +34,54 @@ bool isMarkdownBlockStart(List<String> lines, int index) {
   return false;
 }
 
+/// 渲染页里一个空行/空格行占用的高度（与正文 16px × 1.75 行高一致）。
+const double markdownBlankLineHeight = 28;
+
+/// 去掉块首的 Markdown 标记，只留下可见正文（用于判断是否只有标记）。
+String plainMarkdownContent(String type, String raw) {
+  if (type == 'task') return taskContent(raw);
+  if (type == 'heading') {
+    return raw.replaceFirst(RegExp(r'^\s{0,3}#{1,6}\s*'), '');
+  }
+  if (type == 'bullet') return raw.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
+  if (type == 'ordered') return raw.replaceFirst(RegExp(r'^\s*\d+\.\s+'), '');
+  if (type == 'quote') return raw.replaceFirst(RegExp(r'^\s{0,3}>\s?'), '');
+  return raw;
+}
+
+/// 只有标记没有正文的块（如 `# `、`## `、`- `、`1. `、`> `）。
+bool isMarkerOnlyBlock(MarkdownBlock block) {
+  if (block.isAtomic) return false;
+  if (block.type == 'paragraph' || block.type == 'task') return false;
+  if (block.raw.trim().isEmpty) return false;
+  return plainMarkdownContent(block.type, block.raw).trim().isEmpty;
+}
+
+/// 只有标记的块在渲染态按对应样式留出空行高度，不显示标记字符。
+double markerOnlyBlockHeight(MarkdownBlock block) {
+  if (block.type == 'heading') {
+    final level =
+        RegExp(r'^\s{0,3}(#{1,6})').firstMatch(block.raw)?.group(1)?.length ?? 1;
+    final size = switch (level) {
+      1 => 25.0,
+      2 => 21.0,
+      3 => 18.0,
+      4 => 16.0,
+      5 => 15.0,
+      _ => 14.0,
+    };
+    final height = switch (level) {
+      1 => 1.35,
+      2 => 1.4,
+      3 => 1.45,
+      _ => 1.5,
+    };
+    return size * height;
+  }
+  if (block.type == 'quote') return 16 * 1.65;
+  return markdownBlankLineHeight;
+}
+
 String parseBlockType(String raw) {
   final s = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   final lines = s.split('\n');
