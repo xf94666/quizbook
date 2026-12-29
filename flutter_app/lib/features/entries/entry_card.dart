@@ -14,6 +14,8 @@ class EntryCard extends StatelessWidget {
     required this.onDelete,
     required this.onPin,
     required this.onShare,
+    this.onCopy,
+    this.onShowHistory,
     this.onOpenExternal,
   });
 
@@ -23,6 +25,8 @@ class EntryCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onPin;
   final VoidCallback onShare;
+  final VoidCallback? onCopy;
+  final VoidCallback? onShowHistory;
   final VoidCallback? onOpenExternal;
 
   @override
@@ -84,15 +88,33 @@ class EntryCard extends StatelessWidget {
                     ),
                     EntryMoreMenu(
                       pinned: entry.pinned,
-                      showOpenExternal:
-                          entry.linkedFileIds.isNotEmpty &&
-                          onOpenExternal != null,
-                      onSelected: (value) {
-                        if (value == 'pin') onPin();
-                        if (value == 'edit') onEdit();
-                        if (value == 'share') onShare();
-                        if (value == 'open_external') onOpenExternal?.call();
-                        if (value == 'delete') onDelete();
+                      actions: entryMenuActions(
+                        page: EntryMenuPage.card,
+                        hasHistory: entry.history.isNotEmpty,
+                        hasLinkedFiles:
+                            entry.linkedFileIds.isNotEmpty &&
+                            onOpenExternal != null,
+                      ),
+                      onSelected: (action) {
+                        switch (action) {
+                          case EntryMenuAction.pin:
+                            onPin();
+                          case EntryMenuAction.edit:
+                            onEdit();
+                          case EntryMenuAction.share:
+                            onShare();
+                          case EntryMenuAction.copy:
+                            onCopy?.call();
+                          case EntryMenuAction.history:
+                            onShowHistory?.call();
+                          case EntryMenuAction.openExternal:
+                            onOpenExternal?.call();
+                          case EntryMenuAction.delete:
+                            onDelete();
+                          case EntryMenuAction.pickTemplate:
+                          case EntryMenuAction.saveTemplate:
+                            break;
+                        }
                       },
                     ),
                   ],

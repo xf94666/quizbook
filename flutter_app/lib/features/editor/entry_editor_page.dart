@@ -13,9 +13,11 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_template.dart';
+import '../../data/models/library_file.dart';
 import '../../data/models/picked_image.dart';
 import '../../data/storage/image_processor.dart';
 import '../../state/draft_store.dart';
+import '../../widgets/entry_history_sheet.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
 import 'edit_history.dart';
@@ -59,6 +61,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   late String _category;
   late List<String> _tags;
   late List<String> _linkedFileIds;
+  late bool _pinned;
   late final EditHistory _bodyHistory;
   final GlobalKey<LiveMarkdownEditorState> _liveEditorKey =
       GlobalKey<LiveMarkdownEditorState>();
@@ -99,6 +102,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     final templateTags = widget.entry?.tags ?? template?.tags;
     _tags = [...?templateTags];
     _linkedFileIds = [...?widget.entry?.linkedFileIds];
+    _pinned = widget.entry?.pinned ?? false;
     _titleController.addListener(_onTitleChanged);
     _bodyController.addListener(_onBodyChanged);
     if (template != null) {
@@ -308,6 +312,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             category: _category,
             tags: sortedTags,
             linkedFileIds: [..._linkedFileIds],
+            pinned: _pinned,
             updatedAt: now,
             history: history,
           )
@@ -318,6 +323,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             category: _category,
             tags: sortedTags,
             linkedFileIds: [..._linkedFileIds],
+            pinned: _pinned,
             createdAt: now,
             updatedAt: now,
             history: history,
@@ -369,6 +375,105 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('已存为模板「$name」')));
+  }
+
+  Entry? _latestSavedEntry() {
+    final id = widget.entry?.id;
+    if (id == null || !mounted) return null;
+    final entries = AppScope.of(context).entries;
+    for (final item in entries.all) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  Future<void> _togglePinned() async {
+    final latest = _latestSavedEntry();
+    if (latest == null) return;
+    final next = !latest.pinned;
+    await AppScope.of(context).entries.togglePinned(latest);
+    if (!mounted) return;
+    setState(() => _pinned = next);
+  }
+
+  void _showHistory() {
+    final target = _latestSavedEntry() ?? widget.entry;
+    if (target == null) return;
+    showEntryHistorySheet(context, target);
+  }
+
+  Future<void> _openExternal() async {
+    final target = _latestSavedEntry() ?? widget.entry;
+    if (target == null || target.linkedFileIds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('先保存关联资料，再用其他应用打开')),
+      );
+      return;
+    }
+    final files = AppScope.of(context).files;
+    LibraryFile? file;
+    for (final id in target.linkedFileIds) {
+      for (final item in files.files) {
+        if (item.id == id) {
+          file = item;
+          break;
+        }
+      }
+      if (file != null) break;
+    }
+    if (file == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')),
+        );
+      }
+      return;
+    }
+    try {
+      await files.open(file);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
+  Future<void> _deleteEntry() async {
+    final target = _latestSavedEntry() ?? widget.entry;
+    if (target == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除条目？'),
+        content: Text(
+          _dirty
+              ? '「${target.displayTitle}」会移入垃圾站，30 天内可以还原；当前未保存的修改也会丢失。'
+              : '「${target.displayTitle}」会移入垃圾站，30 天内可以还原。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await AppScope.of(context).entries.trashEntry(target.id);
+    await _clearDraft();
+    if (!mounted) return;
+    setState(() {
+      _dirty = false;
+      _leaving = true;
+    });
+    Navigator.of(context).pop();
   }
 
   void _share() {
@@ -1128,6 +1233,13 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   Widget build(BuildContext context) {
     final isPhone = MediaQuery.sizeOf(context).shortestSide < 600;
     final editing = _sourceMode || _liveEditing;
+    final isExisting = widget.entry != null;
+    final latest = _latestSavedEntry() ?? widget.entry;
+    final menuActions = entryMenuActions(
+      page: isExisting ? EntryMenuPage.editorExisting : EntryMenuPage.editorNew,
+      hasHistory: latest?.history.isNotEmpty ?? false,
+      hasLinkedFiles: latest?.linkedFileIds.isNotEmpty ?? false,
+    );
     return PopScope(
       canPop: !_dirty || _leaving,
       onPopInvokedWithResult: (didPop, result) {
@@ -1144,17 +1256,29 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           title: Text(widget.entry == null ? '新建条目' : '编辑条目'),
           actions: [
             EntryMoreMenu(
-              showPin: false,
-              showEdit: false,
-              showDelete: false,
-              showCopy: true,
-              showTemplatePick: widget.entry == null,
-              showTemplateSave: true,
-              onSelected: (value) {
-                if (value == 'pick') _pickTemplate();
-                if (value == 'save') _saveAsTemplate();
-                if (value == 'share') _share();
-                if (value == 'copy') _copyBody();
+              pinned: _pinned,
+              actions: menuActions,
+              onSelected: (action) {
+                switch (action) {
+                  case EntryMenuAction.pin:
+                    _togglePinned();
+                  case EntryMenuAction.share:
+                    _share();
+                  case EntryMenuAction.copy:
+                    _copyBody();
+                  case EntryMenuAction.history:
+                    _showHistory();
+                  case EntryMenuAction.openExternal:
+                    _openExternal();
+                  case EntryMenuAction.pickTemplate:
+                    _pickTemplate();
+                  case EntryMenuAction.saveTemplate:
+                    _saveAsTemplate();
+                  case EntryMenuAction.delete:
+                    _deleteEntry();
+                  case EntryMenuAction.edit:
+                    break;
+                }
               },
             ),
             TextButton.icon(
