@@ -24,6 +24,7 @@
 | Android release 构建 | `flutter build apk --release --target-platform android-x64` | 成功，x86_64 release 签名包，约 25.04 MB |
 | 模拟器安装升级 | `flutter_app/scripts/install_android.ps1`（指定模拟器） | `INSTALL OK`；从 8.5.1 覆盖安装保留原有 6 条演示数据，包版本 `8.6.0 (80600)`，启动无 FATAL/ANR |
 | 真实点击验收 | 见下方截图 | #19、#23、#24、#25、#26 主路径全部通过 |
+| 服务端回归 | 保留的 13 个 `tests/*-test.mjs` | 13/13 退出码 0（含账号、安全、反馈、同步、桌面更新等） |
 
 测试环境：本机 Android 13（API 33）x86_64 模拟器，1080×2400 / density 420（竖屏 411×914dp，横屏宽 914dp 触发宽屏目录栏）。它是模拟器证据，不等同于小米平板/真机验收。
 
@@ -112,7 +113,7 @@
 ## 八、B22 与旧代码清理的验证边界
 
 - B22（Windows 最小窗口 + 顶部菜单栏）本轮由 `flutter test --no-pub` 中的桌面菜单 widget 测试覆盖，未在本轮重新打 Windows release 包并启动实点；原 `fix/b22-desktop-shell` 分支记录已有 Windows Release 实机验收。合并后仍需在 Windows 桌面版确认一次菜单栏与 900×600 最小窗口。
-- `chore/remove-legacy-web` 删除旧 WebView/旧前端代码后，本轮未重新完整跑 `tests/*.mjs` 服务端回归；合并前由 PR 的 `verify` CI 覆盖。
+- `chore/remove-legacy-web` 删除旧 WebView/旧前端代码后，当前保留的 13 个 `tests/*-test.mjs` 服务端回归脚本全部退出码 0（账号密码、管理后台、auth-center 后端/前端守卫/测试、OAuth、桌面更新、反馈与反馈 CLI、健康检查、安全、shadow-auth、同步），未发现旧代码清理导致的服务端回归。
 
 ## 九、本轮观察到但未修的问题
 

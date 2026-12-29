@@ -57,8 +57,8 @@
 ## 本轮修复（PR #55，已合并）
 
 - 合入分支：`feat/p1-batch`（#23–#26）、`fix/update-about-entry`（#19）、`fix/b22-desktop-shell`（B22 首版）、`chore/remove-legacy-web`（旧 WebView/旧前端清理）；两处状态/详情文档冲突已人工合并。
-- 验收：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 199 通过、5 跳过；Android 13 x86_64 模拟器用正式签名 release 包真实点验 #19/#23–#26 并留 16 张截图，详见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。
-- 未验证：B22 合并后未重新打 Windows 包实点（有桌面菜单 widget 测试）；旧 WebView 代码删除后的 `tests/*.mjs` 由 PR CI `verify` 覆盖；小米平板/真机仍欠点验。
+- 验收：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 199 通过、5 跳过；保留的 13 个服务端 `tests/*-test.mjs` 全部通过；Android 13 x86_64 模拟器用正式签名 release 包真实点验 #19/#23–#26 并留 16 张截图，详见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。
+- 未验证：B22 合并后未重新打 Windows 包实点（有桌面菜单 widget 测试）；小米平板/真机仍欠点验。
 - 未合旧文档分支：`docs/toc-menu-analysis`、`docs/feedback-status-20261229`（旧 PR #51），内容已被状态总表和本表取代。
 - 未改：运行日志倒序（#20）、非 Markdown 导入空正文提示（#21）、备份目录/卸载说明（#22）；均已写入本表和 `feedback-details.md` 待后续确认。
 - 本轮观察未修：#19 检查更新失败卡片直接显示 `ClientException ... SocketException` 原始异常文本，建议后续改为简短中文提示。
