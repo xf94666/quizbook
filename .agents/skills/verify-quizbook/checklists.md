@@ -146,7 +146,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-31 | 详情页任务勾选框可点击并按出现顺序写回正文；`MarkdownView` 不传 `onToggleTask` 时仍是只读图标 | `test/markdown_view_test.dart`、`test/widget_test.dart`（详情页可点击任务勾选框并写回正文） | Flutter/渲染 | 2026-12-27 P0 反馈（查看页不能点按钮） |
 | S-32 | 即时渲染里按 Ctrl+A 交给宿主切原文模式并全选整篇（不是只选当前块） | `test/editor_focus_test.dart`、`test/widget_test.dart`（编辑页即时渲染按 Ctrl+A 切到原文并全选） | Flutter/编辑器 | 2026-12-27 P0 反馈（Ctrl+A 只选一行） |
 | S-33 | 日历概览可按分类/标签筛选，本月统计与当天列表同步过滤，「全部」可清空筛选 | `test/widget_test.dart`（日历概览可按分类筛选） | Flutter/日历 | 2026-12-27 P0 反馈（概览可过滤） |
-| S-34 | 从详情页进入编辑页按正文滚动比例恢复位置（不从顶部开始）；手机编辑页（最短边 `<600`）标题信息胶囊默认收起可切换，输入时隐藏统计栏只留工具栏且工具栏左端有撤销/重做；平板保持原样 | `test/widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…） | Flutter/编辑器 | 2026-12-29 B13/B14/B16 |
+| S-34 | 从详情页进入编辑页按正文块锚点恢复位置（图文混排/不同块高不偏、不从顶部开始，拿不到块锚点时旧比例兜底）；详情页可折叠 Markdown 目录默认收起、无标题不显示、点击跳转并收起；详情页/编辑页更多菜单「复制全文」复制正文原文（编辑页取实时内容），空正文给提示不写剪贴板；手机编辑页（最短边 `<600`）标题信息胶囊默认收起可切换，输入时隐藏统计栏只留工具栏且工具栏左端有撤销/重做；平板保持原样 | `test/widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、详情页可折叠目录…、详情页/编辑页更多菜单一键复制…）、`test/live_markdown_editor_test.dart`（按正文块锚点定位…）、`test/markdown_blocks_test.dart`（extractHeadings…) | Flutter/编辑器 | 2026-12-29 B13/B14/B16，追加 B13 块锚点与 B17/B19 |
 
 ## 4. 新问题回写规则（验证中发现的问题必须沉淀）
 

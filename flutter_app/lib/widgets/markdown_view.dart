@@ -56,6 +56,7 @@ class MarkdownView extends StatelessWidget {
     this.selectable = true,
     this.resolveLocalImage,
     this.onToggleTask,
+    this.blockKeys,
   });
 
   /// 块与块之间的间距。详情页整篇渲染与编辑页逐块渲染共用这一个值（B3）。
@@ -68,6 +69,10 @@ class MarkdownView extends StatelessWidget {
   /// 任务列表勾选框被点时回调（下标按任务项在正文中出现的顺序，从 0 开始）；
   /// 为空时保持只读的静态图标。
   final void Function(int index, bool checked)? onToggleTask;
+
+  /// 按块下标绑定的 GlobalKey：供详情页拿到每个块的 RenderBox 做锚点定位
+  /// 与目录跳转（B13/B17）。只外包一层 KeyedSubtree，不影响内部 key。
+  final Map<int, GlobalKey>? blockKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +252,10 @@ class MarkdownView extends StatelessWidget {
       if (children.isNotEmpty && !isBlank && !previousBlank) {
         children.add(const SizedBox(height: blockSpacing));
       }
-      children.add(child);
+      final blockKey = blockKeys?[i];
+      children.add(
+        blockKey != null ? KeyedSubtree(key: blockKey, child: child) : child,
+      );
       previousBlank = isBlank;
     }
     Widget content = Column(

@@ -16,6 +16,76 @@ class MarkdownBlock {
       MarkdownBlock(raw: raw, type: parseBlockType(raw));
 }
 
+/// 从详情页预览恢复编辑页滚动位置时的正文块锚点（B13）。
+class MarkdownScrollAnchor {
+  const MarkdownScrollAnchor({
+    required this.blockIndex,
+    required this.blockRaw,
+    this.blockOffset = 0,
+  });
+
+  /// splitMarkdownBlocks 的下标。
+  final int blockIndex;
+
+  /// 该块原文，草稿改写后用于兜底匹配。
+  final String blockRaw;
+
+  /// 0..1，视口顶部落在该块内的比例。
+  final double blockOffset;
+}
+
+/// 大纲目录里的一个标题条目（B17）。
+class MarkdownHeading {
+  const MarkdownHeading({
+    required this.blockIndex,
+    required this.level,
+    required this.text,
+  });
+
+  final int blockIndex;
+  final int level;
+  final String text;
+}
+
+/// 提取正文中的 Markdown 标题，生成可折叠大纲目录（B17）。
+/// [MarkdownHeading.blockIndex] 与 splitMarkdownBlocks 的下标对齐。
+List<MarkdownHeading> extractHeadings(String source) {
+  final blocks = splitMarkdownBlocks(source);
+  final headings = <MarkdownHeading>[];
+  final headingRe = RegExp(r'^ {0,3}(#{1,6})\s+(.*)$');
+  for (var i = 0; i < blocks.length; i++) {
+    final block = blocks[i];
+    if (block.type != 'heading') continue;
+    final match = headingRe.firstMatch(block.raw);
+    if (match == null) continue;
+    final level = match.group(1)!.length;
+    final text = _cleanHeadingText(match.group(2) ?? '');
+    headings.add(MarkdownHeading(blockIndex: i, level: level, text: text));
+  }
+  return headings;
+}
+
+/// 清洗标题里的行内标记：图片取 alt、链接取文本，去掉加粗/斜体/代码/删除线/尾部 #。
+String _cleanHeadingText(String raw) {
+  var text = raw;
+  text = text.replaceAllMapped(
+    RegExp(r'!\[([^\]]*)\]\([^)]*\)'),
+    (match) => match.group(1) ?? '',
+  );
+  text = text.replaceAllMapped(
+    RegExp(r'\[([^\]]*)\]\([^)]*\)'),
+    (match) => match.group(1) ?? '',
+  );
+  text = text
+      .replaceAll('**', '')
+      .replaceAll('__', '')
+      .replaceAll('~~', '')
+      .replaceAll('`', '')
+      .replaceAll('*', '');
+  text = text.replaceAll(RegExp(r'\s*#+\s*$'), '');
+  return text.trim();
+}
+
 bool isMarkdownBlockStart(List<String> lines, int index) {
   final line = lines[index];
   if (line.trim().isEmpty) return true;

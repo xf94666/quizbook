@@ -179,4 +179,33 @@ void main() {
     expect(toggleTaskAtIndex(source, 3, true), isNull);
     expect(toggleTaskAtIndex('- 普通列表', 0, true), isNull);
   });
+
+  test('extractHeadings 提取多级标题并清洗行内标记（B17）', () {
+    const source =
+        '# 一级标题\n\n正文\n\n'
+        '## **加粗** 与 [链接](https://example.com)\n\n'
+        '```\n# 代码里的井号\n```\n\n'
+        '> # 引用里的井号\n\n'
+        '### `代码` ~~删除~~ ##\n\n'
+        '# ';
+    final blocks = splitMarkdownBlocks(source);
+    final headings = extractHeadings(source);
+    expect(headings.map((h) => h.level).toList(), [1, 2, 3, 1]);
+    expect(
+      headings.map((h) => h.text).toList(),
+      ['一级标题', '加粗 与 链接', '代码 删除', ''],
+    );
+    for (final heading in headings) {
+      expect(blocks[heading.blockIndex].type, 'heading');
+      expect(
+        blocks[heading.blockIndex].raw,
+        startsWith('${'#' * heading.level} '),
+      );
+    }
+    expect(
+      extractHeadings('只有正文\n\n> 引用里的 # 号\n\n```\n# 代码\n```'),
+      isEmpty,
+    );
+    expect(extractHeadings(''), isEmpty);
+  });
 }

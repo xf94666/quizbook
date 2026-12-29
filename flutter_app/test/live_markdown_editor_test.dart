@@ -429,6 +429,51 @@ void main() {
     );
   });
 
+  testWidgets('按正文块锚点定位到目标块与块内比例（B13）', (tester) async {
+    final parts = <String>[
+      '# 开头标题',
+      for (var i = 0; i < 10; i++) '开头段落 $i',
+      '```\n${List.generate(14, (i) => '代码行 $i').join('\n')}\n```',
+      for (var i = 0; i < 26; i++) '中间段落 $i',
+      '目标段落',
+      for (var i = 0; i < 20; i++) '结尾段落 $i',
+    ];
+    final body = parts.join('\n\n');
+    final blocks = splitMarkdownBlocks(body);
+    final targetIndex = blocks.indexWhere((block) => block.raw == '目标段落');
+    expect(targetIndex, greaterThan(0));
+    final controller = TextEditingController(text: body);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            initialScrollAnchor: MarkdownScrollAnchor(
+              blockIndex: targetIndex,
+              blockRaw: '目标段落',
+              blockOffset: 0.25,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final target = find.byWidgetPredicate(
+      (widget) => widget is MarkdownView && widget.data == '目标段落',
+    );
+    expect(target, findsOneWidget);
+    final targetTop = tester.getTopLeft(target).dy;
+    final targetHeight = tester.getSize(target).height;
+    final viewportTop = tester.getTopLeft(find.byType(LiveMarkdownEditor)).dy;
+    expect(
+      targetTop,
+      closeTo(viewportTop - targetHeight * 0.25, 1.5),
+      reason: '目标块应按块内比例对齐到编辑页视口顶部，不受前面长代码块高度影响',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('回车后只有空格的行保留空格', (tester) async {
     final controller = TextEditingController(text: '第一行');
     addTearDown(controller.dispose);
