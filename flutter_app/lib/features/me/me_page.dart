@@ -406,17 +406,9 @@ class MePage extends StatelessWidget {
                         _InfoRow(
                           icon: Icons.auto_stories_outlined,
                           title: '拾笺',
-                          value: updates.currentVersion,
-                        ),
-                        const Divider(height: 1, indent: 44),
-                        _InfoRow(
-                          icon: Icons.system_update_alt,
-                          title: '检查更新',
                           value: updates.hasUpdate
-                              ? '有新版本 ${updates.latest!.version}'
-                              : updates.latest == null
-                              ? '检查'
-                              : '已是最新',
+                              ? '${updates.currentVersion} · 有新版本'
+                              : updates.currentVersion,
                           valueColor: updates.hasUpdate
                               ? AppColors.accentDeep
                               : null,

@@ -88,15 +88,14 @@ class _UpdatePageState extends State<UpdatePage> {
                         icon: const Icon(Icons.refresh, size: 18),
                         label: const Text('重新检查'),
                       ),
-                      const SizedBox(width: 10),
-                      if (update.latest?.pageUrl.isNotEmpty == true)
-                        TextButton(
-                          onPressed: () => launchUrl(
-                            Uri.parse(update.latest!.pageUrl),
-                            mode: LaunchMode.externalApplication,
-                          ),
-                          child: const Text('在浏览器查看'),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => launchUrl(
+                          Uri.parse(update.releasePageUrl),
+                          mode: LaunchMode.externalApplication,
                         ),
+                        child: const Text('在浏览器查看'),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 22),
