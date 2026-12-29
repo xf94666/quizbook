@@ -24,6 +24,9 @@ class EntriesPage extends StatefulWidget {
   /// 桌面快捷键 Ctrl+F 请求打开并聚焦搜索框。
   static final ValueNotifier<int> focusSearchRequest = ValueNotifier<int>(0);
 
+  /// 桌面菜单「文件 → 导入文件」请求打开文件选择器。
+  static final ValueNotifier<int> importFileRequest = ValueNotifier<int>(0);
+
   @override
   State<EntriesPage> createState() => _EntriesPageState();
 }
@@ -40,11 +43,13 @@ class _EntriesPageState extends State<EntriesPage> {
   void initState() {
     super.initState();
     EntriesPage.focusSearchRequest.addListener(_onFocusSearchRequest);
+    EntriesPage.importFileRequest.addListener(_onImportFileRequest);
   }
 
   @override
   void dispose() {
     EntriesPage.focusSearchRequest.removeListener(_onFocusSearchRequest);
+    EntriesPage.importFileRequest.removeListener(_onImportFileRequest);
     _searchController.dispose();
     super.dispose();
   }
@@ -52,6 +57,11 @@ class _EntriesPageState extends State<EntriesPage> {
   void _onFocusSearchRequest() {
     if (!mounted) return;
     if (!_searchOpen) setState(() => _searchOpen = true);
+  }
+
+  void _onImportFileRequest() {
+    if (!mounted) return;
+    _pickFiles();
   }
 
   void _openEditor([Entry? entry]) {

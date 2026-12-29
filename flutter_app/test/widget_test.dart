@@ -1739,10 +1739,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('B22 桌面宽屏显示左侧导航栏，手机窄屏保持底部导航', (tester) async {
+  testWidgets('B22 桌面宽屏显示左侧导航栏和顶部菜单栏，手机窄屏保持底部导航', (tester) async {
     useViewport(tester, const Size(1280, 800));
     final repository = _FakeRepository();
     await _pumpShijianApp(tester, repository);
+    expect(find.byKey(const ValueKey('desktop-menu-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-menu-file')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-menu-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-menu-view')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-menu-help')), findsOneWidget);
     expect(find.byKey(const ValueKey('shell-nav-0')), findsOneWidget);
     expect(find.byKey(const ValueKey('shell-nav-1')), findsOneWidget);
     expect(find.text('Ctrl+N 新建'), findsOneWidget);
@@ -1757,10 +1762,95 @@ void main() {
     expect(find.text('我的'), findsWidgets);
   });
 
-  testWidgets('B22 手机窄屏不出现桌面侧栏', (tester) async {
+  testWidgets('B22 桌面顶部菜单栏：新建、搜索、切页、字号与帮助页可用', (tester) async {
+    useViewport(tester, const Size(1280, 800));
+    final repository = _FakeRepository();
+    await _pumpShijianApp(tester, repository);
+
+    // 文件 → 新建条目
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-file')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-menu-import')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-new')));
+    await tester.pumpAndSettle();
+    expect(find.text('新建条目'), findsWidgets);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    // 视图 → 日历
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-tab-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('日历'), findsWidgets);
+
+    // 编辑 → 查找（自动回到条目页并打开搜索框）
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-edit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-find')));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索标题、正文、分类或标签'), findsOneWidget);
+
+    // 视图 → 阅读字号 → 大号，并检查勾选状态
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-font-scale')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-font-1.15')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-font-scale')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-menu-font-1.15')),
+        matching: find.byIcon(Icons.check),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-menu-font-1.00')),
+        matching: find.byIcon(Icons.check),
+      ),
+      findsNothing,
+    );
+    await tester.tapAt(const Offset(600, 500));
+    await tester.pumpAndSettle();
+
+    // 帮助 → 检查更新
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-help')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-update')));
+    await tester.pumpAndSettle();
+    expect(find.text('检查更新'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    // 帮助 → 运行日志
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-help')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-logs')));
+    await tester.pumpAndSettle();
+    expect(find.text('运行日志'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    // 帮助 → 关于拾笺（切到我的页）
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-help')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktop-menu-about')));
+    await tester.pumpAndSettle();
+    expect(find.text('外观'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('B22 手机窄屏不出现桌面侧栏和顶部菜单栏', (tester) async {
     useViewport(tester, const Size(390, 844));
     final repository = _FakeRepository();
     await _pumpShijianApp(tester, repository);
+    expect(find.byKey(const ValueKey('desktop-menu-bar')), findsNothing);
     expect(find.byKey(const ValueKey('shell-nav-0')), findsNothing);
     expect(find.text('Ctrl+N 新建'), findsNothing);
     expect(find.bySemanticsLabel('条目'), findsWidgets);

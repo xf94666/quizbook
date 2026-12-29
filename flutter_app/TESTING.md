@@ -88,7 +88,7 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 | 账号/同步 API | 地址归一化、登录、错误文案、同步检查 | `api_client_test.dart`、`session_controller_test.dart` | 网络用 mock；真实登录用 `integration_test/login_smoke_test.dart` |
 | 局域网/待导入 | 接收确认、文件落盘、缓存列出/删除 | `lan_controller_test.dart`、`inbox_controller_test.dart` | |
 | 更新检查 | 版本比较、Release 资产选择、同版本不提示 | `update_controller_test.dart` | |
-| 应用启动/导航 | 首屏、底部三栏、编辑页流程、撤销操作 | `widget_test.dart`、`integration_test/windows_start_test.dart` | |
+| 应用启动/导航 | 首屏、底部三栏、编辑页流程、撤销操作；桌面宽屏顶部菜单栏（文件/编辑/视图/帮助）与手机窄屏隐藏菜单栏 | `widget_test.dart`、`integration_test/windows_start_test.dart` | B22 首版：桌面菜单栏仅宽屏桌面显示 |
 | Windows 安装器/更新 | 优先选择 Setup 安装器、静默覆盖当前目录、保留数据 | `update_controller_test.dart`、`scripts/build_windows_installer.ps1` | Setup 编译与静默安装需实际执行脚本验证 |
 | Android 构建产物 | 默认只出 arm64-v8a 手机包；模拟器另出 x86_64 | `scripts/verify.ps1 -BuildApk/-BuildEmulator` | 校验只含目标 ABI 的 `libflutter/libapp/libsqlite3` |
 
