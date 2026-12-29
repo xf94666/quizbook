@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
+import 'package:shijian/features/editor/entry_editor_page.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
 import 'package:shijian/state/draft_store.dart';
@@ -805,6 +806,164 @@ void main() {
     expect(find.text('主题测试'), findsOneWidget);
     final card = tester.element(find.text('主题测试'));
     expect(Theme.of(card).scaffoldBackgroundColor, AppPalette.dark.paper);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('手机编辑页：标题信息默认收起可展开，输入时只保留工具栏并带撤销重做（B14/B16）', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 28, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-phone',
+        title: '布局测试',
+        body: '第一段\n\n第二段',
+        category: '学习',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('布局测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // B16：手机默认收起胶囊行，只显示标题 + 摘要；可展开回三枚胶囊。
+    Finder inEditor(Finder finder) => find.descendant(
+      of: find.byType(EntryEditorPage),
+      matching: finder,
+    );
+    expect(inEditor(find.text('标签')), findsNothing);
+    expect(inEditor(find.text('关联资料')), findsNothing);
+    expect(inEditor(find.text('学习 · 标签 0 · 资料 0')), findsOneWidget);
+    expect(inEditor(find.byTooltip('展开标题信息')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('header-toggle')));
+    await tester.pump();
+    expect(inEditor(find.text('学习')), findsOneWidget);
+    expect(inEditor(find.text('标签')), findsOneWidget);
+    expect(inEditor(find.text('关联资料')), findsOneWidget);
+
+    // B14：未输入时显示统计栏；点进正文块开始编辑后统计栏隐藏，只剩工具栏，
+    // 撤销/重做搬进工具栏左端。
+    expect(find.text('即时渲染'), findsOneWidget);
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('即时渲染'), findsNothing);
+    expect(find.byTooltip('撤销'), findsOneWidget);
+    expect(find.byTooltip('重做'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('从预览滑到中间进入编辑，编辑页不再回到顶部（B13）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 28, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-scroll',
+        title: '滚动记忆测试',
+        body: List.generate(60, (i) => '第 $i 段正文内容').join('\n\n'),
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('滚动记忆测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    final detailPosition = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(detailPosition.pixels, greaterThan(0));
+
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    final editorScrollable = find.descendant(
+      of: find.byType(LiveMarkdownEditor),
+      matching: find.byType(Scrollable),
+    );
+    expect(editorScrollable, findsOneWidget);
+    final editorPosition = tester
+        .state<ScrollableState>(editorScrollable)
+        .position;
+    expect(
+      editorPosition.pixels,
+      greaterThan(0),
+      reason: '编辑页应按预览的正文滚动比例定位，而不是从顶部开始',
+    );
+    expect(find.byType(LiveMarkdownEditor), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     entries.dispose();
     settings.dispose();

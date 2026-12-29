@@ -25,10 +25,18 @@ import '../share/share_page.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
 class EntryEditorPage extends StatefulWidget {
-  const EntryEditorPage({super.key, this.entry, this.template});
+  const EntryEditorPage({
+    super.key,
+    this.entry,
+    this.template,
+    this.initialScrollFraction = 0,
+  });
 
   final Entry? entry;
   final EntryTemplate? template;
+
+  /// 从详情页进入编辑时带上正文滚动比例，编辑页首次打开按比例定位（B13）。
+  final double initialScrollFraction;
 
   @override
   State<EntryEditorPage> createState() => _EntryEditorPageState();
@@ -49,6 +57,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
 
   bool _sourceMode = false;
   bool _liveEditing = false;
+  /// 标题下方的分类/标签/资料胶囊是否收起；为空时按屏幕宽度决定（手机默认收起，B16）。
+  bool? _headerCollapsed;
   bool _dirty = false;
   bool _saving = false;
   bool _draftRestored = false;
@@ -57,6 +67,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   bool _applyingHistory = false;
   bool _lastCanUndo = false;
   bool _lastCanRedo = false;
+  bool _scrollFractionConsumed = false;
   bool _selectionHintShown = false;
   Timer? _draftTimer;
 
@@ -88,6 +99,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
     }
+    // 初始滚动位置只在第一次进页面（即时渲染）时用一次，之后切换原文/渲染不再回跳。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollFractionConsumed = true;
+    });
   }
 
   @override
@@ -789,58 +804,106 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     });
   }
 
-  Widget _buildHeader() {
+  bool get _hasHeaderMeta =>
+      _category.isNotEmpty || _tags.isNotEmpty || _linkedFileIds.isNotEmpty;
+
+  String get _headerSummary {
+    final category = _category.isEmpty ? '未分类' : _category;
+    return '$category · 标签 ${_tags.length} · 资料 ${_linkedFileIds.length}';
+  }
+
+  Widget _buildHeader(bool isPhone) {
+    final collapsed = _headerCollapsed ?? isPhone;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _titleController,
-            maxLength: 80,
-            style: TextStyle(
-              fontSize: 24,
-              height: 1.3,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-            ),
-            decoration: const InputDecoration(
-              hintText: '标题',
-              counterText: '',
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
+          Row(
             children: [
-              _EditorPill(
-                label: _category.isEmpty ? '分类' : _category,
-                selected: _category.isNotEmpty,
-                icon: Icons.folder_outlined,
-                onTap: _pickCategory,
+              Expanded(
+                child: TextField(
+                  controller: _titleController,
+                  maxLength: 80,
+                  style: TextStyle(
+                    fontSize: 24,
+                    height: 1.3,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: '标题',
+                    counterText: '',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
               ),
-              _EditorPill(
-                label: _tags.isEmpty ? '标签' : '标签 ${_tags.length}',
-                selected: _tags.isNotEmpty,
-                icon: Icons.local_offer_outlined,
-                onTap: _pickTags,
-              ),
-              _EditorPill(
-                label: _linkedFileIds.isEmpty
-                    ? '关联资料'
-                    : '资料 ${_linkedFileIds.length}',
-                selected: _linkedFileIds.isNotEmpty,
-                icon: Icons.attach_file,
-                onTap: _pickLinkedFiles,
+              IconButton(
+                key: const ValueKey('header-toggle'),
+                tooltip: collapsed ? '展开标题信息' : '收起标题信息',
+                onPressed: () => setState(() => _headerCollapsed = !collapsed),
+                icon: Icon(
+                  collapsed ? Icons.expand_more : Icons.expand_less,
+                  size: 20,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                visualDensity: VisualDensity.compact,
+                color: AppColors.muted,
               ),
             ],
           ),
+          if (!collapsed) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  _EditorPill(
+                    label: _category.isEmpty ? '分类' : _category,
+                    selected: _category.isNotEmpty,
+                    icon: Icons.folder_outlined,
+                    onTap: _pickCategory,
+                  ),
+                  _EditorPill(
+                    label: _tags.isEmpty ? '标签' : '标签 ${_tags.length}',
+                    selected: _tags.isNotEmpty,
+                    icon: Icons.local_offer_outlined,
+                    onTap: _pickTags,
+                  ),
+                  _EditorPill(
+                    label: _linkedFileIds.isEmpty
+                        ? '关联资料'
+                        : '资料 ${_linkedFileIds.length}',
+                    selected: _linkedFileIds.isNotEmpty,
+                    icon: Icons.attach_file,
+                    onTap: _pickLinkedFiles,
+                  ),
+                ],
+              ),
+            ),
+          ] else if (_hasHeaderMeta) ...[
+            const SizedBox(height: 2),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _headerCollapsed = false),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 2, right: 8),
+                child: Text(
+                  _headerSummary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           const Divider(height: 1),
         ],
@@ -941,11 +1004,41 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     return LiveMarkdownEditor(
       key: _liveEditorKey,
       controller: _bodyController,
+      initialScrollFraction: _scrollFractionConsumed
+          ? 0
+          : widget.initialScrollFraction,
       onActiveEditorChanged: _onLiveActiveChanged,
       resolveLocalImage: files.localFile,
       onBeforeStructureChange: _bodyHistory.breakCoalescing,
       onSelectAll: _selectAllBody,
       onSelectRange: _selectBodyRange,
+    );
+  }
+
+  /// 手机端编辑时工具栏左端的撤销/重做按钮（取代独立的一行统计栏，B14）。
+  Widget _buildToolbarHistory() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: '撤销',
+          onPressed: _bodyHistory.canUndo ? _undo : null,
+          icon: const Icon(Icons.undo, size: 18),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 36, height: 46),
+          visualDensity: VisualDensity.compact,
+          color: AppColors.ink2,
+        ),
+        IconButton(
+          tooltip: '重做',
+          onPressed: _bodyHistory.canRedo ? _redo : null,
+          icon: const Icon(Icons.redo, size: 18),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 36, height: 46),
+          visualDensity: VisualDensity.compact,
+          color: AppColors.ink2,
+        ),
+      ],
     );
   }
 
@@ -994,6 +1087,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isPhone = MediaQuery.sizeOf(context).shortestSide < 600;
+    final editing = _sourceMode || _liveEditing;
     return PopScope(
       canPop: !_dirty || _leaving,
       onPopInvokedWithResult: (didPop, result) {
@@ -1087,14 +1182,16 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
               Expanded(
                 child: Column(
                   children: [
-                    _buildHeader(),
+                    _buildHeader(isPhone),
                     Expanded(child: _buildBody()),
-                    _buildCountRow(),
+                    // 手机端输入时只留工具栏，文字统计/模式栏让出键盘上方空间（B14）。
+                    if (!(isPhone && editing)) _buildCountRow(),
                   ],
                 ),
               ),
-              if (_sourceMode || _liveEditing)
+              if (editing)
                 MarkdownToolbar(
+                  leading: isPhone ? _buildToolbarHistory() : null,
                   controller: _sourceMode
                       ? _bodyController
                       : _activeBodyController,

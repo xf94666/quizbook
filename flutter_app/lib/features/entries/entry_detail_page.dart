@@ -23,6 +23,15 @@ class EntryDetailPage extends StatefulWidget {
 
 class _EntryDetailPageState extends State<EntryDetailPage> {
   bool _raw = false;
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _listKey = GlobalKey();
+  final GlobalKey _bodyKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +58,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           entry: entry,
           raw: _raw,
           onToggleRaw: () => setState(() => _raw = !_raw),
+          scrollController: _scrollController,
+          listKey: _listKey,
+          bodyKey: _bodyKey,
         );
       },
     );
@@ -60,11 +72,50 @@ class _DetailBody extends StatelessWidget {
     required this.entry,
     required this.raw,
     required this.onToggleRaw,
+    required this.scrollController,
+    required this.listKey,
+    required this.bodyKey,
   });
 
   final Entry entry;
   final bool raw;
   final VoidCallback onToggleRaw;
+  final ScrollController scrollController;
+  final GlobalKey listKey;
+  final GlobalKey bodyKey;
+
+  /// 正文区已滚动比例（0–1）：用于从预览进入编辑时恢复滚动位置（B13）。
+  double _contentScrollFraction() {
+    if (!scrollController.hasClients) return 0;
+    final position = scrollController.position;
+    if (position.maxScrollExtent <= 0) return 0;
+    final bodyBox = bodyKey.currentContext?.findRenderObject() as RenderBox?;
+    final listBox = listKey.currentContext?.findRenderObject() as RenderBox?;
+    if (bodyBox == null || listBox == null || !bodyBox.hasSize || !listBox.hasSize) {
+      return (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
+    }
+    final bodyTop =
+        position.pixels +
+        bodyBox.localToGlobal(Offset.zero).dy -
+        listBox.localToGlobal(Offset.zero).dy;
+    final visibleInBody = position.pixels - bodyTop;
+    if (visibleInBody <= 0) return 0;
+    final span = bodyBox.size.height - listBox.size.height;
+    if (span <= 0) return 0;
+    return (visibleInBody / span).clamp(0.0, 1.0);
+  }
+
+  void _openEditor(BuildContext context) {
+    final fraction = _contentScrollFraction();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryEditorPage(
+          entry: entry,
+          initialScrollFraction: fraction,
+        ),
+      ),
+    );
+  }
 
   Future<void> _saveCategory(BuildContext context, String category) async {
     final entries = AppScope.of(context).entries;
@@ -241,11 +292,7 @@ class _DetailBody extends StatelessWidget {
       floatingActionButton: FloatingActionButton(
         heroTag: 'entry-detail-edit',
         tooltip: '编辑',
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => EntryEditorPage(entry: entry),
-          ),
-        ),
+        onPressed: () => _openEditor(context),
         child: const Icon(Icons.edit_outlined, size: 22),
       ),
       appBar: AppBar(
@@ -266,13 +313,7 @@ class _DetailBody extends StatelessWidget {
             showHistory: entry.history.isNotEmpty,
             onSelected: (value) {
               if (value == 'pin') _togglePin(context);
-              if (value == 'edit') {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => EntryEditorPage(entry: entry),
-                  ),
-                );
-              }
+              if (value == 'edit') _openEditor(context);
               if (value == 'share') _share(context);
               if (value == 'history') _showHistory(context);
               if (value == 'delete') _delete(context);
@@ -284,6 +325,8 @@ class _DetailBody extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
+            key: listKey,
+            controller: scrollController,
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
             children: [
               Wrap(
@@ -435,20 +478,26 @@ class _DetailBody extends StatelessWidget {
                   ),
                 )
               else if (raw)
-                SelectableText(
-                  entry.body,
-                  style: TextStyle(
-                    fontSize: 16,
-                    height: 1.75,
-                    color: AppColors.ink,
+                KeyedSubtree(
+                  key: bodyKey,
+                  child: SelectableText(
+                    entry.body,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.75,
+                      color: AppColors.ink,
+                    ),
                   ),
                 )
               else
-                MarkdownView(
-                  data: entry.body,
-                  resolveLocalImage: files.localFile,
-                  onToggleTask: (index, checked) =>
-                      _toggleTask(context, index, checked),
+                KeyedSubtree(
+                  key: bodyKey,
+                  child: MarkdownView(
+                    data: entry.body,
+                    resolveLocalImage: files.localFile,
+                    onToggleTask: (index, checked) =>
+                        _toggleTask(context, index, checked),
+                  ),
                 ),
               if (entry.tags.isNotEmpty) ...[
                 const SizedBox(height: 22),

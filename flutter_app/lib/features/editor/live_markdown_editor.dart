@@ -24,9 +24,12 @@ class LiveMarkdownEditor extends StatefulWidget {
     this.onBeforeStructureChange,
     this.onSelectAll,
     this.onSelectRange,
+    this.initialScrollFraction = 0,
   });
 
   final TextEditingController controller;
+  /// 从详情页进入编辑时，按正文滚动比例恢复滚动位置（0–1；0 表示从顶部开始）。
+  final double initialScrollFraction;
   final ActiveEditorChanged? onActiveEditorChanged;
   final LocalImageResolver? resolveLocalImage;
   final VoidCallback? onBeforeStructureChange;
@@ -44,13 +47,18 @@ class LiveMarkdownEditor extends StatefulWidget {
 class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   static const double _minBlockHeight = 28;
 
+  static const double _blankGapHeight = 20;
+
   final TextEditingController _activeController = TextEditingController();
   final FocusNode _activeFocus = FocusNode();
   final GlobalKey _activeEditorKey = GlobalKey();
+  final ScrollController _scroll = ScrollController();
 
   late List<MarkdownBlock> _blocks;
   int _active = -1;
   bool _syncing = false;
+  bool _scrollRestored = false;
+  int _scrollRestoreAttempts = 0;
 
   @override
   void initState() {
@@ -58,6 +66,41 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _blocks = splitMarkdownBlocks(widget.controller.text);
     _activeController.addListener(_onActiveChanged);
     widget.controller.addListener(_onExternalChanged);
+    if (widget.initialScrollFraction > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreInitialScroll());
+    }
+  }
+
+  /// 从详情页进来时按比例把编辑页滚到对应正文位置；只在首次进入尝试一次。
+  void _restoreInitialScroll() {
+    if (!mounted || _scrollRestored) return;
+    final fraction = widget.initialScrollFraction;
+    if (fraction <= 0) {
+      _scrollRestored = true;
+      return;
+    }
+    if (!_scroll.hasClients || _blocks.isEmpty) {
+      _scrollRestored = true;
+      return;
+    }
+    final position = _scroll.position;
+    if (position.maxScrollExtent <= 0) {
+      if (_scrollRestoreAttempts < 2) {
+        _scrollRestoreAttempts++;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _restoreInitialScroll(),
+        );
+      } else {
+        _scrollRestored = true;
+      }
+      return;
+    }
+    _scrollRestored = true;
+    final target = (fraction * position.maxScrollExtent).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _scroll.jumpTo(target);
   }
 
   @override
@@ -76,6 +119,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _activeController.removeListener(_onActiveChanged);
     _activeController.dispose();
     _activeFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -281,8 +325,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   }
 
   /// 只有标记没有正文的块（如 `# `、`## `、`- `、`1. `、`> `）。
-  /// 这类块直接交给 Markdown 渲染会变成 0 高度（标题完全不可见、点不到），
-  /// 所以在渲染态保留标记本身，并给一个最小高度。
+  /// 这类块直接交给 Markdown 渲染会变成 0 高度（点不到），但把标记画出来
+  /// 又会在编辑页留下预览页看不到的残留符号（B11）；所以渲染态用一块
+  /// 不显示字符的最小高度占位，保留点击回到编辑。
   bool _isMarkerOnly(MarkdownBlock block) {
     if (block.isAtomic) return false;
     if (block.type == 'paragraph' || block.type == 'task') return false;
@@ -538,13 +583,10 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
       content = _tapToEdit(
         index,
         _renderedBlock(
-          Text(
-            block.raw.trimRight(),
-            style: TextStyle(
-              fontSize: 16,
-              height: 1.75,
-              color: AppColors.muted,
-            ),
+          SizedBox(
+            key: ValueKey('marker-placeholder:$index'),
+            height: _minBlockHeight,
+            width: double.infinity,
           ),
         ),
         locateCaret: false,
@@ -588,6 +630,20 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     );
   }
 
+  /// 中间夹着连续空行/空格行时，渲染态只留一个可点的小间距，
+  /// 与详情页整篇渲染把连续空行折叠成一次段间距保持一致（B11）。
+  Widget _blankGap(int index) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _activate(index),
+      child: SizedBox(
+        key: ValueKey('blank-gap:$index'),
+        height: _blankGapHeight,
+        width: double.infinity,
+      ),
+    );
+  }
+
   Widget _buildBody() {
     if (_blocks.isEmpty) {
       return GestureDetector(
@@ -607,21 +663,42 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         ),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
-      children: [
-        for (var i = 0; i < _blocks.length; i++) ...[
-          _buildBlock(i),
+    final children = <Widget>[];
+    int? pendingBlank;
+    var anyEmitted = false;
+    for (var i = 0; i < _blocks.length; i++) {
+      final block = _blocks[i];
+      if (_active != i && block.raw.trim().isEmpty) {
+        pendingBlank ??= i;
+        continue;
+      }
+      if (anyEmitted) {
+        if (pendingBlank != null) {
+          children.add(_blankGap(pendingBlank));
+        } else {
           // 块间距与详情页的 MarkdownView.blockSpacing 同一个值（B3）。
-          if (i < _blocks.length - 1)
-            const SizedBox(height: MarkdownView.blockSpacing),
-        ],
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _addBlock,
-          child: const SizedBox(height: 64),
-        ),
-      ],
+          children.add(const SizedBox(height: MarkdownView.blockSpacing));
+        }
+      }
+      children.add(_buildBlock(i));
+      anyEmitted = true;
+      pendingBlank = null;
+    }
+    if (!anyEmitted) {
+      // 整篇只有空白块（全空格/全空行）：保留第一个空白块的可点区域。
+      children.add(_buildBlock(0));
+    }
+    children.add(
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _addBlock,
+        child: const SizedBox(height: 64),
+      ),
+    );
+    return ListView(
+      controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
+      children: children,
     );
   }
 }
