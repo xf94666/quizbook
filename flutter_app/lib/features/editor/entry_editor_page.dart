@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -17,6 +18,7 @@ import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
 import 'edit_history.dart';
 import 'image_import_page.dart';
+import 'markdown_blocks.dart';
 import 'markdown_editing.dart';
 import 'markdown_toolbar.dart';
 import 'live_markdown_editor.dart';
@@ -29,13 +31,17 @@ class EntryEditorPage extends StatefulWidget {
     super.key,
     this.entry,
     this.template,
+    this.initialScrollAnchor,
     this.initialScrollFraction = 0,
   });
 
   final Entry? entry;
   final EntryTemplate? template;
 
-  /// 从详情页进入编辑时带上正文滚动比例，编辑页首次打开按比例定位（B13）。
+  /// 从详情预览进入编辑时带上的正文块锚点，编辑页首次打开按块定位（B13）。
+  final MarkdownScrollAnchor? initialScrollAnchor;
+
+  /// 原文预览等拿不到块锚点时的兜底：正文滚动比例（0–1，B13）。
   final double initialScrollFraction;
 
   @override
@@ -67,7 +73,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   bool _applyingHistory = false;
   bool _lastCanUndo = false;
   bool _lastCanRedo = false;
-  bool _scrollFractionConsumed = false;
+  bool _initialScrollConsumed = false;
   bool _selectionHintShown = false;
   Timer? _draftTimer;
 
@@ -101,7 +107,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     }
     // 初始滚动位置只在第一次进页面（即时渲染）时用一次，之后切换原文/渲染不再回跳。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollFractionConsumed = true;
+      _initialScrollConsumed = true;
     });
   }
 
@@ -1004,7 +1010,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     return LiveMarkdownEditor(
       key: _liveEditorKey,
       controller: _bodyController,
-      initialScrollFraction: _scrollFractionConsumed
+      initialScrollAnchor: _initialScrollConsumed
+          ? null
+          : widget.initialScrollAnchor,
+      initialScrollFraction: _initialScrollConsumed
           ? 0
           : widget.initialScrollFraction,
       onActiveEditorChanged: _onLiveActiveChanged,
@@ -1085,6 +1094,24 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     );
   }
 
+  /// 一键复制当前正文原文（B19）：取实时编辑内容，保留 Markdown 标记与换行。
+  Future<void> _copyBody() async {
+    final text = _bodyController.text;
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (text.trim().isEmpty) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('正文是空的，没有可复制的内容')));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已复制全文')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPhone = MediaQuery.sizeOf(context).shortestSide < 600;
@@ -1108,12 +1135,14 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
               showPin: false,
               showEdit: false,
               showDelete: false,
+              showCopy: true,
               showTemplatePick: widget.entry == null,
               showTemplateSave: true,
               onSelected: (value) {
                 if (value == 'pick') _pickTemplate();
                 if (value == 'save') _saveAsTemplate();
                 if (value == 'share') _share();
+                if (value == 'copy') _copyBody();
               },
             ),
             TextButton.icon(

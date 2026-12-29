@@ -179,4 +179,54 @@ void main() {
     expect(toggleTaskAtIndex(source, 3, true), isNull);
     expect(toggleTaskAtIndex('- 普通列表', 0, true), isNull);
   });
+
+  test('extractHeadings 提取多级标题并清洗行内标记（B17）', () {
+    const source =
+        '# 一级标题\n\n正文\n\n'
+        '## **加粗** 与 [链接](https://example.com)\n\n'
+        '```\n# 代码里的井号\n```\n\n'
+        '> # 引用里的井号\n\n'
+        '### `代码` ~~删除~~ ##\n\n'
+        '# ';
+    final blocks = splitMarkdownBlocks(source);
+    final headings = extractHeadings(source);
+    expect(headings.map((h) => h.level).toList(), [1, 2, 3, 1]);
+    expect(
+      headings.map((h) => h.text).toList(),
+      ['一级标题', '加粗 与 链接', '代码 删除', ''],
+    );
+    for (final heading in headings) {
+      expect(blocks[heading.blockIndex].type, 'heading');
+      expect(
+        blocks[heading.blockIndex].raw,
+        startsWith('${'#' * heading.level} '),
+      );
+    }
+    expect(
+      extractHeadings('只有正文\n\n> 引用里的 # 号\n\n```\n# 代码\n```'),
+      isEmpty,
+    );
+    expect(extractHeadings(''), isEmpty);
+  });
+
+  test('extractHeadings 保留语言名里的井号并忽略重复/图片标题差异（B17）', () {
+    const source =
+        '# C# 入门\n\n'
+        '## F# 与 .NET ##\n\n'
+        '### ![图标](shijian-file://icon) **同名标题**\n\n'
+        '## 同名标题\n\n'
+        '#### 没有闭合井号###\n\n'
+        '~~~\n# 波浪线代码块里的井号\n~~~';
+    final headings = extractHeadings(source);
+    expect(
+      headings.map((h) => h.text).toList(),
+      ['C# 入门', 'F# 与 .NET', '图标 同名标题', '同名标题', '没有闭合井号###'],
+    );
+    expect(headings.map((h) => h.level).toList(), [1, 2, 3, 2, 4]);
+    expect(
+      headings.map((h) => h.blockIndex).toSet().length,
+      headings.length,
+      reason: '重复标题应各自保留独立块下标，目录点击才能跳到不同位置',
+    );
+  });
 }
