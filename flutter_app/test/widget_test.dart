@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
 import 'package:shijian/features/editor/entry_editor_page.dart';
+import 'package:shijian/features/entries/entries_page.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
 import 'package:shijian/state/draft_store.dart';
@@ -136,6 +139,13 @@ class _FakeRepository implements EntryRepository {
   }
 }
 
+
+void useViewport(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
 Future<void> _pumpShijianApp(
   WidgetTester tester,
   _FakeRepository repository,
@@ -269,6 +279,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('新建分类'), findsNothing);
     expect(find.byTooltip('新建标签'), findsNothing);
+    await tester.scrollUntilVisible(find.text('模板'), 200);
+    await tester.pumpAndSettle();
     expect(find.text('模板'), findsOneWidget);
 
     final tagRow = find.text('标签');
@@ -375,9 +387,13 @@ void main() {
 
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('row-select:0')));
-    await tester.pump();
-    await tester.tap(find.text('删除行'));
+    final bodyField = find.descendant(
+      of: find.byType(LiveMarkdownEditor),
+      matching: find.byType(TextField),
+    );
+    // B12：表格改为直接编辑 Markdown 源码。
+    expect(find.textContaining('表格：直接编辑 Markdown 源码'), findsOneWidget);
+    await tester.enterText(bodyField, '| A | B |\n| --- | --- |');
     await tester.pumpAndSettle();
     final editor = tester.widget<LiveMarkdownEditor>(
       find.byType(LiveMarkdownEditor),
@@ -387,7 +403,6 @@ void main() {
     await tester.tap(find.byTooltip('撤销'));
     await tester.pumpAndSettle();
     expect(editor.controller.text, contains('| 1 | 2 |'));
-    expect(find.byType(Table), findsOneWidget);
 
     await tester.tap(find.byTooltip('重做'));
     await tester.pumpAndSettle();
@@ -395,26 +410,13 @@ void main() {
 
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('col-select:0')));
-    await tester.pump();
-    await tester.tap(find.text('删除列'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('col-select:0')));
-    await tester.pump();
-    await tester.tap(find.text('删除列'));
+    await tester.enterText(bodyField, '');
     await tester.pumpAndSettle();
     expect(editor.controller.text, isEmpty);
-    expect(find.byType(Table), findsNothing);
-
-    await tester.tap(find.byTooltip('撤销'));
-    await tester.pumpAndSettle();
-    expect(editor.controller.text, contains('| B |'));
-    expect(find.byType(Table), findsOneWidget);
 
     await tester.tap(find.byTooltip('撤销'));
     await tester.pumpAndSettle();
     expect(editor.controller.text, contains('| A | B |'));
-
     entries.dispose();
     settings.dispose();
     updates.dispose();
@@ -1650,5 +1652,175 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('渲染'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('B21 手机详情页标题与分类标签在头部，减少上方空白', (tester) async {
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-b21',
+        title: 'AAA',
+        body: '# 小标题\n\n正文内容',
+        category: '数学',
+        tags: const ['重点', '易错'],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('AAA'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byKey(const ValueKey('detail-title')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-tag-重点')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-tag-易错')), findsOneWidget);
+    expect(find.text('数学'), findsWidgets);
+    // 标题应在标签上方，且标签靠近页面顶部（第一屏内）。
+    final titleY = tester.getTopLeft(find.byKey(const ValueKey('detail-title'))).dy;
+    final tagY = tester.getTopLeft(find.byKey(const ValueKey('detail-tag-重点'))).dy;
+    expect(tagY, greaterThan(titleY));
+    expect(tagY, lessThan(320));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('B22 桌面宽屏显示左侧导航栏，手机窄屏保持底部导航', (tester) async {
+    useViewport(tester, const Size(1280, 800));
+    final repository = _FakeRepository();
+    await _pumpShijianApp(tester, repository);
+    expect(find.byKey(const ValueKey('shell-nav-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shell-nav-1')), findsOneWidget);
+    expect(find.text('Ctrl+N 新建'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 切到日历与我的页也能通过左侧导航正常工作。
+    await tester.tap(find.byKey(const ValueKey('shell-nav-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('日历'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('shell-nav-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('我的'), findsWidgets);
+  });
+
+  testWidgets('B22 手机窄屏不出现桌面侧栏', (tester) async {
+    useViewport(tester, const Size(390, 844));
+    final repository = _FakeRepository();
+    await _pumpShijianApp(tester, repository);
+    expect(find.byKey(const ValueKey('shell-nav-0')), findsNothing);
+    expect(find.text('Ctrl+N 新建'), findsNothing);
+    expect(find.bySemanticsLabel('条目'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('B23 导入文档：Markdown 生成条目保留正文与历史时间，异常文件计入失败', (tester) async {
+    final temp = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('shijian-doc-import-'),
+    );
+    addTearDown(() async {
+      if (temp != null && await temp.exists()) await temp.delete(recursive: true);
+    });
+    final dir = temp!;
+    final md = File('${dir.path}/笔记.md');
+    await tester.runAsync(
+      () => md.writeAsString('\uFEFF# 第一行\n\n| 列 | 值 |\n| --- | --- |\n| A | 1 |'),
+    );
+    final markdown = File('${dir.path}/第二篇.markdown');
+    await tester.runAsync(() => markdown.writeAsString('普通正文'));
+    final empty = File('${dir.path}/空白.md');
+    await tester.runAsync(() => empty.writeAsString(''));
+    final missing = '${dir.path}/不存在.md';
+
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    addTearDown(() {
+      entries.dispose();
+    });
+
+    final result = await tester.runAsync(
+      () => session.importDocumentsDetailed([
+        md.path,
+        markdown.path,
+        empty.path,
+        missing,
+      ]),
+    );
+    expect(result!.documents, 3);
+    expect(result.failed, 1);
+    expect(result.errors.single, contains('不存在.md'));
+    expect(result.label, contains('已导入 3 篇文档'));
+    expect(repository.entries.length, 3);
+    final first = repository.entries.firstWhere((e) => e.title == '笔记');
+    expect(first.body.startsWith('# 第一行'), isTrue);
+    expect(first.body, contains('| A | 1 |'));
+    expect(first.history, hasLength(1));
+    expect(repository.entries.any((e) => e.title == '空白'), isTrue);
+    expect(repository.entries.any((e) => e.title == '第二篇'), isTrue);
+  });
+
+
+  testWidgets('B23 桌面拖入 Markdown：接收拖放事件后生成普通条目并提示', (tester) async {
+    final temp = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('shijian-doc-drop-'),
+    );
+    final dir = temp!;
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+    final md = File('${dir.path}/拖入的笔记.md');
+    await tester.runAsync(() => md.writeAsString('# 拖入内容\n\n- 第一项\n- 第二项'));
+
+    final repository = _FakeRepository();
+    await _pumpShijianApp(tester, repository);
+    expect(find.byType(EntriesPage), findsOneWidget);
+
+    const codec = StandardMethodCodec();
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'desktop_drop',
+      codec.encodeMethodCall(const MethodCall('entered', [400.0, 300.0])),
+      (_) {},
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('entries-drop-overlay')), findsOneWidget);
+
+    final message = codec.encodeMethodCall(
+      MethodCall('performOperation', [md.path]),
+    );
+    await tester.runAsync(() async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'desktop_drop',
+        message,
+        (_) {},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(repository.entries.any((e) => e.title == '拖入的笔记'), isTrue);
+    expect(find.textContaining('已导入 1 篇文档'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('B10 阅读字号默认标准，可切换并持久化', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    addTearDown(settings.dispose);
+    expect(settings.bodyFontScale, 1.0);
+    await settings.setBodyFontScale(1.3);
+    expect(settings.bodyFontScale, 1.3);
+    final restored = SettingsController(preferences);
+    addTearDown(restored.dispose);
+    expect(restored.bodyFontScale, 1.3);
+    expect(SettingsController.bodyFontScaleLabel(1.3), '特大');
   });
 }

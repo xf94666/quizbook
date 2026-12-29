@@ -193,7 +193,7 @@ class _BackupPageState extends State<BackupPage> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760),
           child: ListenableBuilder(
             listenable: Listenable.merge([
               entries,

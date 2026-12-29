@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,6 +79,21 @@ Future<void> main() async {
   }
 }
 
+/// 桌面端允许鼠标按住拖动滚动列表，触屏、触控板行为保持不变。
+class _AppScrollBehavior extends MaterialScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.unknown,
+  };
+}
+
 class ShijianApp extends StatefulWidget {
   const ShijianApp({
     super.key,
@@ -146,6 +163,16 @@ class _ShijianAppState extends State<ShijianApp> with WidgetsBindingObserver {
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
             themeMode: widget.settings.themeMode,
+            scrollBehavior: const _AppScrollBehavior(),
+            builder: (context, child) {
+              final media = MediaQuery.of(context);
+              return MediaQuery(
+                data: media.copyWith(
+                  textScaler: TextScaler.linear(widget.settings.bodyFontScale),
+                ),
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
             home: const AppShell(),
           ),
         );

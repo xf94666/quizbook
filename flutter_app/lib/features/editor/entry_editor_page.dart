@@ -13,6 +13,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_template.dart';
+import '../../data/models/picked_image.dart';
+import '../../data/storage/image_processor.dart';
 import '../../state/draft_store.dart';
 import '../../widgets/entry_more_menu.dart';
 import '../../widgets/name_input_dialog.dart';
@@ -573,7 +575,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Future<void> _pickImage() async {
-    List<String> paths;
+    final settings = AppScope.of(context).settings;
+    final defaultOriginal =
+        settings.imageImportQuality == ImageImportQuality.original;
+    List<PickedImage> pickedImages;
     try {
       if (Platform.isAndroid) {
         // 系统 Photo Picker 的「影集」只列它预置的几类相册（收藏/相机/屏幕截图/下载），
@@ -582,19 +587,27 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         final permission = await PhotoManager.requestPermissionExtend();
         if (!mounted) return;
         if (permission.isAuth || permission.hasAccess) {
-          final picked = await Navigator.of(context).push<List<String>>(
+          final picked = await Navigator.of(context).push<List<PickedImage>>(
             MaterialPageRoute(
-              builder: (_) => const PhotoPickerPage(),
+              builder: (_) => PhotoPickerPage(
+                initialOriginal: defaultOriginal,
+              ),
             ),
           );
-          paths = picked ?? const <String>[];
+          pickedImages = picked ?? const <PickedImage>[];
         } else {
           final picked = await ImagePicker().pickMultiImage();
-          paths = picked.map((file) => file.path).toList();
+          pickedImages = [
+            for (final file in picked)
+              PickedImage(path: file.path, original: defaultOriginal),
+          ];
         }
       } else {
         final picked = await FilePicker.pickFiles(type: FileType.image);
-        paths = picked.map((file) => file.path).whereType<String>().toList();
+        pickedImages = [
+          for (final path in picked.map((file) => file.path).whereType<String>())
+            PickedImage(path: path, original: defaultOriginal),
+        ];
       }
     } catch (error) {
       if (mounted) {
@@ -603,22 +616,21 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       }
       return;
     }
-    if (paths.isEmpty || !mounted) return;
+    if (pickedImages.isEmpty || !mounted) return;
 
-    // B6：多张时先确认顺序（序号可见、长按拖动、可删单张），再真正导入。
-    if (paths.length > 1) {
-      final ordered = await Navigator.of(context).push<List<String>>(
-        MaterialPageRoute(builder: (_) => ImageImportPage(paths: paths)),
+    // B6：多张时先确认顺序（序号可见、长按拖动、可删单张、可逐张切原图），再真正导入。
+    if (pickedImages.length > 1) {
+      final ordered = await Navigator.of(context).push<List<PickedImage>>(
+        MaterialPageRoute(
+          builder: (_) => ImageImportPage(images: pickedImages),
+        ),
       );
       if (!mounted || ordered == null || ordered.isEmpty) return;
-      paths = ordered;
+      pickedImages = ordered;
     }
 
     final scope = AppScope.of(context);
-    final imported = await scope.files.importPaths(
-      paths,
-      imageQuality: scope.settings.imageImportQuality,
-    );
+    final imported = await scope.files.importPickedImages(pickedImages);
     if (!mounted) return;
     if (imported.isEmpty) {
       ScaffoldMessenger.of(context)
@@ -929,8 +941,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         textAlignVertical: TextAlignVertical.top,
         keyboardType: TextInputType.multiline,
         style: TextStyle(
-          fontSize: 16,
-          height: 1.75,
+          fontSize: markdownBodyFontSize,
+          height: markdownBodyLineHeight,
           color: AppColors.ink,
         ),
         decoration: const InputDecoration(

@@ -4,7 +4,7 @@ import '../../core/theme/app_theme.dart';
 
 /// 条目相关页面共用的“更多”菜单。
 ///
-/// 顺序固定为：置顶、编辑、分享、复制全文、编辑历史、模板动作、删除。
+/// 顺序固定为：置顶、编辑、分享、复制全文、编辑历史、在其他应用打开、模板动作、删除。
 /// 各页面只控制哪些动作可用，避免同一个三个点在列表、详情和编辑页
 /// 出现完全不同的项目。
 class EntryMoreMenu extends StatelessWidget {
@@ -18,6 +18,7 @@ class EntryMoreMenu extends StatelessWidget {
     this.showCopy = false,
     this.copyLabel = '复制全文',
     this.showHistory = false,
+    this.showOpenExternal = false,
     this.showTemplatePick = false,
     this.showTemplateSave = false,
     this.showDelete = true,
@@ -32,6 +33,7 @@ class EntryMoreMenu extends StatelessWidget {
   final bool showCopy;
   final String copyLabel;
   final bool showHistory;
+  final bool showOpenExternal;
   final bool showTemplatePick;
   final bool showTemplateSave;
   final bool showDelete;
@@ -59,6 +61,12 @@ class EntryMoreMenu extends StatelessWidget {
           _item(value: 'copy', label: copyLabel, icon: Icons.copy_all_outlined),
         if (showHistory)
           _item(value: 'history', label: '编辑历史', icon: Icons.history),
+        if (showOpenExternal)
+          _item(
+            value: 'open_external',
+            label: '在其他应用打开',
+            icon: Icons.open_in_new,
+          ),
         if (showTemplatePick)
           _item(
             value: 'pick',

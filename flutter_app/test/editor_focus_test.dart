@@ -5,15 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
-TextField _cellField(WidgetTester tester, String key) {
-  return tester.widget<TextField>(
-    find.descendant(
-      of: find.byKey(ValueKey('cell:$key')),
-      matching: find.byType(TextField),
-    ),
-  );
-}
-
 List<EditableText> _focusedEditables(WidgetTester tester) {
   return find
       .byType(EditableText)
@@ -143,121 +134,29 @@ void main() {
     _expectInputConnectionNotClosed(tester, logStart);
   });
 
-  testWidgets('表格添加行列后焦点落在新单元格且键盘仍显示', (tester) async {
+  testWidgets('表格块激活后显示源码编辑提示，编辑全文会写回控制器并保持焦点', (tester) async {
     final controller = TextEditingController(
       text: '| A | B |\n| --- | --- |\n| 1 | 2 |',
     );
     await _pumpEditor(tester, controller);
     await _activateFirstBlock(tester);
 
-    await tester.tap(find.byKey(const ValueKey('cell:r:0:0')));
-    await tester.pump();
-    await tester.showKeyboard(find.byKey(const ValueKey('cell:r:0:0')));
-    await tester.pump();
-    _expectSingleFocusWithKeyboard(tester);
-
-    await tester.tap(find.text('添加行'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(controller.text, contains('| 1 | 2 |\n|  |  |'));
-    expect(_cellField(tester, 'r:1:0').focusNode!.hasFocus, isTrue);
-    _expectSingleFocusWithKeyboard(tester, reason: '添加行后应聚焦新行的单元格');
-
-    await tester.tap(find.text('添加列'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(controller.text, contains('| A | 新列 | B |'));
-    expect(_cellField(tester, 'h:1').focusNode!.hasFocus, isTrue);
-    _expectSingleFocusWithKeyboard(tester, reason: '添加列后应聚焦新列表头');
-  });
-
-  testWidgets('表格删除行列后焦点落到相邻单元格且键盘仍显示', (tester) async {
-    final controller = TextEditingController(
-      text:
-          '| A | B | C |\n| --- | --- | --- |\n'
-          '| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n| 7 | 8 | 9 |',
-    );
-    await _pumpEditor(tester, controller);
-    await _activateFirstBlock(tester);
-
-    await tester.tap(find.byKey(const ValueKey('cell:r:1:0')));
-    await tester.pump();
-    await tester.showKeyboard(find.byKey(const ValueKey('cell:r:1:0')));
+    expect(find.textContaining('表格：直接编辑 Markdown 源码'), findsOneWidget);
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).controller!.text, controller.text);
+    await tester.showKeyboard(field);
     await tester.pump();
     _expectSingleFocusWithKeyboard(tester);
 
-    await tester.tap(find.byKey(const ValueKey('row-select:1')));
-    await tester.pump();
-    await tester.tap(find.text('删除行'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(controller.text, isNot(contains('| 4 | 5 | 6 |')));
-    expect(_cellField(tester, 'r:1:0').focusNode!.hasFocus, isTrue);
-    _expectSingleFocusWithKeyboard(tester, reason: '删除行后应聚焦下一行对应单元格');
-
-    await tester.tap(find.byKey(const ValueKey('cell:r:0:1')));
-    await tester.pump();
-    await tester.showKeyboard(find.byKey(const ValueKey('cell:r:0:1')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('col-select:1')));
-    await tester.pump();
-    await tester.tap(find.text('删除列'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(controller.text, isNot(contains('| B |')));
-    expect(controller.text, contains('| A | C |'));
-    expect(_cellField(tester, 'h:1').focusNode!.hasFocus, isTrue);
-    _expectSingleFocusWithKeyboard(tester, reason: '删除列后应聚焦相邻列表头');
-  });
-
-  testWidgets('表格删除唯一数据行后焦点回到表头且键盘仍显示', (tester) async {
-    final controller = TextEditingController(
-      text: '| A | B |\n| --- | --- |\n| 1 | 2 |',
-    );
-    await _pumpEditor(tester, controller);
-    await _activateFirstBlock(tester);
-
-    await tester.tap(find.byKey(const ValueKey('cell:r:0:0')));
-    await tester.pump();
-    await tester.showKeyboard(find.byKey(const ValueKey('cell:r:0:0')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('row-select:0')));
-    await tester.pump();
-    await tester.tap(find.text('删除行'));
-    await tester.pump();
-    await tester.pumpAndSettle();
-
-    expect(controller.text, '| A | B |\n| --- | --- |');
-    expect(_cellField(tester, 'h:0').focusNode!.hasFocus, isTrue);
-    _expectSingleFocusWithKeyboard(tester, reason: '删完数据行后应聚焦表头');
-  });
-
-  testWidgets('表格单元格内输入与换行保持焦点和键盘', (tester) async {
-    final controller = TextEditingController(
-      text: '| A | B |\n| --- | --- |\n| 1 | 2 |',
-    );
-    await _pumpEditor(tester, controller);
-    await _activateFirstBlock(tester);
-
-    final cell = find.byKey(const ValueKey('cell:r:0:0'));
-    await tester.tap(cell);
-    await tester.pump();
-    await tester.showKeyboard(cell);
-    await tester.pump();
-    _expectSingleFocusWithKeyboard(tester);
-
-    final logStart = tester.testTextInput.log.length;
     tester.testTextInput.updateEditingValue(
       const TextEditingValue(
-        text: '1\n2',
-        selection: TextSelection.collapsed(offset: 3),
+        text: '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |',
+        selection: TextSelection.collapsed(offset: 43),
       ),
     );
     await tester.pump();
-    expect(controller.text, contains('| 1 2 |'));
-    expect(_cellField(tester, 'r:0:0').focusNode!.hasFocus, isTrue);
+    expect(controller.text, contains('| 3 | 4 |'));
     _expectSingleFocusWithKeyboard(tester);
-    _expectInputConnectionNotClosed(tester, logStart);
   });
 
   testWidgets('即时编辑器多行块内删除字符时保持焦点、光标和输入连接', (tester) async {

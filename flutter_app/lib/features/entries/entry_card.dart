@@ -14,6 +14,7 @@ class EntryCard extends StatelessWidget {
     required this.onDelete,
     required this.onPin,
     required this.onShare,
+    this.onOpenExternal,
   });
 
   final Entry entry;
@@ -22,6 +23,7 @@ class EntryCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onPin;
   final VoidCallback onShare;
+  final VoidCallback? onOpenExternal;
 
   @override
   Widget build(BuildContext context) {
@@ -82,10 +84,14 @@ class EntryCard extends StatelessWidget {
                     ),
                     EntryMoreMenu(
                       pinned: entry.pinned,
+                      showOpenExternal:
+                          entry.linkedFileIds.isNotEmpty &&
+                          onOpenExternal != null,
                       onSelected: (value) {
                         if (value == 'pin') onPin();
                         if (value == 'edit') onEdit();
                         if (value == 'share') onShare();
+                        if (value == 'open_external') onOpenExternal?.call();
                         if (value == 'delete') onDelete();
                       },
                     ),

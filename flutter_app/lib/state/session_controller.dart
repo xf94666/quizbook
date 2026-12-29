@@ -561,6 +561,87 @@ class SessionController extends ChangeNotifier {
     return imported;
   }
 
+  static const Set<String> markdownImportExtensions = {'.md', '.markdown'};
+  static const int maxMarkdownImportBytes = 2 * 1024 * 1024;
+
+  /// 拖入/选择文件导入（B23）：
+  /// - `.md` / `.markdown` 按 UTF-8 读成正文，创建普通条目（标题取文件名）；
+  /// - 其他文件仍作为资料文件复制保存，并生成带关联资料的条目，由系统应用打开。
+  Future<DocumentImportResult> importDocumentsDetailed(
+    List<String> paths, {
+    String category = '',
+  }) async {
+    var documents = 0;
+    var files = 0;
+    var failed = 0;
+    final errors = <String>[];
+    final others = <String>[];
+    for (final path in paths) {
+      final ext = p.extension(path).toLowerCase();
+      if (!markdownImportExtensions.contains(ext)) {
+        others.add(path);
+        continue;
+      }
+      try {
+        final file = File(path);
+        if (!await file.exists()) {
+          failed += 1;
+          errors.add('${p.basename(path)}：文件不存在');
+          continue;
+        }
+        if (await file.length() > maxMarkdownImportBytes) {
+          failed += 1;
+          errors.add('${p.basename(path)}：文档超过 2MB，未导入');
+          continue;
+        }
+        final bytes = await file.readAsBytes();
+        var text = utf8.decode(bytes, allowMalformed: true);
+        if (text.startsWith('\uFEFF')) text = text.substring(1);
+        final rawName = p.basenameWithoutExtension(path).trim();
+        final now = DateTime.now();
+        final entry = Entry(
+          id: 'doc_${const Uuid().v4()}',
+          title: rawName.isEmpty ? '未命名文档' : rawName,
+          body: text,
+          category: category,
+          tags: const [],
+          linkedFileIds: const [],
+          createdAt: now,
+          updatedAt: now,
+          history: [
+            EntryHistory(
+              at: now,
+              delta: text.length,
+              size: text.length,
+              first: true,
+            ),
+          ],
+        );
+        await _repository.saveEntry(entry);
+        documents += 1;
+      } catch (error) {
+        failed += 1;
+        errors.add('${p.basename(path)}：$error');
+      }
+    }
+    if (others.isNotEmpty) {
+      final imported = await importFilesDetailed(others, category: category);
+      files = imported.length;
+      failed += others.length - imported.length;
+    }
+    if (documents > 0) await _entries.load();
+    if (documents > 0 || files > 0) {
+      await RunLog.instance.info('导入文档 $documents 篇，资料 $files 个');
+      notifyListeners();
+    }
+    return DocumentImportResult(
+      documents: documents,
+      files: files,
+      failed: failed,
+      errors: errors,
+    );
+  }
+
   /// 导入局域网/分享收到的条目包，返回成功导入的缓存路径。
   Future<List<String>> importSharedEntries(List<String> paths) async {
     final imported = <String>[];
@@ -600,5 +681,32 @@ class SessionController extends ChangeNotifier {
     _templates.dispose();
     _database?.close();
     super.dispose();
+  }
+}
+
+/// 拖入/选择文档导入后的结果汇总。
+class DocumentImportResult {
+  const DocumentImportResult({
+    required this.documents,
+    required this.files,
+    required this.failed,
+    this.errors = const [],
+  });
+
+  final int documents;
+  final int files;
+  final int failed;
+  final List<String> errors;
+
+  int get total => documents + files;
+  bool get hasFailures => failed > 0;
+
+  String get label {
+    final parts = <String>[];
+    if (documents > 0) parts.add('已导入 $documents 篇文档');
+    if (files > 0) parts.add('$files 份资料');
+    if (parts.isEmpty) return failed > 0 ? '没有导入任何文件' : '没有可导入的文件';
+    final head = parts.join('、');
+    return failed > 0 ? '$head；$failed 个失败' : head;
   }
 }
