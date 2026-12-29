@@ -1122,3 +1122,66 @@ A 档四项 →（B5+B6 一个分支 → #13 一个分支 → #18 一个分支�
 - **#26 图标优先/按钮视觉优化**：✅ 已在 `feat/p1-batch@8ce7351` 完成（待合并）；编辑页模式切换/保存改图标按钮；截图 §五。
 - **#19 关于/检查更新入口合并 + 浏览器查看常驻**：P1，已在未合并分支 `fix/update-about-entry` 改完代码和测试（`ae5efbc`），文档 #19–#22 在 `d357e75`；不在 main，等合并/发版授权，不用重复修。
 - 其余 #8、§4（停用关联资料/迁移/跨端引用携带）、#15、#4、B3 剩余、B22 深度均为 P2。
+
+## 二十二、2026-12-29 追加反馈：关于/检查更新修复（#19）+ 运行日志/回形针/备份记录（#20–#22）
+
+### #19 关于里的入口重复 + 检查更新中「在浏览器查看」消失（本轮修复，P0）
+
+**用户现象与期望**：
+- 「我的 → 关于」第一行「拾笺 8.6.0」点不动，下面又单独放了一行「检查更新」；用户希望不要保留一个点不动的关于第一项再放第二项检查更新，而是第一项本身就能直接进检查更新页。
+- 检查更新页在正在检查时，右侧的「在浏览器查看」会消失；用户希望无论是否还在检查，右侧始终有「在浏览器查看」，不用在页面里等加载完成。
+
+**根因（代码证据）**：
+- `flutter_app/lib/features/me/me_page.dart` 关于组第一行 `_InfoRow(title: '拾笺', value: updates.currentVersion)` 没传 `onTap`，所以点不动；下面第二行 `_InfoRow(title: '检查更新', onTap: push UpdatePage)` 才负责跳转，入口重复。
+- `flutter_app/lib/features/update/update_page.dart` 的按钮区用 `if (update.latest?.pageUrl.isNotEmpty == true)` 包住「在浏览器查看」；`latest` 只有检查成功且解析到 Release 后才赋值，首检前/检查中/失败时都是 null，按钮消失，只能等检查结束。
+- 即使改成常驻，原来 `launchUrl(Uri.parse(update.latest!.pageUrl))` 仍依赖 `latest`；需要提供一个不依赖检查结果的兜底地址。
+
+**修复**：
+1. `UpdateController` 增加 `fallbackReleasePageUrl = https://github.com/xf94666/quizbook/releases/latest` 和 `releasePageUrl` getter：有 `latest.pageUrl` 用它，否则回退到 `releases/latest`。
+2. `UpdatePage` 按钮区改为「重新检查」+ `Spacer` + 始终显示的「在浏览器查看」，检查中按钮仍可点击并打开 `releasePageUrl`。
+3. `MePage` 关于组只保留一行「拾笺」版本行，点击直接 push `UpdatePage`；有更新时值显示「8.6.0 · 有新版本」并高亮，删除单独「检查更新」行。
+4. 测试：新增 `flutter_app/test/update_page_test.dart`（2 个 widget 测试，390×844）：关于页不出现单独「检查更新」行且点「拾笺」进入 `UpdatePage`；`checking=true` 且 `latest=null` 时仍显示可点的「在浏览器查看」。`update_controller_test.dart` 增加回退地址单测。
+
+**验证**：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 191 通过、5 跳过。尚未合并发布，也未做真机点验。
+
+**分级：P0**。属于高频「我的」页和检查更新入口问题，改动集中在 3 个小文件 + 测试，不改数据结构/协议，当天可验收。
+
+### #20 运行日志最新记录应在最上面（仅记录，未修复）
+
+**用户现象与期望**：运行日志现在最新的在最下面，应该最新的在最上面；用户明确先记到文档，等后续再改。
+
+**代码证据**：
+- `flutter_app/lib/core/logging/run_log.dart:50-53` 用 `FileMode.append` 按时间顺序把新日志追加到 `run.log` 末尾；`:73-81` 的 `read()` 原样返回文件内容；`:55-64` 超过 512 KB 时保留尾部最新 384 KB，顺序仍是旧→新。
+- `flutter_app/lib/features/logs/run_log_page.dart:24,103-111` 直接把 `_text` 放进 `Text` 展示，没有按行倒序，所以越新的记录越靠下。
+
+**改法方向**：只在 `RunLogPage` 展示层处理，按行拆分后 `reversed` 再拼接（保留空行/多行堆栈），不改日志文件写入顺序和截断格式；清空/空日志仍显示「还没有日志」。分级：P1（只影响查看顺序，不阻塞；用户要求先记录）。
+
+### #21 回形针导入非 Markdown 文件后条目正文为空（先回答，未改代码）
+
+**用户现象**：点首页回形针（导入文件）导入 PDF/DOCX 等文件后，看着像「这个文件是空的」。
+
+**代码证据**：
+- `flutter_app/lib/features/entries/entries_page.dart` 顶部回形针按钮是 `导入文件` 入口，点击后调 `session.importDocumentsDetailed(paths)`（或旧的 `importFilesDetailed`）。
+- `flutter_app/lib/state/session_controller.dart:570-620`：只有 `.md` / `.markdown` 会按 UTF-8 读成正文，创建普通条目（标题为文件名去后缀，正文是 Markdown 内容）。
+- `session_controller.dart:627-630` 把其他格式交给 `importFilesDetailed`；`:536-562` 对每个资料文件创建 `Entry(title: file.name, body: file.note, linkedFileIds: [file.id])`。新建资料 `file.note` 默认为空，所以条目正文为空，但原件已经被复制保存在资料库，`linkedFileIds` 指向它。
+- `flutter_app/lib/features/entries/entry_detail_page.dart:640-665` 在详情页显示关联资料按钮，可调系统应用打开；`:527` 的「更多」菜单也有「在其他应用打开」。
+
+**结论/回答**：不是文件丢失或真的空文件；非 Markdown 文件按设计只作为「资料原件」保存，不解析成正文，所以自动生成的资料条目正文为空。要打开原件，点详情页标题下的关联资料按钮，或右上角「更多 → 在其他应用打开」。若用户说的是点顶部回形针后系统文件选择器目录为空，则是系统文件选择器默认位置/授权问题，不是文件被清空。
+
+**后续可选优化（待确认）**：详情页空正文提示改为「这条没有正文，原件已作为资料保存，可点下方资料打开」；导入非 Markdown 后 SnackBar 提示「已作为资料导入，可在条目里打开」。分级：P1（体验/提示问题，不丢数据）。
+
+### #22 自动备份「下载/拾笺备份、卸载仍保留」的边界（先回答，未改代码）
+
+**用户疑问**：手机上当前备份目录，删除应用之后数据还存在吗？能不能保证？
+
+**代码证据**：
+- `MainActivity.kt:125-156`：Android 10+ 用 `MediaStore.Downloads` 写入 `Download/拾笺备份/`，每次写入后 `pruneMediaBackups` 只保留最近 5 个 `auto-*.zip`（`:229-254`）。Android <10 需要 `WRITE_EXTERNAL_STORAGE` 权限，未授权时 `saveBackupToDownloads` 返回 null（`:158-168`）。
+- `lib/data/backup/auto_backup.dart:39-83`：每次先在应用私有目录 `.../backups` 写 zip 并校验长度，再尝试发布到公共目录；`publicPath` 可能为 null。
+- `lib/state/session_controller.dart:179-184,201-228`：`publicPath != null` 才把备份位置显示为 `下载/拾笺备份`，否则回退到应用私有目录；列表查询公共目录为空时也会回退私有目录。`listAutoBackups` 公共有记录时只返回公共记录。
+- `lib/features/backup/backup_page.dart:507-517`：备份详情对任何备份（包括私有目录回退的备份）都显示「可在手机『文件管理 → 下载 → 拾笺备份』中找到，卸载应用后仍会保留」，没有按 `backup.location` 判断来源。
+
+**回答**：
+- 正常情况下 Android 10+ 写入公共 `Download/拾笺备份/` 的 zip 属于共享存储，卸载应用本身通常不会自动删除，所以「删除应用后文件还在」一般成立；但不能说绝对保证：手动删除、手机管家/清理工具、恢复出厂或换机不会保留；自动备份只保留最近 5 份，旧备份会被应用自己清理；若公共目录写入失败（权限、低版本系统或 MediaStore 异常），备份只存在应用私有目录，卸载或清除数据会一起丢失。
+- 当前详情页文案在「回退私有目录」时是不准确的，这是记录待修的说明问题，不是本次已修项。
+
+**改法方向**：根据 `backup.location` 是否属于 `Download/拾笺备份` 显示不同说明；公共目录文案明确「卸载通常保留，但手动删除/清理/恢复出厂不保留，且只保留最近 5 份」；私有目录明确「仅本应用可用，卸载或清除数据会丢失，请先确认公共目录权限或手动导出」。不改备份格式/写入逻辑。分级：P1（说明与风险提示问题，不直接导致数据丢失，但可能误导用户）。

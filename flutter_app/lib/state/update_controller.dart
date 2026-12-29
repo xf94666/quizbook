@@ -149,6 +149,8 @@ class UpdateController extends ChangeNotifier {
   static const String _latestCheckKey = 'update.last_check.v1';
   static const String _releaseApi =
       'https://api.github.com/repos/xf94666/quizbook/releases/latest';
+  static const String fallbackReleasePageUrl =
+      'https://github.com/xf94666/quizbook/releases/latest';
 
   final SharedPreferences? _preferences;
   final http.Client _client;
@@ -168,6 +170,11 @@ class UpdateController extends ChangeNotifier {
 
   bool get hasUpdate =>
       latest != null && compareVersions(latest!.version, currentVersion) > 0;
+
+  String get releasePageUrl {
+    final pageUrl = latest?.pageUrl.trim() ?? '';
+    return pageUrl.isEmpty ? fallbackReleasePageUrl : pageUrl;
+  }
 
   ReleaseAsset? get pendingAsset {
     if (latest == null) return null;

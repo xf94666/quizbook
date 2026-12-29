@@ -9,6 +9,7 @@
 - `flutter-undo-redo` 连续输入合并撤销、结构操作独立成步、删除表格行列/整表后可撤销与重做。
 - `flutter-markdown` Markdown 编辑命令、分块解析、全部常用语法渲染、单换行保留和窄屏表格不溢出。
 - `flutter-data` 导出/导入 manifest 校验、旧版 ZIP 导入、自动备份 ZIP 校验、数据库升级兼容。
+- `flutter-update-page` 「我的 → 关于」的拾笺行直接进检查更新页；检查中/无结果时「在浏览器查看」常驻并回退 `releases/latest`。
 - `flutter-android-build` Android 发布只产出 arm64-v8a 单架构包，模拟器单独产出 x86_64 包。
 
 ## How to get to it (user POV)
@@ -29,6 +30,7 @@ Preconditions:
 - **一键门禁。** 运行 `pwsh -NoProfile -File scripts/verify.ps1`，观察输出 `Core verification passed.` 与 `VERIFY OK`；它依次执行 `flutter analyze --no-pub` 和 `flutter test --no-pub`。
 - **焦点与键盘定向回归。** 运行 `flutter test --no-pub test/editor_focus_test.dart test/live_markdown_editor_test.dart test/markdown_blocks_test.dart test/edit_history_test.dart test/widget_test.dart`，全部通过；测试中断言恰好一个 focused `EditableText`、`tester.testTextInput.isVisible` 为真，换行/连续输入/切换块后测试输入日志不含 `TextInput.clearClient` 或 `TextInput.hide`。
 - **表格操作。** 在 `test/editor_focus_test.dart` 用例中先点单元格再点行号「1」再点「删除行」，确认删除的是第 1 行而不是最后一行；点顶部「列 2」再点「删除列」，确认焦点落到相邻列表头且键盘仍显示。
+- **更新页定向回归。** 运行 `flutter test --no-pub test/update_page_test.dart test/update_controller_test.dart`：关于页不再出现单独「检查更新」行，点「拾笺」进入 `UpdatePage`；`checking=true` 且无 `latest` 时仍显示可点的「在浏览器查看」，地址回退 `UpdateController.fallbackReleasePageUrl`。
 - **撤销/重做。** `test/widget_test.dart` 的编辑页用例删除表格行、删除整表后点「撤销」，确认表格在编辑区恢复；`test/edit_history_test.dart` 覆盖连续输入合并与重做分支截断。
 - **ARM64 发布包。** 运行 `pwsh -NoProfile -File scripts/verify.ps1 -BuildApk`，最后输出 `APK OK: arm64-v8a, <大小> MB, sha256=...`。需要模拟器包时运行 `pwsh -NoProfile -File scripts/verify.ps1 -BuildEmulator`，输出 `APK OK: x86_64, ...`。
 - **Windows 构建。** 运行 `pwsh -NoProfile -File scripts/verify.ps1 -BuildWindows`，输出 `Built build\windows\x64\runner\Debug\shijian.exe` 与 `VERIFY OK`。
