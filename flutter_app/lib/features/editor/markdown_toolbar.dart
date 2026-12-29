@@ -11,7 +11,11 @@ class MarkdownToolbar extends StatelessWidget {
     required this.controller,
     this.focusNode,
     this.onPickImage,
+    this.leading,
   });
+
+  /// 手机端把撤销/重做放进工具栏左端，避免键盘上方再多占一行统计栏（B14）。
+  final Widget? leading;
 
   static const List<String> defaultOrder = [
     'bold',
@@ -360,6 +364,7 @@ class MarkdownToolbar extends StatelessWidget {
               height: 46,
               child: Row(
                 children: [
+                  ?leading,
                   Expanded(
                     child: ListView(
                       scrollDirection: Axis.horizontal,

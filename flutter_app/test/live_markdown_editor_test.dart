@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
+import 'package:shijian/features/editor/markdown_blocks.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
 TextField _cellField(WidgetTester tester, String key) {
@@ -276,7 +281,7 @@ void main() {
     );
   });
 
-  testWidgets('只有标记的空标题在渲染态显示 # 且可点击回到编辑', (tester) async {
+  testWidgets('只有标记的空标题在渲染态不显示 #，占位仍可点击回到编辑', (tester) async {
     final controller = TextEditingController(text: '# \n\n正文');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -285,8 +290,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('#'), findsOneWidget);
-    await tester.tap(find.text('#'));
+    expect(find.text('#'), findsNothing, reason: 'B11：渲染态不再显示残留标记');
+    final placeholder = find.byKey(const ValueKey('marker-placeholder:0'));
+    expect(placeholder, findsOneWidget);
+    await tester.tap(placeholder);
     await tester.pump();
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller!.text, '# ');
@@ -314,7 +321,7 @@ void main() {
     );
   });
 
-  testWidgets('其它只有标记的块（## / 引用 / 有序 / 无序）也保留标记', (tester) async {
+  testWidgets('其它只有标记的块（## / 引用 / 有序 / 无序）也不显示残留标记但可点击', (tester) async {
     final controller = TextEditingController(text: '## \n\n> \n\n1. \n\n- ');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -323,10 +330,152 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('##'), findsOneWidget);
-    expect(find.text('>'), findsOneWidget);
-    expect(find.text('1.'), findsOneWidget);
-    expect(find.text('-'), findsOneWidget);
+    expect(find.text('##'), findsNothing);
+    expect(find.text('>'), findsNothing);
+    expect(find.text('1.'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    for (final index in [0, 2, 4, 6]) {
+      expect(
+        find.byKey(ValueKey('marker-placeholder:$index')),
+        findsOneWidget,
+        reason: '第 $index 块仍保留可点占位',
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey('marker-placeholder:2')));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '> ',
+    );
+    expect(controller.text, '## \n\n> \n\n1. \n\n- ');
+  });
+
+  testWidgets('连续空行/空格行逐个保留一行高度、不折叠，原文本不变（B11）', (
+    tester,
+  ) async {
+    final controller = TextEditingController(text: '第一段\n\n\n   \n第二段');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownView), findsNWidgets(2));
+    for (final index in [1, 2, 3]) {
+      final blank = find.byKey(ValueKey('blank-block:$index'));
+      expect(blank, findsOneWidget, reason: '第 $index 个空白行仍单独渲染');
+      expect(tester.getSize(blank).height, markdownBlankLineHeight);
+    }
+    await tester.tap(find.byKey(const ValueKey('blank-block:3')));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '   ',
+    );
+    expect(controller.text, '第一段\n\n\n   \n第二段');
+  });
+
+  testWidgets('只有标记的空块按对应样式留空行高度，不显示残留字符（B11）', (tester) async {
+    final controller = TextEditingController(text: '# \n\n> \n\n- ');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('#'), findsNothing);
+    expect(find.text('>'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('marker-placeholder:0')))
+          .height,
+      markerOnlyBlockHeight(MarkdownBlock.fromRaw('# ')),
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('marker-placeholder:2')))
+          .height,
+      markerOnlyBlockHeight(MarkdownBlock.fromRaw('> ')),
+    );
+    expect(controller.text, '# \n\n> \n\n- ');
+  });
+
+  testWidgets('按 initialScrollFraction 首次进入时定位到正文对应位置（B13）', (
+    tester,
+  ) async {
+    final controller = TextEditingController(
+      text: List.generate(40, (i) => '第 $i 段').join('\n\n'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            initialScrollFraction: 0.5,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    final position = scrollable.position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(
+      position.pixels,
+      closeTo(position.maxScrollExtent * 0.5, 20),
+    );
+  });
+
+  testWidgets('按正文块锚点定位到目标块与块内比例（B13）', (tester) async {
+    final parts = <String>[
+      '# 开头标题',
+      for (var i = 0; i < 10; i++) '开头段落 $i',
+      '```\n${List.generate(14, (i) => '代码行 $i').join('\n')}\n```',
+      for (var i = 0; i < 26; i++) '中间段落 $i',
+      '目标段落',
+      for (var i = 0; i < 20; i++) '结尾段落 $i',
+    ];
+    final body = parts.join('\n\n');
+    final blocks = splitMarkdownBlocks(body);
+    final targetIndex = blocks.indexWhere((block) => block.raw == '目标段落');
+    expect(targetIndex, greaterThan(0));
+    final controller = TextEditingController(text: body);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            initialScrollAnchor: MarkdownScrollAnchor(
+              blockIndex: targetIndex,
+              blockRaw: '目标段落',
+              blockOffset: 0.25,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final target = find.byWidgetPredicate(
+      (widget) => widget is MarkdownView && widget.data == '目标段落',
+    );
+    expect(target, findsOneWidget);
+    final targetTop = tester.getTopLeft(target).dy;
+    final targetHeight = tester.getSize(target).height;
+    final viewportTop = tester.getTopLeft(find.byType(LiveMarkdownEditor)).dy;
+    expect(
+      targetTop,
+      closeTo(viewportTop - targetHeight * 0.25, 1.5),
+      reason: '目标块应按块内比例对齐到编辑页视口顶部，不受前面长代码块高度影响',
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('回车后只有空格的行保留空格', (tester) async {
@@ -403,5 +552,148 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MarkdownView), findsOneWidget);
     expect(find.byType(Checkbox), findsNothing);
+  });
+
+  testWidgets('按块锚点恢复图文混排长文，图片异步加载后保持对齐（B13）', (
+    tester,
+  ) async {
+    late Directory tempDir;
+    late File imageFile;
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('qb_b13_img_');
+      imageFile = File('${tempDir.path}/wide.png');
+      await imageFile.writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGOUqzjBwMAAAAY6AWAMrjEnAAAAAElFTkSuQmCC',
+        ),
+      );
+    });
+    addTearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+    final imageGate = Completer<File?>();
+    final parts = <String>[
+      '# 图文混排长文',
+      for (var i = 0; i < 5; i++) '开头段落 $i',
+      '```dart\nvoid main() {\n  print("hi");\n}\n```',
+      '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |',
+      '- 列表一\n- 列表二',
+      '![图 A](shijian-file://img-a)',
+      '![图 B](shijian-file://img-b)',
+      '目标段落',
+      for (var i = 0; i < 28; i++) '结尾段落 $i',
+    ];
+    final body = parts.join('\n\n');
+    final blocks = splitMarkdownBlocks(body);
+    final targetRaw = '![图 B](shijian-file://img-b)';
+    final targetIndex = blocks.indexWhere((block) => block.raw == targetRaw);
+    expect(targetIndex, greaterThan(0));
+    final controller = TextEditingController(text: body);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            resolveLocalImage: (_) => imageGate.future,
+            initialScrollAnchor: MarkdownScrollAnchor(
+              blockIndex: targetIndex,
+              blockRaw: targetRaw,
+              blockOffset: 0.25,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final target = find.byWidgetPredicate(
+      (widget) => widget is MarkdownView && widget.data == targetRaw,
+    );
+    expect(target, findsOneWidget);
+    final viewportTop = tester.getTopLeft(find.byType(LiveMarkdownEditor)).dy;
+    void expectAligned(String stage) {
+      final targetTop = tester.getTopLeft(target).dy;
+      final targetHeight = tester.getSize(target).height;
+      expect(
+        targetTop,
+        closeTo(viewportTop - targetHeight * 0.25, 1.5),
+        reason: '$stage 应按块内比例对齐，不能因图片/代码/表格高度不同而偏移',
+      );
+    }
+
+    expectAligned('占位图阶段');
+
+    imageGate.complete(imageFile);
+    await tester.pump();
+    final targetContext = tester.element(target);
+    await tester.runAsync(() async {
+      await precacheImage(FileImage(imageFile), targetContext);
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    final image = find.descendant(
+      of: target,
+      matching: find.byType(Image),
+    );
+    expect(image, findsOneWidget);
+    expect(
+      tester.getSize(target).height,
+      greaterThan(100),
+      reason: '2:1 测试图加载后应撑开为宽高比 2:1 的大图',
+    );
+    expectAligned('图片加载完成后');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('按块锚点恢复后用户手动滚动，不被自动拉回（B13）', (tester) async {
+    final parts = <String>[
+      '# 开头',
+      for (var i = 0; i < 12; i++) '开头段落 $i',
+      '目标段落',
+      for (var i = 0; i < 40; i++) '结尾段落 $i',
+    ];
+    final body = parts.join('\n\n');
+    final blocks = splitMarkdownBlocks(body);
+    final targetIndex = blocks.indexWhere((block) => block.raw == '目标段落');
+    final controller = TextEditingController(text: body);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            initialScrollAnchor: MarkdownScrollAnchor(
+              blockIndex: targetIndex,
+              blockRaw: '目标段落',
+              blockOffset: 0.1,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scrollable = find.descendant(
+      of: find.byType(LiveMarkdownEditor),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    final before = position.pixels;
+    expect(before, greaterThan(0));
+
+    await tester.drag(find.byType(LiveMarkdownEditor), const Offset(0, -220));
+    await tester.pumpAndSettle();
+    final after = position.pixels;
+    expect(after, greaterThan(before + 80));
+
+    await tester.binding.setSurfaceSize(const Size(860, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    expect(
+      position.pixels,
+      closeTo(after, 8),
+      reason: '用户已经主动滚动，后续尺寸变化不应把视图拉回原锚点',
+    );
+    expect(tester.takeException(), isNull);
   });
 }

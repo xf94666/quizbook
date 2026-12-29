@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_scope.dart';
@@ -23,6 +24,17 @@ class EntryDetailPage extends StatefulWidget {
 
 class _EntryDetailPageState extends State<EntryDetailPage> {
   bool _raw = false;
+  bool _tocExpanded = false;
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _listKey = GlobalKey();
+  final GlobalKey _bodyKey = GlobalKey();
+  final Map<int, GlobalKey> _bodyBlockKeys = {};
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +61,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           entry: entry,
           raw: _raw,
           onToggleRaw: () => setState(() => _raw = !_raw),
+          tocExpanded: _tocExpanded,
+          onToggleToc: () => setState(() => _tocExpanded = !_tocExpanded),
+          scrollController: _scrollController,
+          listKey: _listKey,
+          bodyKey: _bodyKey,
+          blockKeys: _bodyBlockKeys,
         );
       },
     );
@@ -60,11 +78,136 @@ class _DetailBody extends StatelessWidget {
     required this.entry,
     required this.raw,
     required this.onToggleRaw,
+    required this.tocExpanded,
+    required this.onToggleToc,
+    required this.scrollController,
+    required this.listKey,
+    required this.bodyKey,
+    required this.blockKeys,
   });
 
   final Entry entry;
   final bool raw;
   final VoidCallback onToggleRaw;
+  final bool tocExpanded;
+  final VoidCallback onToggleToc;
+  final ScrollController scrollController;
+  final GlobalKey listKey;
+  final GlobalKey bodyKey;
+  final Map<int, GlobalKey> blockKeys;
+
+  /// 正文区已滚动比例（0–1）：用于从预览进入编辑时恢复滚动位置（B13）。
+  double _contentScrollFraction() {
+    if (!scrollController.hasClients) return 0;
+    final position = scrollController.position;
+    if (position.maxScrollExtent <= 0) return 0;
+    final bodyBox = bodyKey.currentContext?.findRenderObject() as RenderBox?;
+    final listBox = listKey.currentContext?.findRenderObject() as RenderBox?;
+    if (bodyBox == null || listBox == null || !bodyBox.hasSize || !listBox.hasSize) {
+      return (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
+    }
+    final bodyTop =
+        position.pixels +
+        bodyBox.localToGlobal(Offset.zero).dy -
+        listBox.localToGlobal(Offset.zero).dy;
+    final visibleInBody = position.pixels - bodyTop;
+    if (visibleInBody <= 0) return 0;
+    final span = bodyBox.size.height - listBox.size.height;
+    if (span <= 0) return 0;
+    return (visibleInBody / span).clamp(0.0, 1.0);
+  }
+
+  /// 视口顶部命中的正文块与块内比例（B13 块锚点）。
+  ///
+  /// 预览与编辑页的块切分规则一致（都用 [splitMarkdownBlocks]），按块下标准确定位，
+  /// 图文混排或换行高度不同也不会像整体比例那样越滚越偏。
+  MarkdownScrollAnchor? _contentScrollAnchor() {
+    if (!scrollController.hasClients) return null;
+    final position = scrollController.position;
+    if (position.maxScrollExtent <= 0) return null;
+    final listBox = listKey.currentContext?.findRenderObject() as RenderBox?;
+    final bodyBox = bodyKey.currentContext?.findRenderObject() as RenderBox?;
+    if (listBox == null ||
+        bodyBox == null ||
+        !listBox.hasSize ||
+        !bodyBox.hasSize) {
+      return null;
+    }
+    final viewportTop = listBox.localToGlobal(Offset.zero).dy;
+    final bodyTop = bodyBox.localToGlobal(Offset.zero).dy;
+    if (viewportTop <= bodyTop + 0.5) return null;
+    final blocks = splitMarkdownBlocks(entry.body);
+    if (blocks.isEmpty) return null;
+    for (var i = 0; i < blocks.length; i++) {
+      final box =
+          blockKeys[i]?.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      final height = box.size.height;
+      if (top + height <= viewportTop + 0.5) continue;
+      final offset = height <= 0
+          ? 0.0
+          : ((viewportTop - top) / height).clamp(0.0, 1.0);
+      return MarkdownScrollAnchor(
+        blockIndex: i,
+        blockRaw: blocks[i].raw,
+        blockOffset: offset,
+      );
+    }
+    final last = blocks.length - 1;
+    return MarkdownScrollAnchor(
+      blockIndex: last,
+      blockRaw: blocks[last].raw,
+      blockOffset: 1,
+    );
+  }
+
+  void _openEditor(BuildContext context) {
+    final anchor = raw ? null : _contentScrollAnchor();
+    final fraction = anchor == null ? _contentScrollFraction() : 0.0;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EntryEditorPage(
+          entry: entry,
+          initialScrollAnchor: anchor,
+          initialScrollFraction: fraction,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyBody(BuildContext context) async {
+    final text = entry.body;
+    final messenger = ScaffoldMessenger.of(context);
+    if (text.trim().isEmpty) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('正文是空的，没有可复制的内容')));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已复制全文')));
+  }
+
+  Future<void> _jumpToHeading(MarkdownHeading heading) async {
+    final key = blockKeys[heading.blockIndex];
+    if (key == null) return;
+    if (tocExpanded) {
+      onToggleToc();
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final ctx = key.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    await Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: 0.05,
+    );
+  }
 
   Future<void> _saveCategory(BuildContext context, String category) async {
     final entries = AppScope.of(context).entries;
@@ -230,22 +373,107 @@ class _DetailBody extends StatelessWidget {
     );
   }
 
+  Widget _buildToc(BuildContext context, List<MarkdownHeading> headings) {
+    final expanded = tocExpanded;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const ValueKey('toc-toggle'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: onToggleToc,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(Icons.toc, size: 17, color: AppColors.accent),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      '目录（${headings.length}）',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink2,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: AppColors.muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            const Divider(height: 1),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+              ),
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: headings.length,
+                itemBuilder: (context, index) {
+                  final heading = headings[index];
+                  final indent = (heading.level - 1).clamp(0, 5) * 14.0;
+                  final label = heading.text.trim().isEmpty
+                      ? '（无标题）'
+                      : heading.text;
+                  return InkWell(
+                    key: ValueKey('toc-item:$index'),
+                    onTap: () => _jumpToHeading(heading),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(12 + indent, 7, 12, 7),
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: heading.level <= 2 ? 13 : 12,
+                          fontWeight: heading.level <= 2
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: AppColors.ink2,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final files = AppScope.of(context).files;
     final linkedById = <String, LibraryFile>{
       for (final file in files.files) file.id: file,
     };
+    final blocks = splitMarkdownBlocks(entry.body);
+    for (var i = 0; i < blocks.length; i++) {
+      blockKeys.putIfAbsent(i, () => GlobalKey());
+    }
+    final headings = extractHeadings(entry.body);
     return Scaffold(
       backgroundColor: AppColors.paper,
       floatingActionButton: FloatingActionButton(
         heroTag: 'entry-detail-edit',
         tooltip: '编辑',
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => EntryEditorPage(entry: entry),
-          ),
-        ),
+        onPressed: () => _openEditor(context),
         child: const Icon(Icons.edit_outlined, size: 22),
       ),
       appBar: AppBar(
@@ -257,23 +485,19 @@ class _DetailBody extends StatelessWidget {
         title: const Text('条目'),
         actions: [
           IconButton(
-            tooltip: raw ? '渲染' : '原文',
+            tooltip: raw ? '原文' : '渲染',
             onPressed: onToggleRaw,
-            icon: Icon(raw ? Icons.visibility_outlined : Icons.code, size: 21),
+            icon: Icon(raw ? Icons.code : Icons.visibility_outlined, size: 21),
           ),
           EntryMoreMenu(
             pinned: entry.pinned,
             showHistory: entry.history.isNotEmpty,
+            showCopy: true,
             onSelected: (value) {
               if (value == 'pin') _togglePin(context);
-              if (value == 'edit') {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => EntryEditorPage(entry: entry),
-                  ),
-                );
-              }
+              if (value == 'edit') _openEditor(context);
               if (value == 'share') _share(context);
+              if (value == 'copy') _copyBody(context);
               if (value == 'history') _showHistory(context);
               if (value == 'delete') _delete(context);
             },
@@ -284,6 +508,8 @@ class _DetailBody extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
+            key: listKey,
+            controller: scrollController,
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
             children: [
               Wrap(
@@ -424,6 +650,10 @@ class _DetailBody extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
               ],
+              if (!raw && headings.isNotEmpty) ...[
+                _buildToc(context, headings),
+                const SizedBox(height: 12),
+              ],
               if (entry.body.trim().isEmpty)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 30),
@@ -435,20 +665,27 @@ class _DetailBody extends StatelessWidget {
                   ),
                 )
               else if (raw)
-                SelectableText(
-                  entry.body,
-                  style: TextStyle(
-                    fontSize: 16,
-                    height: 1.75,
-                    color: AppColors.ink,
+                KeyedSubtree(
+                  key: bodyKey,
+                  child: SelectableText(
+                    entry.body,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.75,
+                      color: AppColors.ink,
+                    ),
                   ),
                 )
               else
-                MarkdownView(
-                  data: entry.body,
-                  resolveLocalImage: files.localFile,
-                  onToggleTask: (index, checked) =>
-                      _toggleTask(context, index, checked),
+                KeyedSubtree(
+                  key: bodyKey,
+                  child: MarkdownView(
+                    data: entry.body,
+                    resolveLocalImage: files.localFile,
+                    blockKeys: blockKeys,
+                    onToggleTask: (index, checked) =>
+                        _toggleTask(context, index, checked),
+                  ),
                 ),
               if (entry.tags.isNotEmpty) ...[
                 const SizedBox(height: 22),

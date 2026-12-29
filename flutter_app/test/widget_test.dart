@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
+import 'package:shijian/features/editor/entry_editor_page.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
 import 'package:shijian/state/draft_store.dart';
@@ -13,6 +14,7 @@ import 'package:shijian/state/entries_controller.dart';
 import 'package:shijian/state/session_controller.dart';
 import 'package:shijian/state/settings_controller.dart';
 import 'package:shijian/state/update_controller.dart';
+import 'package:shijian/widgets/entry_more_menu.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
 class _FakeRepository implements EntryRepository {
@@ -132,6 +134,39 @@ class _FakeRepository implements EntryRepository {
     if (entry.category.isNotEmpty) categories.add(entry.category);
     tags.addAll(entry.tags);
   }
+}
+
+Future<void> _pumpShijianApp(
+  WidgetTester tester,
+  _FakeRepository repository,
+) async {
+  SharedPreferences.setMockInitialValues({});
+  final entries = EntriesController(repository);
+  await entries.load();
+  final preferences = await SharedPreferences.getInstance();
+  final settings = SettingsController(preferences);
+  final drafts = DraftStore(preferences);
+  final session = SessionController.test(
+    preferences: preferences,
+    entries: entries,
+    repository: repository,
+  );
+  final updates = UpdateController.forTest();
+  addTearDown(() {
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+  await tester.pumpWidget(
+    ShijianApp(
+      session: session,
+      settings: settings,
+      drafts: drafts,
+      updates: updates,
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 void main() {
@@ -809,5 +844,811 @@ void main() {
     entries.dispose();
     settings.dispose();
     updates.dispose();
+  });
+
+  testWidgets('手机编辑页：标题信息默认收起可展开，输入时只保留工具栏并带撤销重做（B14/B16）', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 28, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-phone',
+        title: '布局测试',
+        body: '第一段\n\n第二段',
+        category: '学习',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('布局测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // B16：手机默认收起胶囊行，只显示标题 + 摘要；可展开回三枚胶囊。
+    Finder inEditor(Finder finder) => find.descendant(
+      of: find.byType(EntryEditorPage),
+      matching: finder,
+    );
+    expect(inEditor(find.text('标签')), findsNothing);
+    expect(inEditor(find.text('关联资料')), findsNothing);
+    expect(inEditor(find.text('学习 · 标签 0 · 资料 0')), findsOneWidget);
+    expect(inEditor(find.byTooltip('展开标题信息')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('header-toggle')));
+    await tester.pump();
+    expect(inEditor(find.text('学习')), findsOneWidget);
+    expect(inEditor(find.text('标签')), findsOneWidget);
+    expect(inEditor(find.text('关联资料')), findsOneWidget);
+
+    // B14：未输入时显示统计栏；点进正文块开始编辑后统计栏隐藏，只剩工具栏，
+    // 撤销/重做搬进工具栏左端。
+    expect(find.text('即时渲染'), findsOneWidget);
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('即时渲染'), findsNothing);
+    expect(find.byTooltip('撤销'), findsOneWidget);
+    expect(find.byTooltip('重做'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('从预览滑到中间进入编辑，编辑页不再回到顶部（B13）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 28, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-scroll',
+        title: '滚动记忆测试',
+        body: List.generate(60, (i) => '第 $i 段正文内容').join('\n\n'),
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('滚动记忆测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    final detailPosition = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(detailPosition.pixels, greaterThan(0));
+
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    final editorScrollable = find.descendant(
+      of: find.byType(LiveMarkdownEditor),
+      matching: find.byType(Scrollable),
+    );
+    expect(editorScrollable, findsOneWidget);
+    final editorPosition = tester
+        .state<ScrollableState>(editorScrollable)
+        .position;
+    expect(
+      editorPosition.pixels,
+      greaterThan(0),
+      reason: '编辑页应按预览正文的块锚点定位，而不是从顶部开始',
+    );
+    expect(
+      editorPosition.pixels,
+      lessThan(editorPosition.maxScrollExtent * 0.8),
+      reason: '应按预览顶部块锚点落在正文中部，而不是被夹到底部',
+    );
+    expect(find.byType(LiveMarkdownEditor), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('详情页可折叠目录：展开并点击跳转到对应标题（B17）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    final body = [
+      '# 一级标题',
+      for (var i = 0; i < 16; i++) '开头正文 $i',
+      '## **二级** [链接](https://example.com)',
+      for (var i = 0; i < 16; i++) '中间正文 $i',
+      '### `代码` ~~删除~~',
+      for (var i = 0; i < 16; i++) '结尾正文 $i',
+    ].join('\n\n');
+    repository.entries.add(
+      Entry(
+        id: 'e-toc',
+        title: '目录测试',
+        body: body,
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('目录测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('目录（3）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('toc-item:0')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('toc-toggle')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('toc-item:0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('toc-item:1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('toc-item:2')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('toc-item:1')),
+        matching: find.text('二级 链接'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('toc-item:2')),
+        matching: find.text('代码 删除'),
+      ),
+      findsOneWidget,
+    );
+
+    final detailScrollable = find.byType(Scrollable).first;
+    final before = tester
+        .state<ScrollableState>(detailScrollable)
+        .position
+        .pixels;
+    await tester.tap(find.byKey(const ValueKey('toc-item:2')));
+    await tester.pumpAndSettle();
+    final after = tester
+        .state<ScrollableState>(detailScrollable)
+        .position
+        .pixels;
+    expect(after, greaterThan(before + 100), reason: '点目录项应滚到对应标题位置');
+    expect(
+      find.byKey(const ValueKey('toc-item:0')),
+      findsNothing,
+      reason: '跳转后目录应收起',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页正文没有标题时不显示目录入口（B17）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-no-toc',
+        title: '无标题目录测试',
+        body: '第一段\n\n第二段\n\n> # 引用里的井号不算标题',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('无标题目录测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('目录（'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页更多菜单一键复制正文全文（B19）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    const body = '# 标题\n\n- 列表项\n  **加粗** 与 `代码`\n\n最后一行';
+    repository.entries.add(
+      Entry(
+        id: 'e-copy-detail',
+        title: '复制详情测试',
+        body: body,
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('复制详情测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制全文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(copied, body);
+    expect(find.text('已复制全文'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页空正文复制给出提示且不写剪贴板（B19）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-copy-empty',
+        title: '空正文复制测试',
+        body: '',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('空正文复制测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    var clipboardCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') clipboardCalls++;
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制全文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(clipboardCalls, 0);
+    expect(find.text('正文是空的，没有可复制的内容'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('编辑页更多菜单一键复制当前实时正文（B19）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-copy-editor',
+        title: '复制编辑测试',
+        body: '旧正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('复制编辑测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
+    await tester.pump();
+    await tester.enterText(
+      find.byType(TextField).last,
+      '新正文 **加粗**\n\n第二段',
+    );
+    await tester.pump();
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    await tester.tap(find.byType(EntryMoreMenu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制全文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(copied, '新正文 **加粗**\n\n第二段');
+    expect(find.text('已复制全文'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('编辑页空正文复制给出提示且不写剪贴板（B19）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.byTooltip('新建条目'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    var clipboardCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') clipboardCalls++;
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制全文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(clipboardCalls, 0);
+    expect(find.text('正文是空的，没有可复制的内容'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页长目录可内部滚动，点重复标题跳到对应位置（B17）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    final parts = <String>[];
+    for (var i = 0; i < 16; i++) {
+      parts.add('## 章节 $i');
+      parts.add('章节 $i 正文第一段');
+      parts.add('章节 $i 正文第二段');
+    }
+    parts.add('## 重复标题');
+    parts.add('重复正文 A');
+    for (var i = 16; i < 28; i++) {
+      parts.add('## 章节 $i');
+      parts.add('章节 $i 正文第一段');
+      parts.add('章节 $i 正文第二段');
+    }
+    parts.add('## 重复标题');
+    parts.add('重复正文 B');
+    repository.entries.add(
+      Entry(
+        id: 'e-toc-long',
+        title: '长目录测试',
+        body: parts.join('\n\n'),
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('长目录测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('目录（30）'), findsOneWidget);
+    expect(find.byTooltip('渲染'), findsOneWidget);
+    await tester.tap(find.byTooltip('渲染'));
+    await tester.pump();
+    expect(find.textContaining('目录（'), findsNothing);
+    expect(find.byTooltip('原文'), findsOneWidget);
+    await tester.tap(find.byTooltip('原文'));
+    await tester.pump();
+    expect(find.text('目录（30）'), findsOneWidget);
+    expect(find.byTooltip('渲染'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('toc-toggle')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('toc-item:0')), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).last, const Offset(0, -1600));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('toc-item:29')),
+      findsOneWidget,
+      reason: '长目录限制高度后应能在内部滚动到最后一项',
+    );
+    final before = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .pixels;
+    await tester.tap(find.byKey(const ValueKey('toc-item:29')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('toc-item:29')), findsNothing);
+    final after = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .pixels;
+    expect(after, greaterThan(before + 200));
+    final targetParagraph = find.text('重复正文 B');
+    expect(targetParagraph, findsOneWidget);
+    final paragraphTop = tester.getTopLeft(targetParagraph).dy;
+    expect(
+      paragraphTop,
+      greaterThan(0),
+      reason: '应跳到第二个“重复标题”对应位置，而不是第一个同名标题',
+    );
+    expect(paragraphTop, lessThan(500));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('原文预览进入编辑按比例兜底恢复滚动（B13）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-raw-scroll',
+        title: '原文滚动兜底测试',
+        body: List.generate(70, (i) => '第 $i 段原文内容，用于制造足够长的原文滚动。').join('\n\n'),
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final entries = EntriesController(repository);
+    await entries.load();
+    final preferences = await SharedPreferences.getInstance();
+    final settings = SettingsController(preferences);
+    final drafts = DraftStore(preferences);
+    final session = SessionController.test(
+      preferences: preferences,
+      entries: entries,
+      repository: repository,
+    );
+    final updates = UpdateController.forTest();
+    await tester.pumpWidget(
+      ShijianApp(
+        session: session,
+        settings: settings,
+        drafts: drafts,
+        updates: updates,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('原文滚动兜底测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('渲染'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    final detailPosition = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(detailPosition.pixels, greaterThan(0));
+
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    final editorScrollable = find.descendant(
+      of: find.byType(LiveMarkdownEditor),
+      matching: find.byType(Scrollable),
+    );
+    final editorPosition = tester
+        .state<ScrollableState>(editorScrollable)
+        .position;
+    expect(editorPosition.pixels, greaterThan(0));
+    expect(editorPosition.pixels, lessThan(editorPosition.maxScrollExtent));
+    expect(tester.takeException(), isNull);
+    entries.dispose();
+    settings.dispose();
+    updates.dispose();
+  });
+
+  testWidgets('复杂 Markdown 全文复制保留标记、表格、代码与换行（B19）', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    const body =
+        '# 标题 #\n\n'
+        '- 列表项\n'
+        '  **加粗** 与 `代码`\n\n'
+        '```dart\nprint("hello");\n```\n\n'
+        '| 名称 | 数量 |\n'
+        '| --- | --- |\n'
+        '| 苹果 | 3 |\n\n'
+        '- [ ] 待办  \n\n'
+        '最后一行\n';
+    repository.entries.add(
+      Entry(
+        id: 'e-copy-complex',
+        title: '复杂正文复制测试',
+        body: body,
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('复杂正文复制测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制全文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(copied, body);
+    expect(find.text('已复制全文'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页纯空白正文复制不写剪贴板（B19）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-copy-blank',
+        title: '空白正文复制测试',
+        body: '  \n\t  \n',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('空白正文复制测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    var clipboardCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') clipboardCalls++;
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制全文'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(clipboardCalls, 0);
+    expect(find.text('正文是空的，没有可复制的内容'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页多个分离任务块勾选后可以取消，不会误改其他任务项', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    const body = '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块';
+    repository.entries.add(
+      Entry(
+        id: 'e-task-blocks',
+        title: '分离任务块测试',
+        body: body,
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('分离任务块测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      repository.entries.single.body,
+      '- [ ] 第一块\n\n中间说明\n\n- [x] 第二块',
+    );
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isTrue);
+
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      repository.entries.single.body,
+      '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块',
+    );
+    expect(
+      tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('顶部原文/渲染切换按钮显示当前状态，而不是下一步动作', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 29, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-mode-state',
+        title: '模式状态测试',
+        body: '# 标题\n\n正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('模式状态测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byTooltip('渲染'), findsOneWidget);
+    await tester.tap(find.byTooltip('渲染'));
+    await tester.pump();
+    expect(find.byTooltip('原文'), findsOneWidget);
+    await tester.tap(find.byTooltip('原文'));
+    await tester.pump();
+    expect(find.byTooltip('渲染'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('渲染'), findsOneWidget);
+    expect(find.text('原文'), findsNothing);
+    await tester.tap(find.text('渲染'));
+    await tester.pumpAndSettle();
+    expect(find.text('原文'), findsOneWidget);
+    expect(find.text('渲染'), findsNothing);
+    await tester.tap(find.text('原文'));
+    await tester.pumpAndSettle();
+    expect(find.text('渲染'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

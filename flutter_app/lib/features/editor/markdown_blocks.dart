@@ -16,6 +16,77 @@ class MarkdownBlock {
       MarkdownBlock(raw: raw, type: parseBlockType(raw));
 }
 
+/// 从详情页预览恢复编辑页滚动位置时的正文块锚点（B13）。
+class MarkdownScrollAnchor {
+  const MarkdownScrollAnchor({
+    required this.blockIndex,
+    required this.blockRaw,
+    this.blockOffset = 0,
+  });
+
+  /// splitMarkdownBlocks 的下标。
+  final int blockIndex;
+
+  /// 该块原文，草稿改写后用于兜底匹配。
+  final String blockRaw;
+
+  /// 0..1，视口顶部落在该块内的比例。
+  final double blockOffset;
+}
+
+/// 大纲目录里的一个标题条目（B17）。
+class MarkdownHeading {
+  const MarkdownHeading({
+    required this.blockIndex,
+    required this.level,
+    required this.text,
+  });
+
+  final int blockIndex;
+  final int level;
+  final String text;
+}
+
+/// 提取正文中的 Markdown 标题，生成可折叠大纲目录（B17）。
+/// [MarkdownHeading.blockIndex] 与 splitMarkdownBlocks 的下标对齐。
+List<MarkdownHeading> extractHeadings(String source) {
+  final blocks = splitMarkdownBlocks(source);
+  final headings = <MarkdownHeading>[];
+  final headingRe = RegExp(r'^ {0,3}(#{1,6})\s+(.*)$');
+  for (var i = 0; i < blocks.length; i++) {
+    final block = blocks[i];
+    if (block.type != 'heading') continue;
+    final match = headingRe.firstMatch(block.raw);
+    if (match == null) continue;
+    final level = match.group(1)!.length;
+    final text = _cleanHeadingText(match.group(2) ?? '');
+    headings.add(MarkdownHeading(blockIndex: i, level: level, text: text));
+  }
+  return headings;
+}
+
+/// 清洗标题里的行内标记：图片取 alt、链接取文本，去掉加粗/斜体/代码/删除线/尾部 #。
+String _cleanHeadingText(String raw) {
+  var text = raw;
+  text = text.replaceAllMapped(
+    RegExp(r'!\[([^\]]*)\]\([^)]*\)'),
+    (match) => match.group(1) ?? '',
+  );
+  text = text.replaceAllMapped(
+    RegExp(r'\[([^\]]*)\]\([^)]*\)'),
+    (match) => match.group(1) ?? '',
+  );
+  text = text
+      .replaceAll('**', '')
+      .replaceAll('__', '')
+      .replaceAll('~~', '')
+      .replaceAll('`', '')
+      .replaceAll('*', '');
+  // CommonMark 的 ATX 闭合井号前必须有空白，避免把 “C#” / “F#” 误删成 “C” / “F”。
+  text = text.replaceAll(RegExp(r'\s+#+\s*$'), '');
+  return text.trim();
+}
+
 bool isMarkdownBlockStart(List<String> lines, int index) {
   final line = lines[index];
   if (line.trim().isEmpty) return true;
@@ -32,6 +103,54 @@ bool isMarkdownBlockStart(List<String> lines, int index) {
     return true;
   }
   return false;
+}
+
+/// 渲染页里一个空行/空格行占用的高度（与正文 16px × 1.75 行高一致）。
+const double markdownBlankLineHeight = 28;
+
+/// 去掉块首的 Markdown 标记，只留下可见正文（用于判断是否只有标记）。
+String plainMarkdownContent(String type, String raw) {
+  if (type == 'task') return taskContent(raw);
+  if (type == 'heading') {
+    return raw.replaceFirst(RegExp(r'^\s{0,3}#{1,6}\s*'), '');
+  }
+  if (type == 'bullet') return raw.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
+  if (type == 'ordered') return raw.replaceFirst(RegExp(r'^\s*\d+\.\s+'), '');
+  if (type == 'quote') return raw.replaceFirst(RegExp(r'^\s{0,3}>\s?'), '');
+  return raw;
+}
+
+/// 只有标记没有正文的块（如 `# `、`## `、`- `、`1. `、`> `）。
+bool isMarkerOnlyBlock(MarkdownBlock block) {
+  if (block.isAtomic) return false;
+  if (block.type == 'paragraph' || block.type == 'task') return false;
+  if (block.raw.trim().isEmpty) return false;
+  return plainMarkdownContent(block.type, block.raw).trim().isEmpty;
+}
+
+/// 只有标记的块在渲染态按对应样式留出空行高度，不显示标记字符。
+double markerOnlyBlockHeight(MarkdownBlock block) {
+  if (block.type == 'heading') {
+    final level =
+        RegExp(r'^\s{0,3}(#{1,6})').firstMatch(block.raw)?.group(1)?.length ?? 1;
+    final size = switch (level) {
+      1 => 25.0,
+      2 => 21.0,
+      3 => 18.0,
+      4 => 16.0,
+      5 => 15.0,
+      _ => 14.0,
+    };
+    final height = switch (level) {
+      1 => 1.35,
+      2 => 1.4,
+      3 => 1.45,
+      _ => 1.5,
+    };
+    return size * height;
+  }
+  if (block.type == 'quote') return 16 * 1.65;
+  return markdownBlankLineHeight;
 }
 
 String parseBlockType(String raw) {

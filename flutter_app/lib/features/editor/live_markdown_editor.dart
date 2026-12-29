@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,9 +25,15 @@ class LiveMarkdownEditor extends StatefulWidget {
     this.onBeforeStructureChange,
     this.onSelectAll,
     this.onSelectRange,
+    this.initialScrollAnchor,
+    this.initialScrollFraction = 0,
   });
 
   final TextEditingController controller;
+  /// 从详情预览进入编辑时，按正文块锚点恢复滚动位置（B13）。
+  final MarkdownScrollAnchor? initialScrollAnchor;
+  /// 拿不到块锚点时的兜底：按正文滚动比例恢复滚动位置（0–1；0 表示从顶部开始）。
+  final double initialScrollFraction;
   final ActiveEditorChanged? onActiveEditorChanged;
   final LocalImageResolver? resolveLocalImage;
   final VoidCallback? onBeforeStructureChange;
@@ -42,15 +49,24 @@ class LiveMarkdownEditor extends StatefulWidget {
 }
 
 class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
-  static const double _minBlockHeight = 28;
-
   final TextEditingController _activeController = TextEditingController();
   final FocusNode _activeFocus = FocusNode();
   final GlobalKey _activeEditorKey = GlobalKey();
+  final GlobalKey _listKey = GlobalKey();
+  final Map<int, GlobalKey> _blockKeys = {};
+  final ScrollController _scroll = ScrollController();
 
   late List<MarkdownBlock> _blocks;
   int _active = -1;
   bool _syncing = false;
+  bool _scrollRestored = false;
+  int _scrollRestoreAttempts = 0;
+  int? _anchorTargetIndex;
+  double _anchorBlockOffset = 0;
+  bool _anchorPending = false;
+  bool _anchorStabilized = false;
+  bool _alignScheduled = false;
+  int _anchorAttempts = 0;
 
   @override
   void initState() {
@@ -58,6 +74,187 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _blocks = splitMarkdownBlocks(widget.controller.text);
     _activeController.addListener(_onActiveChanged);
     widget.controller.addListener(_onExternalChanged);
+    final anchor = widget.initialScrollAnchor;
+    if (anchor != null) {
+      _startAnchorRestore(anchor);
+    } else if (widget.initialScrollFraction > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreInitialScroll());
+    }
+  }
+
+  int _resolveAnchorBlock(MarkdownScrollAnchor anchor) {
+    if (anchor.blockIndex >= 0 &&
+        anchor.blockIndex < _blocks.length &&
+        _blocks[anchor.blockIndex].raw == anchor.blockRaw) {
+      return anchor.blockIndex;
+    }
+    final matched = _blocks.indexWhere((block) => block.raw == anchor.blockRaw);
+    if (matched >= 0) return matched;
+    if (anchor.blockIndex < 0) return 0;
+    if (anchor.blockIndex >= _blocks.length) return _blocks.length - 1;
+    return anchor.blockIndex;
+  }
+
+  void _startAnchorRestore(MarkdownScrollAnchor anchor) {
+    if (_blocks.isEmpty) {
+      _scrollRestored = true;
+      return;
+    }
+    _anchorTargetIndex = _resolveAnchorBlock(anchor);
+    _anchorBlockOffset = anchor.blockOffset.clamp(0.0, 1.0);
+    _anchorPending = true;
+    _anchorStabilized = false;
+    _anchorAttempts = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _alignToAnchor());
+  }
+
+  void _scheduleAnchorAlign() {
+    if (!mounted || !_anchorPending || _alignScheduled) return;
+    _alignScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _alignScheduled = false;
+      _alignToAnchor();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _cancelAnchor() {
+    _anchorPending = false;
+    _anchorStabilized = false;
+    _anchorTargetIndex = null;
+  }
+
+  void _finishAnchor() {
+    _cancelAnchor();
+    _scrollRestored = true;
+  }
+
+  /// 把锚点块按块内比例对齐到视口顶部；编辑页 ListView 懒构建，
+  /// 目标块未挂载时先按方向翻页，挂载后再精确修正（B13）。
+  void _alignToAnchor() {
+    if (!mounted || !_anchorPending) return;
+    final target = _anchorTargetIndex;
+    if (target == null || target < 0 || target >= _blocks.length) {
+      _finishAnchor();
+      return;
+    }
+    if (!_scroll.hasClients) {
+      _finishAnchor();
+      return;
+    }
+    if (_anchorAttempts >= 80) {
+      _finishAnchor();
+      return;
+    }
+    _anchorAttempts++;
+    final position = _scroll.position;
+    if (position.maxScrollExtent <= 0) {
+      if (_anchorAttempts < 6) {
+        _scheduleAnchorAlign();
+      } else {
+        _finishAnchor();
+      }
+      return;
+    }
+    final box =
+        _blockKeys[target]?.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) {
+      final mountedIndices = <int>[];
+      for (final entry in _blockKeys.entries) {
+        final ctx = entry.value.currentContext;
+        if (ctx == null) continue;
+        final rb = ctx.findRenderObject();
+        if (rb is RenderBox && rb.attached && rb.hasSize) {
+          mountedIndices.add(entry.key);
+        }
+      }
+      double next;
+      if (mountedIndices.isEmpty) {
+        final ratio = _blocks.length <= 1
+            ? 0.0
+            : target / (_blocks.length - 1);
+        next = ratio * position.maxScrollExtent;
+      } else {
+        mountedIndices.sort();
+        final viewport = position.viewportDimension <= 0
+            ? 300.0
+            : position.viewportDimension;
+        if (target > mountedIndices.last) {
+          next = position.pixels + viewport * 0.75;
+        } else if (target < mountedIndices.first) {
+          next = position.pixels - viewport * 0.75;
+        } else {
+          _scheduleAnchorAlign();
+          return;
+        }
+      }
+      next = next
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      if ((next - position.pixels).abs() < 0.5) {
+        _finishAnchor();
+        return;
+      }
+      _scroll.jumpTo(next);
+      _scheduleAnchorAlign();
+      return;
+    }
+    final listBox = _listKey.currentContext?.findRenderObject() as RenderBox?;
+    if (listBox == null || !listBox.attached || !listBox.hasSize) {
+      _scheduleAnchorAlign();
+      return;
+    }
+    final viewportTop = listBox.localToGlobal(Offset.zero).dy;
+    final blockTop = box.localToGlobal(Offset.zero).dy;
+    final blockHeight = box.size.height;
+    final desiredTop = viewportTop - _anchorBlockOffset * blockHeight;
+    final delta = blockTop - desiredTop;
+    if (delta.abs() <= 0.5) {
+      _anchorStabilized = true;
+      _anchorAttempts = 0;
+      return;
+    }
+    final next = (position.pixels + delta)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((next - position.pixels).abs() < 0.5) {
+      _anchorStabilized = true;
+      return;
+    }
+    _scroll.jumpTo(next);
+    _scheduleAnchorAlign();
+  }
+
+  /// 从详情页进来时按比例把编辑页滚到对应正文位置；只在首次进入尝试一次。
+  void _restoreInitialScroll() {
+    if (!mounted || _scrollRestored) return;
+    final fraction = widget.initialScrollFraction;
+    if (fraction <= 0) {
+      _scrollRestored = true;
+      return;
+    }
+    if (!_scroll.hasClients || _blocks.isEmpty) {
+      _scrollRestored = true;
+      return;
+    }
+    final position = _scroll.position;
+    if (position.maxScrollExtent <= 0) {
+      if (_scrollRestoreAttempts < 2) {
+        _scrollRestoreAttempts++;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _restoreInitialScroll(),
+        );
+      } else {
+        _scrollRestored = true;
+      }
+      return;
+    }
+    _scrollRestored = true;
+    final target = (fraction * position.maxScrollExtent).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _scroll.jumpTo(target);
   }
 
   @override
@@ -76,6 +273,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _activeController.removeListener(_onActiveChanged);
     _activeController.dispose();
     _activeFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -136,6 +334,14 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _active = -1;
     _activeController.text = '';
     _syncing = false;
+    final anchor = widget.initialScrollAnchor;
+    if (_anchorPending && anchor != null) {
+      if (_blocks.isEmpty) {
+        _finishAnchor();
+      } else {
+        _anchorTargetIndex = _resolveAnchorBlock(anchor);
+      }
+    }
     _notifyActive();
     if (mounted) setState(() {});
   }
@@ -269,26 +475,12 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     });
   }
 
-  String _plainContent(String type, String raw) {
-    if (type == 'task') return taskContent(raw);
-    if (type == 'heading') {
-      return raw.replaceFirst(RegExp(r'^\s{0,3}#{1,6}\s*'), '');
-    }
-    if (type == 'bullet') return raw.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
-    if (type == 'ordered') return raw.replaceFirst(RegExp(r'^\s*\d+\.\s+'), '');
-    if (type == 'quote') return raw.replaceFirst(RegExp(r'^\s{0,3}>\s?'), '');
-    return raw;
-  }
+  String _plainContent(String type, String raw) =>
+      plainMarkdownContent(type, raw);
 
   /// 只有标记没有正文的块（如 `# `、`## `、`- `、`1. `、`> `）。
-  /// 这类块直接交给 Markdown 渲染会变成 0 高度（标题完全不可见、点不到），
-  /// 所以在渲染态保留标记本身，并给一个最小高度。
-  bool _isMarkerOnly(MarkdownBlock block) {
-    if (block.isAtomic) return false;
-    if (block.type == 'paragraph' || block.type == 'task') return false;
-    if (block.raw.trim().isEmpty) return false;
-    return _plainContent(block.type, block.raw).trim().isEmpty;
-  }
+  /// 渲染态不显示标记字符，按对应样式的空行高度占位，并保留点击回到编辑。
+  bool _isMarkerOnly(MarkdownBlock block) => isMarkerOnlyBlock(block);
 
   /// 把渲染块上的点击位置换算成块内字符 offset（“点哪落哪”）。
   /// 排版按 `MarkdownView` 的字号近似：正文 16/1.75、标题按层级、
@@ -395,15 +587,12 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     onSelectRange(start, raw.isEmpty ? start : start + raw.length);
   }
 
-  Widget _renderedBlock(Widget child) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _minBlockHeight),
-      child: Align(alignment: Alignment.centerLeft, child: child),
-    );
-  }
+  Widget _renderedBlock(Widget child) =>
+      Align(alignment: Alignment.centerLeft, child: child);
 
   void _activate(int index, {int? offset}) {
     if (index < 0 || index >= _blocks.length) return;
+    _cancelAnchor();
     if (_active == index) {
       if (offset != null) {
         final raw = _blocks[index].raw;
@@ -434,6 +623,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   }
 
   void _addBlock() {
+    _cancelAnchor();
     _syncing = true;
     _blocks.add(const MarkdownBlock(raw: '', type: 'paragraph'));
     final index = _blocks.length - 1;
@@ -452,6 +642,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   }
 
   void _toggleTaskAt(int index, int taskIndex, bool checked) {
+    _cancelAnchor();
     final block = _blocks[index];
     final nextRaw = toggleTaskRawAt(block.raw, taskIndex, checked);
     if (nextRaw == block.raw) return;
@@ -479,6 +670,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     _notifyActive();
     if (mounted) setState(() {});
   }
+
+  GlobalKey _blockKeyFor(int index) =>
+      _blockKeys.putIfAbsent(index, () => GlobalKey());
 
   Widget _buildBlock(int index) {
     final block = _blocks[index];
@@ -537,22 +731,21 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     } else if (_isMarkerOnly(block)) {
       content = _tapToEdit(
         index,
-        _renderedBlock(
-          Text(
-            block.raw.trimRight(),
-            style: TextStyle(
-              fontSize: 16,
-              height: 1.75,
-              color: AppColors.muted,
-            ),
-          ),
+        SizedBox(
+          key: ValueKey('marker-placeholder:$index'),
+          height: markerOnlyBlockHeight(block),
+          width: double.infinity,
         ),
         locateCaret: false,
       );
     } else if (block.raw.trim().isEmpty) {
       content = _tapToEdit(
         index,
-        const SizedBox(height: _minBlockHeight, width: double.infinity),
+        SizedBox(
+          key: ValueKey('blank-block:$index'),
+          height: markdownBlankLineHeight,
+          width: double.infinity,
+        ),
         locateCaret: false,
       );
     } else {
@@ -607,21 +800,53 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         ),
       );
     }
-    return ListView(
+    final children = <Widget>[];
+    var previousBlank = false;
+    for (var i = 0; i < _blocks.length; i++) {
+      final block = _blocks[i];
+      // 每个空行/空格行单独渲染一行高度，连续空行不再折叠（B11）。
+      final isBlank = _active != i && block.raw.trim().isEmpty;
+      if (children.isNotEmpty && !isBlank && !previousBlank) {
+        // 块间距与详情页的 MarkdownView.blockSpacing 同一个值（B3）。
+        children.add(const SizedBox(height: MarkdownView.blockSpacing));
+      }
+      final blockKey = _blockKeyFor(i);
+      children.add(KeyedSubtree(key: blockKey, child: _buildBlock(i)));
+      previousBlank = isBlank;
+    }
+    children.add(
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _addBlock,
+        child: const SizedBox(height: 64),
+      ),
+    );
+    final list = ListView(
+      key: _listKey,
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
-      children: [
-        for (var i = 0; i < _blocks.length; i++) ...[
-          _buildBlock(i),
-          // 块间距与详情页的 MarkdownView.blockSpacing 同一个值（B3）。
-          if (i < _blocks.length - 1)
-            const SizedBox(height: MarkdownView.blockSpacing),
-        ],
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _addBlock,
-          child: const SizedBox(height: 64),
-        ),
-      ],
+      children: children,
+    );
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        // 图片异步加载等导致内容高度变化时，保持锚点对齐（B13）。
+        if (_anchorPending && _anchorStabilized) _scheduleAnchorAlign();
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (_anchorPending) {
+            final userScrolling =
+                (notification is ScrollStartNotification &&
+                    notification.dragDetails != null) ||
+                (notification is UserScrollNotification &&
+                    notification.direction != ScrollDirection.idle);
+            if (userScrolling) _cancelAnchor();
+          }
+          return false;
+        },
+        child: list,
+      ),
     );
   }
 }
