@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/features/editor/live_markdown_editor.dart';
+import 'package:shijian/features/editor/markdown_blocks.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
 TextField _cellField(WidgetTester tester, String key) {
@@ -276,7 +277,7 @@ void main() {
     );
   });
 
-  testWidgets('只有标记的空标题在渲染态显示 # 且可点击回到编辑', (tester) async {
+  testWidgets('只有标记的空标题在渲染态不显示 #，占位仍可点击回到编辑', (tester) async {
     final controller = TextEditingController(text: '# \n\n正文');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -285,8 +286,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('#'), findsOneWidget);
-    await tester.tap(find.text('#'));
+    expect(find.text('#'), findsNothing, reason: 'B11：渲染态不再显示残留标记');
+    final placeholder = find.byKey(const ValueKey('marker-placeholder:0'));
+    expect(placeholder, findsOneWidget);
+    await tester.tap(placeholder);
     await tester.pump();
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller!.text, '# ');
@@ -314,7 +317,7 @@ void main() {
     );
   });
 
-  testWidgets('其它只有标记的块（## / 引用 / 有序 / 无序）也保留标记', (tester) async {
+  testWidgets('其它只有标记的块（## / 引用 / 有序 / 无序）也不显示残留标记但可点击', (tester) async {
     final controller = TextEditingController(text: '## \n\n> \n\n1. \n\n- ');
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -323,10 +326,107 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('##'), findsOneWidget);
-    expect(find.text('>'), findsOneWidget);
-    expect(find.text('1.'), findsOneWidget);
-    expect(find.text('-'), findsOneWidget);
+    expect(find.text('##'), findsNothing);
+    expect(find.text('>'), findsNothing);
+    expect(find.text('1.'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    for (final index in [0, 2, 4, 6]) {
+      expect(
+        find.byKey(ValueKey('marker-placeholder:$index')),
+        findsOneWidget,
+        reason: '第 $index 块仍保留可点占位',
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey('marker-placeholder:2')));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '> ',
+    );
+    expect(controller.text, '## \n\n> \n\n1. \n\n- ');
+  });
+
+  testWidgets('连续空行/空格行逐个保留一行高度、不折叠，原文本不变（B11）', (
+    tester,
+  ) async {
+    final controller = TextEditingController(text: '第一段\n\n\n   \n第二段');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkdownView), findsNWidgets(2));
+    for (final index in [1, 2, 3]) {
+      final blank = find.byKey(ValueKey('blank-block:$index'));
+      expect(blank, findsOneWidget, reason: '第 $index 个空白行仍单独渲染');
+      expect(tester.getSize(blank).height, markdownBlankLineHeight);
+    }
+    await tester.tap(find.byKey(const ValueKey('blank-block:3')));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '   ',
+    );
+    expect(controller.text, '第一段\n\n\n   \n第二段');
+  });
+
+  testWidgets('只有标记的空块按对应样式留空行高度，不显示残留字符（B11）', (tester) async {
+    final controller = TextEditingController(text: '# \n\n> \n\n- ');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('#'), findsNothing);
+    expect(find.text('>'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('marker-placeholder:0')))
+          .height,
+      markerOnlyBlockHeight(MarkdownBlock.fromRaw('# ')),
+    );
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('marker-placeholder:2')))
+          .height,
+      markerOnlyBlockHeight(MarkdownBlock.fromRaw('> ')),
+    );
+    expect(controller.text, '# \n\n> \n\n- ');
+  });
+
+  testWidgets('按 initialScrollFraction 首次进入时定位到正文对应位置（B13）', (
+    tester,
+  ) async {
+    final controller = TextEditingController(
+      text: List.generate(40, (i) => '第 $i 段').join('\n\n'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveMarkdownEditor(
+            controller: controller,
+            initialScrollFraction: 0.5,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    final position = scrollable.position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(
+      position.pixels,
+      closeTo(position.maxScrollExtent * 0.5, 20),
+    );
   });
 
   testWidgets('回车后只有空格的行保留空格', (tester) async {

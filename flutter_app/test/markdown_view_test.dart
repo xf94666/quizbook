@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shijian/features/editor/markdown_blocks.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
 void main() {
@@ -154,9 +155,45 @@ void main() {
       ),
     );
     await tester.pump();
-    final body = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+    final bodies = tester.widgetList<MarkdownBody>(find.byType(MarkdownBody));
+    expect(bodies, isNotEmpty);
     expect(MarkdownView.blockSpacing, 12);
-    expect(body.styleSheet?.blockSpacing, MarkdownView.blockSpacing);
+    for (final body in bodies) {
+      expect(body.styleSheet?.blockSpacing, MarkdownView.blockSpacing);
+    }
+  });
+
+  testWidgets('连续空行与空格行在详情渲染中逐个保留一行高度，不折叠（B11）', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(data: '第一段\n\n\n   \n第二段', selectable: false),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final index in [1, 2, 3]) {
+      final blank = find.byKey(ValueKey('markdown-blank:$index'));
+      expect(blank, findsOneWidget);
+      expect(tester.getSize(blank).height, markdownBlankLineHeight);
+    }
+  });
+
+  testWidgets('只有标记没有正文的块不显示残留字符，按样式留出高度（B11）', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MarkdownView(data: '# \n\n> \n\n- ', selectable: false),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('#'), findsNothing);
+    expect(find.text('>'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    expect(find.byKey(const ValueKey('markdown-marker:0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('markdown-marker:2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('markdown-marker:4')), findsOneWidget);
   });
 
   group('separateImageLines 让相邻图片各自成段', () {

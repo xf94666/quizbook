@@ -74,7 +74,8 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 | 旧数据库兼容 | 旧 `kind` 列保留、v5 升级 v6 | `entry_db_compat_test.dart`、`template_repository_test.dart` | 使用真实 SQLite 迁移 |
 | 本地资料文件 | 文件元数据、缺失回退 | `files_controller_test.dart`、`entry_linked_files_test.dart` | |
 | 条目关联资料 | 编辑页多选关联、详情页打开全部关联、导入导出保留 | `entry_linked_files_test.dart` | |
-| 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态保留标记并可点；纯空白行原样保留；空任务块文字区可点进编辑 | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_tools_all_test.dart`、`editor_focus_test.dart` | 含输入连接回归 |
+| 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态不显示标记字符、按对应样式留空行高度并可点回编辑；连续空行/空格行逐个保留一行高度不折叠、原文不变，详情预览与编辑页规则一致；纯空白行原样保留；空任务块文字区可点进编辑 | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_view_test.dart`、`markdown_tools_all_test.dart`、`editor_focus_test.dart` | 含输入连接回归 |
+| 编辑页滚动与手机布局 | 从预览滑到中间进编辑按正文比例恢复位置；手机（最短边 `<600`）头部标题胶囊默认收起可展开、输入时隐藏统计栏只留工具栏并带撤销/重做；平板保持统计栏常驻 | `live_markdown_editor_test.dart`、`widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…） | B13/B14/B16 |
 | 编辑焦点/键盘 | 回车换行、切换块、表格增删行列、单元格内输入换行后焦点和键盘保持；即时渲染 Ctrl+A 切原文并全选整篇 | `editor_focus_test.dart`、`live_markdown_editor_test.dart`、`widget_test.dart` | 必测三层断言见 §3 |
 | 表格编辑 | 任意行列选择/插入/删除、删最后列移除整表、对齐、横向滚动、部分选择 | `markdown_blocks_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart` | 覆盖行号选中不取消选择 |
 | 撤销/重做 | 连续输入合并、结构操作独立成步、redo 截断、编辑页/表格/字数行按钮 | `edit_history_test.dart`、`widget_test.dart`、`live_markdown_editor_test.dart` | 含整表删除后撤销恢复 |
@@ -98,7 +99,7 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 - **Android 分享接收 / 系统打开文件**：需要真实 `Intent` 或 `adb shell am start` 触发，当前未进入全自动回归。
 - **OEM 输入法键盘行为**：`TestTextInput` 能验证 Flutter 输入连接是否被 `clearClient/hide` 断开（本轮焦点 bug 的根因），但不同厂商键盘动画仍需模拟器/真机确认一次。
 - **真实账号登录**：按 `README.md` 的账号联调章节启动本机临时服务器后运行 `integration_test/login_smoke_test.dart`；临时账号不要写入仓库。
-- **真机/模拟器安装包**：手机用 `dist/8.5.0/QuizBook-8.5.0-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
+- **真机/模拟器安装包**：手机用 `dist/8.5.1/QuizBook-8.5.1-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
 - **真机安装弹「允许安装」**：小米/HyperOS 上 `adb install -r` 若停下等确认，是 `adb_install_need_confirm=1`，跟「USB 调试」开关无关；判定和处理见 `docs/command-failure-playbook.md` §3.4。装完用 `adb shell dumpsys package com.quizbook.shijian | grep installerPackageName` 确认是 `null`（adb 装的）而不是文件管理器装的。
 
 ## 6. 修 Bug 的固定流程（避免反复出现）
