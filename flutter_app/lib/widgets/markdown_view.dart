@@ -56,6 +56,7 @@ class MarkdownView extends StatelessWidget {
     this.selectable = true,
     this.resolveLocalImage,
     this.onToggleTask,
+    this.blockKeys,
   });
 
   /// 块与块之间的间距。详情页整篇渲染与编辑页逐块渲染共用这一个值（B3）。
@@ -69,22 +70,33 @@ class MarkdownView extends StatelessWidget {
   /// 为空时保持只读的静态图标。
   final void Function(int index, bool checked)? onToggleTask;
 
+  /// 按块下标绑定的 GlobalKey：供详情页拿到每个块的 RenderBox 做锚点定位
+  /// 与目录跳转（B13/B17）。只外包一层 KeyedSubtree，不影响内部 key。
+  final Map<int, GlobalKey>? blockKeys;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final body = theme.textTheme.bodyLarge ?? const TextStyle(fontSize: 16);
     final codeBackground = AppColors.accentSoft;
     final onToggleTask = this.onToggleTask;
-    var taskIndex = 0;
+    int taskItemsIn(String raw) => raw
+        .split('\n')
+        .where((line) => listLineType(line) == 'task')
+        .length;
 
-    Widget bodyFor(String text) => MarkdownBody(
+    // B13/B17/B18/B19 的详情页按块分别重建 MarkdownBody；
+    // 每个块用固定的全文起始序号 + 块内序号，避免重建时计数器归零把点击落到别的任务项。
+    Widget bodyFor(String text, int taskBase) {
+      var localTaskIndex = 0;
+      return MarkdownBody(
         data: text,
         selectable: false,
         softLineBreak: true,
         checkboxBuilder: onToggleTask == null
             ? null
             : (checked) {
-                final index = taskIndex++;
+                final index = taskBase + localTaskIndex++;
                 return _TaskCheckbox(
                   checked: checked,
                   onChanged: (value) => onToggleTask(index, value),
@@ -217,13 +229,19 @@ class MarkdownView extends StatelessWidget {
           }
         },
       );
+    }
 
     final blocks = splitMarkdownBlocks(data);
     final children = <Widget>[];
     var previousBlank = false;
+    var taskBase = 0;
     for (var i = 0; i < blocks.length; i++) {
       final block = blocks[i];
       final isBlank = block.raw.trim().isEmpty;
+      final blockTaskBase = taskBase;
+      if (block.type == 'task') {
+        taskBase += taskItemsIn(block.raw);
+      }
       final Widget child;
       if (isBlank) {
         // 每个空行/空格行单独保留一行高度，连续空行不再折叠（B11）。
@@ -233,7 +251,7 @@ class MarkdownView extends StatelessWidget {
           width: double.infinity,
         );
       } else if (block.type == 'image') {
-        child = _blockImage(block.raw) ?? bodyFor(block.raw);
+        child = _blockImage(block.raw) ?? bodyFor(block.raw, blockTaskBase);
       } else if (isMarkerOnlyBlock(block)) {
         // 只有标记没有正文：按对应样式留出空行高度，不显示残留标记字符。
         child = SizedBox(
@@ -242,12 +260,15 @@ class MarkdownView extends StatelessWidget {
           width: double.infinity,
         );
       } else {
-        child = bodyFor(block.raw);
+        child = bodyFor(block.raw, blockTaskBase);
       }
       if (children.isNotEmpty && !isBlank && !previousBlank) {
         children.add(const SizedBox(height: blockSpacing));
       }
-      children.add(child);
+      final blockKey = blockKeys?[i];
+      children.add(
+        blockKey != null ? KeyedSubtree(key: blockKey, child: child) : child,
+      );
       previousBlank = isBlank;
     }
     Widget content = Column(
