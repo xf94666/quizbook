@@ -41,17 +41,33 @@ class PickerAsset {
 /// 选图网格与全屏预览共用同一个实例：在任一处选择/取消，另一处立即同步，
 /// 不需要等预览页退出后再回传结果。
 class PhotoSelection extends ChangeNotifier {
-  PhotoSelection({this.limit = 0});
+  PhotoSelection({this.limit = 0, this.defaultOriginal = false});
 
   /// 最多可选张数，0 表示不限。
   final int limit;
+
+  /// 每张图默认是否勾选「原图」（来自全局图片导入设置）。
+  final bool defaultOriginal;
   final List<PickerAsset> _items = <PickerAsset>[];
+  final Map<String, bool> _originalChoice = <String, bool>{};
 
   List<PickerAsset> get items => List<PickerAsset>.unmodifiable(_items);
   int get length => _items.length;
   bool get isEmpty => _items.isEmpty;
 
   bool contains(String id) => _items.any((item) => item.id == id);
+
+  /// 某张图当前是否为原图；默认继承 [defaultOriginal]，点过「原图」后按单张覆盖。
+  bool isOriginal(String id) => _originalChoice[id] ?? defaultOriginal;
+
+  void setOriginal(String id, bool original) {
+    if (isOriginal(id) == original && _originalChoice.containsKey(id)) return;
+    if (isOriginal(id) == original) return;
+    _originalChoice[id] = original;
+    notifyListeners();
+  }
+
+  void toggleOriginal(String id) => setOriginal(id, !isOriginal(id));
 
   /// 返回 1 起的选中序号；未选中返回 0。
   int orderOf(String id) {
@@ -257,40 +273,87 @@ class _PhotoPreviewPageState extends State<PhotoPreviewPage> {
                               final current = assets[_index];
                               final selected =
                                   widget.selection.contains(current.id);
-                              return SizedBox(
-                                height: 48,
-                                child: ElevatedButton.icon(
-                                  key: const Key('photo-preview-toggle'),
-                                  onPressed: _toggleCurrent,
-                                  icon: Icon(
-                                    selected
-                                        ? Icons.check_circle
-                                        : Icons.add_circle_outline,
-                                    size: 20,
-                                  ),
-                                  label: Text(
-                                    selected ? '取消选择' : '选择',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
+                              final original = widget.selection.isOriginal(
+                                current.id,
+                              );
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  OutlinedButton.icon(
+                                    key: const Key('photo-preview-original'),
+                                    onPressed: () => widget.selection
+                                        .toggleOriginal(current.id),
+                                    icon: Icon(
+                                      original
+                                          ? Icons.check_circle
+                                          : Icons.circle_outlined,
+                                      size: 17,
                                     ),
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: selected
-                                        ? Colors.white24
-                                        : AppColors.accent,
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(24),
+                                    label: Text(
+                                      original ? '原图' : '压缩',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.white,
+                                      backgroundColor: original
+                                          ? AppColors.accent.withValues(
+                                              alpha: 0.85,
+                                            )
+                                          : Colors.white24,
                                       side: BorderSide(
-                                        color: selected
-                                            ? Colors.white54
-                                            : Colors.transparent,
+                                        color: original
+                                            ? AppColors.accent
+                                            : Colors.white54,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 6,
                                       ),
                                     ),
                                   ),
-                                ),
+                                  const SizedBox(height: 10),
+                                  SizedBox(
+                                    height: 48,
+                                    child: ElevatedButton.icon(
+                                      key: const Key('photo-preview-toggle'),
+                                      onPressed: _toggleCurrent,
+                                      icon: Icon(
+                                        selected
+                                            ? Icons.check_circle
+                                            : Icons.add_circle_outline,
+                                        size: 20,
+                                      ),
+                                      label: Text(
+                                        selected ? '取消选择' : '选择',
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: selected
+                                            ? Colors.white24
+                                            : AppColors.accent,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            24,
+                                          ),
+                                          side: BorderSide(
+                                            color: selected
+                                                ? Colors.white54
+                                                : Colors.transparent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               );
                             },
                           ),

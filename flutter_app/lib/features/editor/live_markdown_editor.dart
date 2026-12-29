@@ -483,7 +483,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   bool _isMarkerOnly(MarkdownBlock block) => isMarkerOnlyBlock(block);
 
   /// 把渲染块上的点击位置换算成块内字符 offset（“点哪落哪”）。
-  /// 排版按 `MarkdownView` 的字号近似：正文 16/1.75、标题按层级、
+  /// 排版按 `MarkdownView` 的字号近似：正文 16/1.6、标题按层级、
   /// 引用 16/1.65，列表左侧有 22 的缩进。含行内标记（`**`、链接）时按纯文本
   /// 前缀回推；测不出来就退回块尾，保持旧行为不会更差。
   int _caretOffsetForTap(int index, Offset local, double width) {
@@ -503,6 +503,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     final painter = TextPainter(
       text: TextSpan(text: plain, style: _measureStyle(block)),
       textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
       maxLines: null,
     )..layout(maxWidth: maxWidth);
     final dx = local.dx - leftInset;
@@ -538,7 +539,10 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
       );
     }
     if (block.type == 'quote') return const TextStyle(fontSize: 16, height: 1.65);
-    return const TextStyle(fontSize: 16, height: 1.75);
+    return const TextStyle(
+      fontSize: markdownBodyFontSize,
+      height: markdownBodyLineHeight,
+    );
   }
 
   Widget _tapToEdit(int index, Widget child, {bool locateCaret = true}) {
@@ -651,26 +655,6 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     setState(() {});
   }
 
-  void _onTableChanged(String raw) {
-    if (_active < 0 || _active >= _blocks.length) return;
-    if (raw.trim().isEmpty) {
-      _deleteActiveTable();
-      return;
-    }
-    _blocks[_active] = MarkdownBlock(raw: raw, type: 'table');
-    _syncParent();
-  }
-
-  void _deleteActiveTable() {
-    if (_active < 0 || _active >= _blocks.length) return;
-    _blocks.removeAt(_active);
-    _active = -1;
-    _activeFocus.unfocus();
-    _syncParent();
-    _notifyActive();
-    if (mounted) setState(() {});
-  }
-
   GlobalKey _blockKeyFor(int index) =>
       _blockKeys.putIfAbsent(index, () => GlobalKey());
 
@@ -678,38 +662,44 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
     final block = _blocks[index];
     final active = _active == index;
     final Widget content;
-    if (active && block.type == 'table') {
-      content = _TableBlockEditor(
-        raw: block.raw,
-        onChanged: _onTableChanged,
-        onDelete: _deleteActiveTable,
-        onBeforeStructureChange: widget.onBeforeStructureChange,
-      );
-    } else if (active) {
+    if (active) {
       content = KeyedSubtree(
         key: _activeEditorKey,
         child: Focus(
           onKeyEvent: _onActiveKeyEvent,
-          child: TextField(
-            controller: _activeController,
-            focusNode: _activeFocus,
-            maxLines: null,
-            minLines: 1,
-            keyboardType: TextInputType.multiline,
-            style: TextStyle(
-              fontSize: 16,
-              height: 1.75,
-              color: AppColors.ink,
-            ),
-            decoration: InputDecoration(
-              hintText: _hasContent ? null : '用 Markdown 写点什么…',
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              isDense: true,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (block.type == 'table')
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    '表格：直接编辑 Markdown 源码（用 | 分列，第二行用 --- 分隔表头）',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                ),
+              TextField(
+                controller: _activeController,
+                focusNode: _activeFocus,
+                maxLines: null,
+                minLines: 1,
+                keyboardType: TextInputType.multiline,
+                style: TextStyle(
+                  fontSize: markdownBodyFontSize,
+                  height: markdownBodyLineHeight,
+                  color: AppColors.ink,
+                ),
+                decoration: InputDecoration(
+                  hintText: _hasContent ? null : '用 Markdown 写点什么…',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  contentPadding: EdgeInsets.zero,
+                  isDense: true,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -733,7 +723,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         index,
         SizedBox(
           key: ValueKey('marker-placeholder:$index'),
-          height: markerOnlyBlockHeight(block),
+          height: MediaQuery.textScalerOf(
+            context,
+          ).scale(markerOnlyBlockHeight(block)),
           width: double.infinity,
         ),
         locateCaret: false,
@@ -743,7 +735,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         index,
         SizedBox(
           key: ValueKey('blank-block:$index'),
-          height: markdownBlankLineHeight,
+          height: MediaQuery.textScalerOf(
+            context,
+          ).scale(markdownBlankLineHeight),
           width: double.infinity,
         ),
         locateCaret: false,
@@ -847,552 +841,6 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
         },
         child: list,
       ),
-    );
-  }
-}
-
-class _TableBlockEditor extends StatefulWidget {
-  const _TableBlockEditor({
-    required this.raw,
-    required this.onChanged,
-    required this.onDelete,
-    this.onBeforeStructureChange,
-  });
-
-  final String raw;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onDelete;
-  final VoidCallback? onBeforeStructureChange;
-
-  @override
-  State<_TableBlockEditor> createState() => _TableBlockEditorState();
-}
-
-class _TableBlockEditorState extends State<_TableBlockEditor> {
-  late MarkdownTable _table;
-  final Map<String, TextEditingController> _controllers = {};
-  final Map<String, FocusNode> _focusNodes = {};
-  final Map<String, GlobalKey> _cellKeys = {};
-  final List<TextEditingController> _retiredControllers = [];
-  final List<FocusNode> _retiredFocusNodes = [];
-  final ScrollController _horizontal = ScrollController();
-  int? _selectedRow;
-  int? _selectedColumn;
-
-  @override
-  void initState() {
-    super.initState();
-    _table = MarkdownTable.parse(widget.raw);
-  }
-
-  @override
-  void didUpdateWidget(covariant _TableBlockEditor oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final incoming = MarkdownTable.parse(widget.raw).toMarkdown();
-    if (incoming != _table.toMarkdown()) {
-      _retireAll();
-      _table = MarkdownTable.parse(widget.raw);
-      _clampSelection();
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final controller in _controllers.values) {
-      controller.dispose();
-    }
-    for (final controller in _retiredControllers) {
-      controller.dispose();
-    }
-    for (final node in _focusNodes.values) {
-      node.dispose();
-    }
-    for (final node in _retiredFocusNodes) {
-      node.dispose();
-    }
-    _horizontal.dispose();
-    super.dispose();
-  }
-
-  void _commit() => widget.onChanged(_table.toMarkdown());
-
-  void _clampSelection() {
-    if (_table.rows.isEmpty) {
-      _selectedRow = null;
-    } else if (_selectedRow != null) {
-      _selectedRow = _selectedRow!.clamp(0, _table.rows.length - 1);
-    }
-    if (_table.headers.isEmpty) {
-      _selectedColumn = null;
-    } else if (_selectedColumn != null) {
-      _selectedColumn = _selectedColumn!.clamp(0, _table.headers.length - 1);
-    }
-  }
-
-  void _retire(String key) {
-    final controller = _controllers.remove(key);
-    if (controller != null) _retiredControllers.add(controller);
-    final node = _focusNodes.remove(key);
-    if (node != null) _retiredFocusNodes.add(node);
-    _cellKeys.remove(key);
-  }
-
-  void _retireAll() {
-    _retiredControllers.addAll(_controllers.values);
-    _controllers.clear();
-    _retiredFocusNodes.addAll(_focusNodes.values);
-    _focusNodes.clear();
-    _cellKeys.clear();
-  }
-
-  void _moveKey(String from, String to) {
-    final controller = _controllers.remove(from);
-    if (controller != null) _controllers[to] = controller;
-    final node = _focusNodes.remove(from);
-    if (node != null) _focusNodes[to] = node;
-    final cellKey = _cellKeys.remove(from);
-    if (cellKey != null) _cellKeys[to] = cellKey;
-  }
-
-  TextEditingController _controller(String key, String text) {
-    return _controllers.putIfAbsent(
-      key,
-      () => TextEditingController(text: text),
-    );
-  }
-
-  FocusNode _focusNode(String key) {
-    return _focusNodes.putIfAbsent(key, () => FocusNode());
-  }
-
-  GlobalKey _cellKey(String key) {
-    return _cellKeys.putIfAbsent(key, () => GlobalKey());
-  }
-
-  String? _focusedKey() {
-    for (final entry in _focusNodes.entries) {
-      if (entry.value.hasFocus) return entry.key;
-    }
-    return null;
-  }
-
-  void _focusAfterFrame(String key) {
-    final existing = _focusNodes[key];
-    if (existing != null) existing.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _focusNodes[key]?.requestFocus();
-    });
-  }
-
-  void _selectCell(int column, int? row) {
-    setState(() {
-      _selectedColumn = column;
-      _selectedRow = row;
-    });
-  }
-
-  Widget _cellField(
-    String key,
-    String text, {
-    required int column,
-    int? row,
-    required ValueChanged<String> onChanged,
-    bool header = false,
-  }) {
-    final selectedColumn = _selectedColumn == column;
-    final selectedRow = row != null && _selectedRow == row;
-    final background = selectedRow || (row != null && selectedColumn)
-        ? AppColors.blueFill.withValues(alpha: 0.55)
-        : selectedColumn
-        ? AppColors.accentSoft
-        : header
-        ? AppColors.accentSoft
-        : null;
-    return KeyedSubtree(
-      key: ValueKey('cell:$key'),
-      child: KeyedSubtree(
-        key: _cellKey(key),
-        child: Container(
-          color: background,
-          child: TextField(
-            key: const ValueKey('cell-field'),
-            controller: _controller(key, text),
-            focusNode: _focusNode(key),
-            maxLines: null,
-            enableInteractiveSelection: true,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.4,
-              fontWeight: header ? FontWeight.w600 : FontWeight.w400,
-              color: AppColors.ink,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              filled: false,
-              hintText: header ? '列名' : '内容',
-              hintStyle: TextStyle(fontSize: 13, color: AppColors.muted),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 7,
-              ),
-            ),
-            onTap: () => _selectCell(column, row),
-            onChanged: onChanged,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _selectorCell(
-    String label, {
-    required bool selected,
-    required VoidCallback onTap,
-    bool corner = false,
-  }) {
-    if (corner) {
-      return Container(
-        height: 28,
-        alignment: Alignment.center,
-        color: AppColors.paper,
-        child: Icon(
-          Icons.table_chart_outlined,
-          size: 14,
-          color: AppColors.muted,
-        ),
-      );
-    }
-    return Material(
-      color: selected ? AppColors.accentSoft : AppColors.paper,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: 28,
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? AppColors.accentDeep : AppColors.muted,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _addRow() {
-    final at = _selectedRow == null ? _table.rows.length : _selectedRow! + 1;
-    widget.onBeforeStructureChange?.call();
-    final oldRows = _table.rows.length;
-    final columns = _table.headers.length;
-    for (var j = oldRows - 1; j >= at; j--) {
-      for (var c = 0; c < columns; c++) {
-        _moveKey('r:$j:$c', 'r:${j + 1}:$c');
-      }
-    }
-    _table.insertRow(at);
-    final column = (_selectedColumn ?? 0).clamp(
-      0,
-      columns == 0 ? 0 : columns - 1,
-    );
-    _selectedRow = at;
-    _selectedColumn = column;
-    _commit();
-    setState(() {});
-    _focusAfterFrame('r:$at:$column');
-  }
-
-  void _removeRow() {
-    final at = _selectedRow == null ? _table.rows.length - 1 : _selectedRow!;
-    if (at < 0 || at >= _table.rows.length) return;
-    widget.onBeforeStructureChange?.call();
-    final columns = _table.headers.length;
-    for (var c = 0; c < columns; c++) {
-      _retire('r:$at:$c');
-    }
-    for (var j = at + 1; j < _table.rows.length; j++) {
-      for (var c = 0; c < columns; c++) {
-        _moveKey('r:$j:$c', 'r:${j - 1}:$c');
-      }
-    }
-    _table.removeRow(at);
-    final column = (_selectedColumn ?? 0).clamp(
-      0,
-      columns == 0 ? 0 : columns - 1,
-    );
-    _selectedColumn = column;
-    String target;
-    if (_table.rows.isEmpty) {
-      _selectedRow = null;
-      target = 'h:$column';
-    } else {
-      final nextRow = at >= _table.rows.length ? _table.rows.length - 1 : at;
-      _selectedRow = nextRow;
-      target = 'r:$nextRow:$column';
-    }
-    _commit();
-    setState(() {});
-    _focusAfterFrame(target);
-  }
-
-  void _addColumn() {
-    final at = _selectedColumn == null
-        ? _table.headers.length
-        : _selectedColumn! + 1;
-    widget.onBeforeStructureChange?.call();
-    final oldColumns = _table.headers.length;
-    final rows = _table.rows.length;
-    for (var j = oldColumns - 1; j >= at; j--) {
-      _moveKey('h:$j', 'h:${j + 1}');
-      for (var r = 0; r < rows; r++) {
-        _moveKey('r:$r:$j', 'r:$r:${j + 1}');
-      }
-    }
-    _table.insertColumn(at);
-    _selectedColumn = at;
-    _commit();
-    setState(() {});
-    _focusAfterFrame('h:$at');
-  }
-
-  void _removeColumn() {
-    final at = _selectedColumn == null
-        ? _table.headers.length - 1
-        : _selectedColumn!;
-    if (at < 0 || at >= _table.headers.length) return;
-    widget.onBeforeStructureChange?.call();
-    final oldColumns = _table.headers.length;
-    final rows = _table.rows.length;
-    _retire('h:$at');
-    for (var r = 0; r < rows; r++) {
-      _retire('r:$r:$at');
-    }
-    for (var j = at + 1; j < oldColumns; j++) {
-      _moveKey('h:$j', 'h:${j - 1}');
-      for (var r = 0; r < rows; r++) {
-        _moveKey('r:$r:$j', 'r:$r:${j - 1}');
-      }
-    }
-    _table.removeColumn(at);
-    if (_table.headers.isEmpty) {
-      _selectedRow = null;
-      _selectedColumn = null;
-      widget.onDelete();
-      return;
-    }
-    final nextColumn = at >= _table.headers.length
-        ? _table.headers.length - 1
-        : at;
-    _selectedColumn = nextColumn;
-    final target = _table.rows.isNotEmpty && _selectedRow != null
-        ? 'r:${_selectedRow!.clamp(0, _table.rows.length - 1)}:$nextColumn'
-        : 'h:$nextColumn';
-    _commit();
-    setState(() {});
-    _focusAfterFrame(target);
-  }
-
-  void _setAlignment(String alignment) {
-    if (_table.headers.isEmpty) return;
-    final column = (_selectedColumn ?? _table.headers.length - 1).clamp(
-      0,
-      _table.headers.length - 1,
-    );
-    if (_table.alignments[column] == alignment) return;
-    widget.onBeforeStructureChange?.call();
-    _table.setAlignment(column, alignment);
-    _selectedColumn = column;
-    _commit();
-    setState(() {});
-    final focused = _focusedKey();
-    if (focused != null) _focusAfterFrame(focused);
-  }
-
-  Widget _action(
-    IconData icon,
-    String label,
-    VoidCallback? onTap, {
-    bool danger = false,
-    bool active = false,
-  }) {
-    final foreground = onTap == null
-        ? AppColors.muted.withValues(alpha: 0.4)
-        : danger
-        ? AppColors.danger
-        : AppColors.accentDeep;
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 15),
-      label: Text(label, style: const TextStyle(fontSize: 12)),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: foreground,
-        backgroundColor: active ? AppColors.blueFill : null,
-        side: BorderSide(
-          color: onTap == null
-              ? AppColors.line
-              : danger
-              ? AppColors.dangerSoft
-              : AppColors.blueBorder,
-        ),
-        visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 34),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final columns = _table.headers.length;
-    if (columns == 0) return const SizedBox.shrink();
-    final table = Table(
-      border: TableBorder.all(color: AppColors.line, width: 1),
-      columnWidths: {
-        0: const FixedColumnWidth(38),
-        for (var c = 0; c < columns; c++) c + 1: const FixedColumnWidth(148),
-      },
-      children: [
-        TableRow(
-          children: [
-            _selectorCell('', selected: false, onTap: () {}, corner: true),
-            for (var c = 0; c < columns; c++)
-              KeyedSubtree(
-                key: ValueKey('col-select:$c'),
-                child: _selectorCell(
-                  '列 ${c + 1}',
-                  selected: _selectedColumn == c,
-                  onTap: () => _selectCell(c, null),
-                ),
-              ),
-          ],
-        ),
-        TableRow(
-          children: [
-            Container(
-              height: 36,
-              alignment: Alignment.center,
-              color: AppColors.accentSoft,
-              child: Icon(
-                Icons.view_column_outlined,
-                size: 14,
-                color: AppColors.muted,
-              ),
-            ),
-            for (var c = 0; c < columns; c++)
-              _cellField(
-                'h:$c',
-                _table.headers[c],
-                column: c,
-                header: true,
-                onChanged: (value) {
-                  _table.setHeader(c, value);
-                  _commit();
-                },
-              ),
-          ],
-        ),
-        for (var r = 0; r < _table.rows.length; r++)
-          TableRow(
-            children: [
-              Material(
-                key: ValueKey('row-select:$r'),
-                color: _selectedRow == r ? AppColors.blueFill : AppColors.paper,
-                child: InkWell(
-                  onTap: () => _selectCell(_selectedColumn ?? 0, r),
-                  child: Container(
-                    alignment: Alignment.center,
-                    constraints: const BoxConstraints(minHeight: 36),
-                    child: Text(
-                      '${r + 1}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: _selectedRow == r
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: _selectedRow == r
-                            ? AppColors.accentDeep
-                            : AppColors.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              for (var c = 0; c < columns; c++)
-                _cellField(
-                  'r:$r:$c',
-                  _table.rows[r][c],
-                  column: c,
-                  row: r,
-                  onChanged: (value) {
-                    _table.setCell(r, c, value);
-                    _commit();
-                  },
-                ),
-            ],
-          ),
-      ],
-    );
-    final alignment = _table
-        .alignments[(_selectedColumn ?? columns - 1).clamp(0, columns - 1)];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Scrollbar(
-          controller: _horizontal,
-          thumbVisibility: true,
-          interactive: true,
-          thickness: 6,
-          radius: const Radius.circular(3),
-          child: SingleChildScrollView(
-            controller: _horizontal,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 8),
-            child: table,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            _action(Icons.add, '添加行', _addRow),
-            _action(Icons.add, '添加列', _addColumn),
-            _action(
-              Icons.remove,
-              '删除行',
-              _table.rows.isEmpty ? null : _removeRow,
-              danger: _table.rows.isNotEmpty,
-            ),
-            _action(Icons.remove, '删除列', _removeColumn, danger: true),
-            _action(
-              Icons.format_align_left,
-              '左对齐',
-              () => _setAlignment('left'),
-              active: alignment == 'left',
-            ),
-            _action(
-              Icons.format_align_center,
-              '居中',
-              () => _setAlignment('center'),
-              active: alignment == 'center',
-            ),
-            _action(
-              Icons.format_align_right,
-              '右对齐',
-              () => _setAlignment('right'),
-              active: alignment == 'right',
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

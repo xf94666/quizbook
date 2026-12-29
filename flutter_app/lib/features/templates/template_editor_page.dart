@@ -4,6 +4,7 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/entry_template.dart';
 import '../editor/live_markdown_editor.dart';
+import '../editor/markdown_blocks.dart';
 import '../editor/markdown_toolbar.dart';
 import '../taxonomy/taxonomy_pickers.dart';
 
@@ -258,7 +259,7 @@ class _TemplateEditorPageState extends State<TemplateEditorPage> {
           maxLines: null,
           minLines: null,
           textAlignVertical: TextAlignVertical.top,
-          style: TextStyle(fontSize: 16, height: 1.75, color: AppColors.ink),
+          style: TextStyle(fontSize: markdownBodyFontSize, height: markdownBodyLineHeight, color: AppColors.ink),
           decoration: const InputDecoration(
             hintText: '模板正文（Markdown）',
             border: InputBorder.none,

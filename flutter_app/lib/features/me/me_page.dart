@@ -4,6 +4,7 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/storage/image_processor.dart';
 import '../../state/session_controller.dart';
+import '../../state/settings_controller.dart';
 import '../../widgets/name_input_dialog.dart';
 import '../account/account_page.dart';
 import '../backup/backup_page.dart';
@@ -65,6 +66,42 @@ class MePage extends StatelessWidget {
     );
     if (picked == null) return;
     await settings.setThemeMode(picked);
+  }
+
+  Future<void> _pickFontScale(BuildContext context) async {
+    final settings = AppScope.of(context).settings;
+    final picked = await showDialog<double>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('阅读字号'),
+        children: [
+          for (final option in SettingsController.bodyFontScaleOptions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(option),
+              child: Row(
+                children: [
+                  Icon(
+                    (settings.bodyFontScale - option).abs() < 0.001
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                    color: (settings.bodyFontScale - option).abs() < 0.001
+                        ? AppColors.accentDeep
+                        : AppColors.muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${SettingsController.bodyFontScaleLabel(option)}（${(option * 100).round()}%）',
+                    style: TextStyle(fontSize: 14, color: AppColors.ink),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    await settings.setBodyFontScale(picked);
   }
 
   Future<void> _pickImageQuality(BuildContext context) async {
@@ -158,7 +195,7 @@ class MePage extends StatelessWidget {
         bottom: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760),
             child: ListenableBuilder(
               listenable: Listenable.merge([
                 session,
@@ -257,6 +294,15 @@ class MePage extends StatelessWidget {
                           title: '主题',
                           value: _themeLabel(scope.settings.themeMode),
                           onTap: () => _pickTheme(context),
+                        ),
+                        const Divider(height: 1, indent: 44),
+                        _InfoRow(
+                          icon: Icons.format_size,
+                          title: '阅读字号',
+                          value: SettingsController.bodyFontScaleLabel(
+                            scope.settings.bodyFontScale,
+                          ),
+                          onTap: () => _pickFontScale(context),
                         ),
                       ],
                     ),

@@ -268,6 +268,37 @@ class _DetailBody extends StatelessWidget {
     );
   }
 
+  Future<void> _openExternal(BuildContext context) async {
+    final files = AppScope.of(context).files;
+    LibraryFile? file;
+    for (final id in entry.linkedFileIds) {
+      for (final item in files.files) {
+        if (item.id == id) {
+          file = item;
+          break;
+        }
+      }
+      if (file != null) break;
+    }
+    if (file == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')),
+        );
+      }
+      return;
+    }
+    try {
+      await files.open(file);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
   Future<void> _delete(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -493,12 +524,14 @@ class _DetailBody extends StatelessWidget {
             pinned: entry.pinned,
             showHistory: entry.history.isNotEmpty,
             showCopy: true,
+            showOpenExternal: entry.linkedFileIds.isNotEmpty,
             onSelected: (value) {
               if (value == 'pin') _togglePin(context);
               if (value == 'edit') _openEditor(context);
               if (value == 'share') _share(context);
               if (value == 'copy') _copyBody(context);
               if (value == 'history') _showHistory(context);
+              if (value == 'open_external') _openExternal(context);
               if (value == 'delete') _delete(context);
             },
           ),
@@ -506,41 +539,15 @@ class _DetailBody extends StatelessWidget {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760),
           child: ListView(
             key: listKey,
             controller: scrollController,
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _MetaPill(
-                    icon: Icons.folder_outlined,
-                    label: entry.category.trim().isEmpty
-                        ? '未分类'
-                        : entry.category,
-                    onTap: () => _pickCategory(context),
-                  ),
-                  _MetaPill(
-                    icon: Icons.local_offer_outlined,
-                    label: entry.tags.isEmpty
-                        ? '标签'
-                        : '标签 ${entry.tags.length}',
-                    onTap: () => _pickTags(context),
-                  ),
-                  _MetaPill(
-                    icon: Icons.schedule,
-                    label: formatFullDate(entry.updatedAt),
-                    onTap: null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
               Text(
                 entry.displayTitle,
+                key: const ValueKey('detail-title'),
                 style: TextStyle(
                   fontSize: 27,
                   height: 1.3,
@@ -549,39 +556,82 @@ class _DetailBody extends StatelessWidget {
                   letterSpacing: -0.5,
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
+              if (entry.pinned ||
+                  entry.history.isNotEmpty ||
+                  entry.linkedFileIds.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    if (entry.pinned) ...[
+                      Icon(
+                        Icons.push_pin,
+                        size: 13,
+                        color: AppColors.accentDeep,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    if (entry.history.isNotEmpty) ...[
+                      if (entry.pinned) const SizedBox(width: 6),
+                      Text(
+                        entry.history.length == 1 && entry.history.first.first
+                            ? '首次写入'
+                            : '编辑 ${entry.history.length} 次',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                    if (entry.linkedFileIds.isNotEmpty) ...[
+                      const SizedBox(width: 10),
+                      Text(
+                        '关联资料 ${entry.linkedFileIds.length} 篇',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (entry.pinned) ...[
-                    Icon(
-                      Icons.push_pin,
-                      size: 13,
-                      color: AppColors.accentDeep,
+                  if (entry.category.trim().isNotEmpty)
+                    _MetaPill(
+                      icon: Icons.folder_outlined,
+                      label: entry.category,
+                      onTap: () => _pickCategory(context),
+                    )
+                  else
+                    _AddMetaPill(
+                      key: const ValueKey('detail-add-category'),
+                      icon: Icons.folder_outlined,
+                      label: '添加分类',
+                      onTap: () => _pickCategory(context),
                     ),
-                    const SizedBox(width: 4),
-                  ],
-                  if (entry.history.isNotEmpty) ...[
-                    if (entry.pinned) const SizedBox(width: 6),
-                    Text(
-                      entry.history.length == 1 && entry.history.first.first
-                          ? '首次写入'
-                          : '编辑 ${entry.history.length} 次',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
+                  for (final tag in entry.tags)
+                    _TagPill(
+                      key: ValueKey('detail-tag-$tag'),
+                      label: '#$tag',
+                      onTap: () => _pickTags(context),
                     ),
-                  ],
-                  if (entry.linkedFileIds.isNotEmpty) ...[
-                    const SizedBox(width: 10),
-                    Text(
-                      '关联资料 ${entry.linkedFileIds.length} 篇',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
+                  if (entry.tags.isEmpty)
+                    _AddMetaPill(
+                      key: const ValueKey('detail-add-tags'),
+                      icon: Icons.local_offer_outlined,
+                      label: '添加标签',
+                      onTap: () => _pickTags(context),
                     ),
-                  ],
+                  _MetaPill(
+                    icon: Icons.schedule,
+                    label: formatFullDate(entry.updatedAt),
+                    onTap: null,
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -671,7 +721,7 @@ class _DetailBody extends StatelessWidget {
                     entry.body,
                     style: TextStyle(
                       fontSize: 16,
-                      height: 1.75,
+                      height: markdownBodyLineHeight,
                       color: AppColors.ink,
                     ),
                   ),
@@ -687,36 +737,7 @@ class _DetailBody extends StatelessWidget {
                         _toggleTask(context, index, checked),
                   ),
                 ),
-              if (entry.tags.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: entry.tags
-                      .map(
-                        (tag) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.paper,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: AppColors.line),
-                          ),
-                          child: Text(
-                            '#$tag',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
               ],
-            ],
           ),
         ),
       ),
@@ -762,6 +783,81 @@ class _MetaPill extends StatelessWidget {
                   color: AppColors.muted,
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TagPill extends StatelessWidget {
+  const _TagPill({
+    super.key,
+    required this.label,
+    required this.onTap,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.accentSoft,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.accentDeep,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddMetaPill extends StatelessWidget {
+  const _AddMetaPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: AppColors.muted),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(width: 1),
+              Icon(Icons.add, size: 14, color: AppColors.muted),
             ],
           ),
         ),

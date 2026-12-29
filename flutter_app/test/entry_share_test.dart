@@ -42,6 +42,58 @@ void main() {
     expect(imported.linkedFileIds, isEmpty);
   });
 
+  test('条目分享包保留编辑历史和原始更新时间，不按导入时间覆盖', () {
+    final created = DateTime(2026, 12, 29, 5);
+    final modified = DateTime(2026, 12, 29, 6, 5);
+    final source = Entry(
+      id: 'source',
+      title: 'AAA',
+      body: '正文',
+      category: '',
+      tags: const [],
+      linkedFileIds: const [],
+      createdAt: created,
+      updatedAt: modified,
+      history: [
+        EntryHistory(at: created, delta: 2, size: 2, first: true),
+        EntryHistory(at: modified, delta: 4, size: 6),
+      ],
+    );
+    final payload = EntrySharePayload.tryParse(
+      jsonEncode(EntrySharePayload.fromEntry(source).toJson()),
+    );
+    expect(payload, isNotNull);
+    final imported = payload!.toEntry(now: DateTime(2026, 12, 29, 8));
+    expect(imported.createdAt, created);
+    expect(imported.updatedAt, modified);
+    expect(imported.history, hasLength(2));
+    expect(imported.history[0].at, created);
+    expect(imported.history[0].first, isTrue);
+    expect(imported.history[0].delta, 2);
+    expect(imported.history[1].at, modified);
+    expect(imported.history[1].delta, 4);
+    expect(imported.history[1].size, 6);
+  });
+
+  test('旧版分享包没有 history 时仍可导入并保留原更新时间', () {
+    final modified = DateTime(2026, 12, 29, 6, 5);
+    final legacy = {
+      'format': EntrySharePayload.format,
+      'version': 1,
+      'title': '旧包',
+      'body': '内容',
+      'category': '',
+      'tags': <String>[],
+      'createdAt': DateTime(2026, 12, 29, 5).toIso8601String(),
+      'updatedAt': modified.toIso8601String(),
+    };
+    final payload = EntrySharePayload.tryParse(jsonEncode(legacy));
+    expect(payload, isNotNull);
+    final imported = payload!.toEntry(now: DateTime(2026, 12, 29, 8));
+    expect(imported.updatedAt, modified);
+    expect(imported.history, isEmpty);
+  });
+
   test('从缓存目录导入条目包并生成新 id', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();

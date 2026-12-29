@@ -4,27 +4,33 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/theme/app_theme.dart';
+import '../../data/models/picked_image.dart';
 
-/// 批量导入图片前的确认页：显示序号、可拖动改顺序、可单张删除。
-/// 返回确认后的路径列表（按用户排定的顺序）；取消返回 null。
+/// 批量导入图片前的确认页：显示序号、可拖动改顺序、可单张删除，
+/// 并可逐张切换「压缩 / 原图」（默认继承全局图片导入设置，B7）。
+/// 返回确认后的图片列表（含每张的原图选择，按用户排定的顺序）；取消返回 null。
 class ImageImportPage extends StatefulWidget {
-  const ImageImportPage({super.key, required this.paths});
+  const ImageImportPage({super.key, required this.images});
 
-  final List<String> paths;
+  final List<PickedImage> images;
 
   @override
   State<ImageImportPage> createState() => _ImageImportPageState();
 }
 
-class _PickedImage {
-  _PickedImage({required this.path, required this.bytes});
+class _ImportItem {
+  _ImportItem({required this.pick, required this.bytes});
 
-  final String path;
+  PickedImage pick;
   final int bytes;
+
+  String get path => pick.path;
+  bool get original => pick.original;
 
   String get name => p.basename(path);
 
   String get sizeLabel {
+    final bytes = this.bytes;
     if (bytes >= 1024 * 1024) {
       return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
     }
@@ -34,7 +40,7 @@ class _PickedImage {
 }
 
 class _ImageImportPageState extends State<ImageImportPage> {
-  List<_PickedImage> _items = const [];
+  List<_ImportItem> _items = const [];
   bool _loading = true;
 
   @override
@@ -44,13 +50,13 @@ class _ImageImportPageState extends State<ImageImportPage> {
   }
 
   Future<void> _load() async {
-    final items = <_PickedImage>[];
-    for (final path in widget.paths) {
+    final items = <_ImportItem>[];
+    for (final pick in widget.images) {
       var bytes = 0;
       try {
-        bytes = await File(path).length();
+        bytes = await File(pick.path).length();
       } catch (_) {}
-      items.add(_PickedImage(path: path, bytes: bytes));
+      items.add(_ImportItem(pick: pick, bytes: bytes));
     }
     if (!mounted) return;
     setState(() {
@@ -59,17 +65,27 @@ class _ImageImportPageState extends State<ImageImportPage> {
     });
   }
 
+  void _toggleOriginal(int index) {
+    final item = _items[index];
+    setState(() {
+      _items[index] = _ImportItem(
+        pick: item.pick.copyWith(original: !item.original),
+        bytes: item.bytes,
+      );
+    });
+  }
+
   void _remove(int index) {
     final next = [..._items]..removeAt(index);
     if (next.isEmpty) {
-      Navigator.of(context).pop<List<String>>();
+      Navigator.of(context).pop<List<PickedImage>>();
       return;
     }
     setState(() => _items = next);
   }
 
   void _confirm() {
-    Navigator.of(context).pop(_items.map((item) => item.path).toList());
+    Navigator.of(context).pop(_items.map((item) => item.pick).toList());
   }
 
   @override
@@ -94,7 +110,7 @@ class _ImageImportPageState extends State<ImageImportPage> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          '长按拖动可调整顺序，插入正文时按这里的序号来',
+                          '长按拖动可调整顺序；每张可单独点「原图」或保持压缩',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
@@ -193,6 +209,33 @@ class _ImageImportPageState extends State<ImageImportPage> {
                                       ),
                                     ),
                                   ],
+                                ),
+                              ),
+                              OutlinedButton(
+                                key: ValueKey('image-import-original:$index'),
+                                onPressed: () => _toggleOriginal(index),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: item.original
+                                      ? AppColors.accentDeep
+                                      : AppColors.muted,
+                                  backgroundColor: item.original
+                                      ? AppColors.accentSoft
+                                      : null,
+                                  side: BorderSide(
+                                    color: item.original
+                                        ? AppColors.accent
+                                        : AppColors.line,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: const Size(0, 30),
+                                ),
+                                child: Text(
+                                  item.original ? '原图' : '压缩',
+                                  style: const TextStyle(fontSize: 11),
                                 ),
                               ),
                               IconButton(

@@ -11,12 +11,39 @@ class SettingsController extends ChangeNotifier {
       _prefs.getString(_imageQualityKey),
     );
     _autoBackupIntervalHours = readAutoBackupInterval(_prefs);
+    _bodyFontScale = normalizeBodyFontScale(
+      _prefs.getDouble(_bodyFontScaleKey),
+    );
   }
 
   static const String _themeKey = 'theme_mode';
   static const String _toolbarOrderKey = 'markdown_toolbar_order.v1';
   static const String _imageQualityKey = 'image_import_quality.v1';
+  static const String _bodyFontScaleKey = 'body_font_scale.v1';
   static const String autoBackupIntervalKey = 'auto_backup.v1.interval_hours';
+
+  /// 可选阅读字号倍率（B10：正文默认 16px 在手机上偏小）。
+  static const List<double> bodyFontScaleOptions = [1.0, 1.15, 1.3];
+  static const double defaultBodyFontScale = 1.0;
+
+  static double normalizeBodyFontScale(Object? raw) {
+    final value = switch (raw) {
+      num v => v.toDouble(),
+      String v => double.tryParse(v.trim()),
+      _ => null,
+    };
+    for (final option in bodyFontScaleOptions) {
+      if (value != null && (value - option).abs() < 0.001) return option;
+    }
+    return defaultBodyFontScale;
+  }
+
+  static String bodyFontScaleLabel(double scale) {
+    final value = normalizeBodyFontScale(scale);
+    if ((value - 1.3).abs() < 0.001) return '特大';
+    if ((value - 1.15).abs() < 0.001) return '大号';
+    return '标准';
+  }
 
   /// 可选自动备份周期（小时）。24 即原来的“每天一次”。
   static const List<int> autoBackupIntervalOptions = [1, 3, 6, 12, 24];
@@ -48,11 +75,13 @@ class SettingsController extends ChangeNotifier {
   late List<String> _toolbarOrder;
   late ImageImportQuality _imageImportQuality;
   late int _autoBackupIntervalHours;
+  late double _bodyFontScale;
 
   ThemeMode get themeMode => _themeMode;
   List<String> get toolbarOrder => List.unmodifiable(_toolbarOrder);
   ImageImportQuality get imageImportQuality => _imageImportQuality;
   int get autoBackupIntervalHours => _autoBackupIntervalHours;
+  double get bodyFontScale => _bodyFontScale;
 
   ThemeMode _readThemeMode() {
     final value = _prefs.getString(_themeKey);
@@ -93,5 +122,13 @@ class SettingsController extends ChangeNotifier {
     _autoBackupIntervalHours = next;
     notifyListeners();
     await _prefs.setInt(autoBackupIntervalKey, next);
+  }
+
+  Future<void> setBodyFontScale(double scale) async {
+    final next = normalizeBodyFontScale(scale);
+    if ((_bodyFontScale - next).abs() < 0.001) return;
+    _bodyFontScale = next;
+    notifyListeners();
+    await _prefs.setDouble(_bodyFontScaleKey, next);
   }
 }

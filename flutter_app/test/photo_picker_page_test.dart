@@ -447,4 +447,43 @@ void main() {
       expect(selection.orderOf('c'), 2);
     });
   });
+
+  group('B7 逐张选择原图/压缩', () {
+    testWidgets('默认压缩，可单独把某一张切为原图并随结果返回', (tester) async {
+      final a = fakeAsset('a', path: '/cache/a.jpg');
+      final b = fakeAsset('b', path: '/cache/b.jpg');
+      final library = FakePhotoLibrary(
+        albums: [
+          FakeAlbum(id: 'all', name: 'Recent', isAll: true, assets: [a, b]),
+        ],
+      );
+      final harness = await openPicker(tester, library: library, limit: 5);
+      await tester.tap(find.byKey(const ValueKey('photo-select-a')));
+      await tester.tap(find.byKey(const ValueKey('photo-select-b')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('photo-original-a')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('photo-original-a')));
+      await tester.pump();
+      await tester.tap(find.text('添加（2）'));
+      await pumpFrames(tester);
+      expect(harness.closed, isTrue);
+      expect(harness.result, ['/cache/a.jpg', '/cache/b.jpg']);
+      expect(harness.originals, [true, false]);
+    });
+
+    test('PhotoSelection 的原图标记默认跟随全局，可逐张翻转，取消选中不影响其他张', () {
+      final compressed = PhotoSelection(limit: 3, defaultOriginal: false);
+      expect(compressed.isOriginal('a'), isFalse);
+      compressed.toggleOriginal('a');
+      expect(compressed.isOriginal('a'), isTrue);
+      compressed.setOriginal('a', false);
+      expect(compressed.isOriginal('a'), isFalse);
+
+      final original = PhotoSelection(limit: 3, defaultOriginal: true);
+      expect(original.isOriginal('a'), isTrue);
+      original.setOriginal('a', false);
+      expect(original.isOriginal('a'), isFalse);
+      expect(original.isOriginal('b'), isTrue);
+    });
+  });
 }

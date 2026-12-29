@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../data/models/library_file.dart';
+import '../data/models/picked_image.dart';
 import '../data/repositories/file_repository.dart';
 import '../data/storage/file_store.dart';
 import '../data/storage/image_processor.dart';
@@ -54,19 +55,37 @@ class FilesController extends ChangeNotifier {
     List<String> paths, {
     String category = '',
     ImageImportQuality imageQuality = ImageImportQuality.compress,
+  }) {
+    return importPickedImages(
+      [
+        for (final path in paths)
+          PickedImage(
+            path: path,
+            original: imageQuality == ImageImportQuality.original,
+          ),
+      ],
+      category: category,
+    );
+  }
+
+  /// 按每张图片自己的「原图/压缩」选择导入（B7：逐张覆盖全局默认）。
+  Future<List<LibraryFile>> importPickedImages(
+    List<PickedImage> picks, {
+    String category = '',
   }) async {
     final imported = <LibraryFile>[];
     final temporary = <String>[];
     var compressed = 0;
     var originalBytes = 0;
     var storedBytes = 0;
-    for (final path in paths) {
+    for (final pick in picks) {
+      final path = pick.path;
       try {
         final source = File(path);
         if (!await source.exists()) continue;
         final id = const Uuid().v4();
         var effectivePath = path;
-        if (imageQuality == ImageImportQuality.compress) {
+        if (!pick.original) {
           final processed = await _images.compress(path);
           if (processed != null) {
             effectivePath = processed.path;

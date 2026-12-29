@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:shijian/core/theme/app_theme.dart';
+import 'package:shijian/data/models/picked_image.dart';
 import 'package:shijian/features/editor/photo_picker_page.dart';
 import 'package:shijian/features/editor/photo_preview_page.dart';
 
@@ -170,6 +171,7 @@ void useViewport(WidgetTester tester, Size size) {
 
 class PickerHarness {
   List<String>? result;
+  List<bool>? originals;
   bool closed = false;
 }
 
@@ -191,11 +193,13 @@ Future<PickerHarness> openPicker(
             child: TextButton(
               key: const Key('open-picker'),
               onPressed: () async {
-                harness.result = await Navigator.of(context).push<List<String>>(
-                  MaterialPageRoute<List<String>>(
+                final picked = await Navigator.of(context).push<List<PickedImage>>(
+                  MaterialPageRoute<List<PickedImage>>(
                     builder: (_) => PhotoPickerPage(limit: limit, library: library),
                   ),
                 );
+                harness.result = picked?.map((image) => image.path).toList();
+                harness.originals = picked?.map((image) => image.original).toList();
                 harness.closed = true;
               },
               child: const Text('打开选图'),
