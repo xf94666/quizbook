@@ -8,15 +8,6 @@ import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/features/editor/markdown_blocks.dart';
 import 'package:shijian/widgets/markdown_view.dart';
 
-TextField _cellField(WidgetTester tester, String key) {
-  return tester.widget<TextField>(
-    find.descendant(
-      of: find.byKey(ValueKey('cell:$key')),
-      matching: find.byType(TextField),
-    ),
-  );
-}
-
 void main() {
   testWidgets('即时编辑器：未激活渲染、点击进入源码、任务可勾选、回车拆块', (tester) async {
     final controller = TextEditingController(text: '# 标题\n\n- [ ] 待办\n\n正文');
@@ -118,7 +109,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('即时编辑器：表格激活后可直接编辑单元格并增删行列', (tester) async {
+  testWidgets('即时编辑器：表格激活后改为编辑 Markdown 源码，离开后重新渲染（B12）', (tester) async {
     final controller = TextEditingController(
       text: '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |',
     );
@@ -133,90 +124,36 @@ void main() {
 
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNWidgets(4));
-    expect(find.text('添加行'), findsOneWidget);
-    expect(find.text('添加列'), findsOneWidget);
-    expect(find.text('删除行'), findsOneWidget);
-    expect(find.text('删除列'), findsOneWidget);
+    expect(find.textContaining('表格：直接编辑 Markdown 源码'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('添加行'), findsNothing);
+    expect(find.text('删除列'), findsNothing);
+    expect(find.byKey(const ValueKey('cell:r:0:0')), findsNothing);
 
-    await tester.enterText(find.byType(TextField).at(2), '香蕉');
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, controller.text);
+    await tester.enterText(
+      find.byType(TextField),
+      '| 名称 | 数量 |\n| --- | --- |\n| 香蕉 | 5 |',
+    );
     await tester.pump();
-    expect(controller.text, contains('| 香蕉 | 3 |'));
+    expect(controller.text, contains('| 香蕉 | 5 |'));
 
-    await tester.tap(find.text('添加行'));
+    // 离开表格块（点标题块）后渲染态应显示新内容。
+    await tester.enterText(
+      find.byType(TextField),
+      '# 清单\n\n| 名称 | 数量 |\n| --- | --- |\n| 香蕉 | 5 |',
+    );
+    await tester.pump();
+    tester.state<LiveMarkdownEditorState>(find.byType(LiveMarkdownEditor))
+        .finishEditing();
     await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNWidgets(6));
-    expect(controller.text, contains('| 香蕉 | 3 |\n|  |  |'));
-
-    await tester.tap(find.text('添加列'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNWidgets(9));
-    expect(controller.text, contains('| 名称 | 新列 | 数量 |'));
-
-    await tester.tap(find.text('删除行'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNWidgets(6));
-    expect(controller.text, isNot(contains('|  |  |  |')));
-
-    await tester.tap(find.text('删除列'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNWidgets(4));
-    expect(controller.text, contains('| 名称 | 数量 |'));
-    expect(controller.text, isNot(contains('新列')));
+    expect(find.byType(Table), findsOneWidget);
+    expect(find.text('香蕉'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('表格可选择任意行列删除，最后一列删除后整张表格移除且焦点保持', (tester) async {
-    final controller = TextEditingController(
-      text: '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: LiveMarkdownEditor(controller: controller)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(Scrollbar), findsOneWidget);
-    final cellFields = tester.widgetList<TextField>(find.byType(TextField));
-    expect(
-      cellFields.every((field) => field.enableInteractiveSelection),
-      isTrue,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('row-select:2')));
-    await tester.pump();
-    await tester.tap(find.text('删除行'));
-    await tester.pumpAndSettle();
-    expect(controller.text, isNot(contains('| 5 | 6 |')));
-    expect(controller.text, contains('| 1 | 2 |'));
-    final focusAfterRow = _cellField(tester, 'r:1:0').focusNode!.hasFocus;
-    expect(focusAfterRow, isTrue);
-
-    await tester.tap(find.byKey(const ValueKey('col-select:0')));
-    await tester.pump();
-    await tester.tap(find.text('删除列'));
-    await tester.pumpAndSettle();
-    expect(controller.text, contains('| B |'));
-    expect(controller.text, isNot(contains('| A |')));
-    expect(controller.text, contains('| 2 |'));
-    expect(controller.text, contains('| 4 |'));
-    final focusAfterColumn = _cellField(tester, 'h:0').focusNode!.hasFocus;
-    expect(focusAfterColumn, isTrue);
-
-    await tester.tap(find.byKey(const ValueKey('col-select:0')));
-    await tester.pump();
-    await tester.tap(find.text('删除列'));
-    await tester.pumpAndSettle();
-    expect(controller.text, '');
-    expect(find.byType(Table), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('表格对齐可用，结构变更回调触发且连续编辑不会丢焦点', (tester) async {
+  testWidgets('表格源码里修改列对齐与裁剪空表格后可继续渲染（B12）', (tester) async {
     final controller = TextEditingController(
       text: '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |',
     );
@@ -236,17 +173,17 @@ void main() {
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const ValueKey('cell:r:0:0')), '橘子');
+    await tester.enterText(
+      find.byType(TextField),
+      '| 名称 | 数量 |\n| --- | ---: |\n| 橘子 | 4 |',
+    );
     await tester.pump();
-    expect(controller.text, contains('| 橘子 | 3 |'));
-    expect(_cellField(tester, 'r:0:0').focusNode!.hasFocus, isTrue);
+    expect(controller.text, contains('| --- | ---: |'));
+    expect(find.byType(TextField), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('col-select:1')));
+    await tester.enterText(find.byType(TextField), '');
     await tester.pump();
-    await tester.tap(find.text('居中'));
-    await tester.pumpAndSettle();
-    expect(controller.text, contains('| --- | :---: |'));
-    expect(structureBreak, 1);
+    expect(controller.text, '');
     expect(tester.takeException(), isNull);
   });
 

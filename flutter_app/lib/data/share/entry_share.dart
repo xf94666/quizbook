@@ -19,6 +19,7 @@ class EntrySharePayload {
     required this.tags,
     required this.createdAt,
     required this.updatedAt,
+    this.history = const [],
   });
 
   static const String format = 'shijian.entry';
@@ -31,6 +32,7 @@ class EntrySharePayload {
   final List<String> tags;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final List<EntryHistory> history;
 
   factory EntrySharePayload.fromEntry(Entry entry) => EntrySharePayload(
     title: entry.title,
@@ -39,6 +41,7 @@ class EntrySharePayload {
     tags: [...entry.tags],
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
+    history: [...entry.history],
   );
 
   Map<String, Object?> toJson() => {
@@ -50,6 +53,7 @@ class EntrySharePayload {
     'tags': tags,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
+    'history': history.map((item) => item.toJson()).toList(),
   };
 
   static EntrySharePayload? tryParse(String source) {
@@ -59,6 +63,19 @@ class EntrySharePayload {
       if ('${decoded['format'] ?? ''}' != format) return null;
       if ((decoded['version'] as num?)?.toInt() != version) return null;
       final rawTags = decoded['tags'];
+      final rawHistory = decoded['history'];
+      final history = <EntryHistory>[];
+      if (rawHistory is List) {
+        for (final raw in rawHistory) {
+          if (raw is Map) {
+            try {
+              history.add(EntryHistory.fromJson(Map<String, dynamic>.from(raw)));
+            } catch (_) {
+              // 单条历史损坏时跳过，不影响整个条目导入。
+            }
+          }
+        }
+      }
       return EntrySharePayload(
         title: '${decoded['title'] ?? ''}',
         body: '${decoded['body'] ?? ''}',
@@ -75,6 +92,7 @@ class EntrySharePayload {
         updatedAt:
             DateTime.tryParse('${decoded['updatedAt'] ?? ''}') ??
             DateTime.now(),
+        history: history,
       );
     } catch (_) {
       return null;
@@ -82,7 +100,6 @@ class EntrySharePayload {
   }
 
   Entry toEntry({DateTime? now}) {
-    final importedAt = now ?? DateTime.now();
     return Entry(
       id: 'shared_${const Uuid().v4()}',
       title: title,
@@ -91,8 +108,8 @@ class EntrySharePayload {
       tags: [...tags]..sort(),
       linkedFileIds: const [],
       createdAt: createdAt,
-      updatedAt: importedAt,
-      history: const [],
+      updatedAt: updatedAt,
+      history: [...history],
     );
   }
 

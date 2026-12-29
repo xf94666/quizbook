@@ -128,7 +128,7 @@ class MarkdownView extends StatelessWidget {
           );
         },
         styleSheet: MarkdownStyleSheet(
-          p: body.copyWith(height: 1.75, color: AppColors.ink),
+          p: body.copyWith(height: markdownBodyLineHeight, color: AppColors.ink),
           a: TextStyle(
             color: AppColors.accentDeep,
             decoration: TextDecoration.underline,
@@ -232,6 +232,7 @@ class MarkdownView extends StatelessWidget {
     }
 
     final blocks = splitMarkdownBlocks(data);
+    final textScaler = MediaQuery.textScalerOf(context);
     final children = <Widget>[];
     var previousBlank = false;
     var taskBase = 0;
@@ -247,7 +248,7 @@ class MarkdownView extends StatelessWidget {
         // 每个空行/空格行单独保留一行高度，连续空行不再折叠（B11）。
         child = SizedBox(
           key: ValueKey('markdown-blank:$i'),
-          height: markdownBlankLineHeight,
+          height: textScaler.scale(markdownBlankLineHeight),
           width: double.infinity,
         );
       } else if (block.type == 'image') {
@@ -256,7 +257,7 @@ class MarkdownView extends StatelessWidget {
         // 只有标记没有正文：按对应样式留出空行高度，不显示残留标记字符。
         child = SizedBox(
           key: ValueKey('markdown-marker:$i'),
-          height: markerOnlyBlockHeight(block),
+          height: textScaler.scale(markerOnlyBlockHeight(block)),
           width: double.infinity,
         );
       } else {

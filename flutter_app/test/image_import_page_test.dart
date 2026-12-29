@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:shijian/data/models/picked_image.dart';
 import 'package:shijian/features/editor/image_import_page.dart';
 
 const _names = ['alpha', 'bravo', 'charlie', 'delta'];
@@ -40,7 +41,7 @@ class _Opened {
   _Opened(this.paths);
 
   final List<String> paths;
-  List<String>? result;
+  List<PickedImage>? result;
   bool done = false;
 }
 
@@ -53,9 +54,13 @@ Future<_Opened> _open(WidgetTester tester, List<String> paths) async {
           body: Center(
             child: TextButton(
               onPressed: () async {
-                opened.result = await Navigator.of(context).push<List<String>>(
-                  MaterialPageRoute<List<String>>(
-                    builder: (_) => ImageImportPage(paths: opened.paths),
+                opened.result = await Navigator.of(context).push<List<PickedImage>>(
+                  MaterialPageRoute<List<PickedImage>>(
+                    builder: (_) => ImageImportPage(
+                      images: opened.paths
+                          .map((path) => PickedImage(path: path))
+                          .toList(),
+                    ),
                   ),
                 );
                 opened.done = true;
@@ -134,7 +139,7 @@ void main() {
     await _settle(tester);
 
     expect(opened.done, isTrue);
-    expect(opened.result, [paths[0], paths[2]]);
+    expect(opened.result?.map((image) => image.path).toList(), [paths[0], paths[2]]);
   });
 
   testWidgets(skip: true, '全部删完直接退出，不返回任何路径', (tester) async {

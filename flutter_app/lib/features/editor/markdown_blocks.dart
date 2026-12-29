@@ -105,8 +105,14 @@ bool isMarkdownBlockStart(List<String> lines, int index) {
   return false;
 }
 
-/// 渲染页里一个空行/空格行占用的高度（与正文 16px × 1.75 行高一致）。
-const double markdownBlankLineHeight = 28;
+/// 正文统一字号与行距：详情页渲染、原文视图、编辑页逐块排版共用，
+/// 保证预览与编辑一致（B15 收紧行距，1.75 → 1.6）。
+const double markdownBodyFontSize = 16;
+const double markdownBodyLineHeight = 1.6;
+
+/// 渲染页里一个空行/空格行占用的高度（与正文 16px × 1.6 行高一致）。
+const double markdownBlankLineHeight =
+    markdownBodyFontSize * markdownBodyLineHeight;
 
 /// 去掉块首的 Markdown 标记，只留下可见正文（用于判断是否只有标记）。
 String plainMarkdownContent(String type, String raw) {

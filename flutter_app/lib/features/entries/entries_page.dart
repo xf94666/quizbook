@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +8,7 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
+import '../../data/models/library_file.dart';
 import '../../state/entries_controller.dart';
 import '../editor/entry_editor_page.dart';
 import '../share/share_page.dart';
@@ -15,6 +19,9 @@ import 'filter_sheet.dart';
 class EntriesPage extends StatefulWidget {
   const EntriesPage({super.key});
 
+  /// 桌面快捷键 Ctrl+F 请求打开并聚焦搜索框。
+  static final ValueNotifier<int> focusSearchRequest = ValueNotifier<int>(0);
+
   @override
   State<EntriesPage> createState() => _EntriesPageState();
 }
@@ -22,11 +29,27 @@ class EntriesPage extends StatefulWidget {
 class _EntriesPageState extends State<EntriesPage> {
   final TextEditingController _searchController = TextEditingController();
   bool _searchOpen = false;
+  bool _dragging = false;
+
+  bool get _desktopDropSupported =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+  @override
+  void initState() {
+    super.initState();
+    EntriesPage.focusSearchRequest.addListener(_onFocusSearchRequest);
+  }
 
   @override
   void dispose() {
+    EntriesPage.focusSearchRequest.removeListener(_onFocusSearchRequest);
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onFocusSearchRequest() {
+    if (!mounted) return;
+    if (!_searchOpen) setState(() => _searchOpen = true);
   }
 
   void _openEditor([Entry? entry]) {
@@ -81,6 +104,37 @@ class _EntriesPageState extends State<EntriesPage> {
     await AppScope.of(context).entries.togglePinned(entry);
   }
 
+  Future<void> _openExternal(Entry entry) async {
+    final scope = AppScope.of(context);
+    LibraryFile? file;
+    for (final id in entry.linkedFileIds) {
+      for (final item in scope.files.files) {
+        if (item.id == id) {
+          file = item;
+          break;
+        }
+      }
+      if (file != null) break;
+    }
+    if (file == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')),
+        );
+      }
+      return;
+    }
+    try {
+      await scope.files.open(file);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
   Future<void> _pickFiles() async {
     try {
       final picked = await FilePicker.pickFiles();
@@ -89,10 +143,25 @@ class _EntriesPageState extends State<EntriesPage> {
           .whereType<String>()
           .toList();
       if (paths.isEmpty || !mounted) return;
-      final count = await AppScope.of(context).session.importFiles(paths);
+      await _importPaths(paths);
+    } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已导入 $count 份资料')));
+          .showSnackBar(SnackBar(content: Text('导入失败：$error')));
+    }
+  }
+
+  Future<void> _importPaths(List<String> paths) async {
+    if (paths.isEmpty || !mounted) return;
+    try {
+      final result = await AppScope.of(
+        context,
+      ).session.importDocumentsDetailed(paths);
+      if (!mounted) return;
+      final extra = result.errors.isEmpty ? '' : '（${result.errors.first}）';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${result.label}$extra')));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -117,9 +186,87 @@ class _EntriesPageState extends State<EntriesPage> {
     );
   }
 
+  Widget _wrapDropTarget(Widget child) {
+    if (!_desktopDropSupported) return child;
+    return DropTarget(
+      enable: true,
+      onDragEntered: (_) {
+        if (mounted && !_dragging) setState(() => _dragging = true);
+      },
+      onDragExited: (_) {
+        if (mounted && _dragging) setState(() => _dragging = false);
+      },
+      onDragDone: (details) {
+        if (mounted && _dragging) setState(() => _dragging = false);
+        final paths = details.files
+            .map((file) => file.path)
+            .where((path) => path.isNotEmpty)
+            .toList();
+        _importPaths(paths);
+      },
+      child: Stack(
+        children: [
+          child,
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  key: const ValueKey('entries-drop-overlay'),
+                  color: AppColors.accentDeep.withValues(alpha: 0.12),
+                  alignment: Alignment.center,
+                  child: Container(
+                    margin: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 20,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.card,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.accent, width: 2),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.file_download_outlined,
+                          size: 34,
+                          color: AppColors.accentDeep,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          '松开导入文档',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Markdown 生成普通条目，其他文件作为资料并可外部打开',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context).entries;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final contentMaxWidth = screenWidth >= 900 ? 1100.0 : 760.0;
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton(
@@ -128,12 +275,13 @@ class _EntriesPageState extends State<EntriesPage> {
         onPressed: () => _openEditor(),
         child: const Icon(Icons.add, size: 26),
       ),
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListenableBuilder(
+      body: _wrapDropTarget(
+        SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: contentMaxWidth),
+              child: ListenableBuilder(
               listenable: controller,
               builder: (context, _) {
                 final visible = controller.visible;
@@ -182,6 +330,7 @@ class _EntriesPageState extends State<EntriesPage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -352,6 +501,9 @@ class _EntriesPageState extends State<EntriesPage> {
             onDelete: () => _delete(entry),
             onPin: () => _togglePin(entry),
             onShare: () => _share(entry),
+            onOpenExternal: entry.linkedFileIds.isEmpty
+                ? null
+                : () => _openExternal(entry),
           );
         },
       ),

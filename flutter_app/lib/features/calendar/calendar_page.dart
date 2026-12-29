@@ -113,7 +113,7 @@ class _CalendarPageState extends State<CalendarPage> {
         bottom: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760),
             child: ListenableBuilder(
               listenable: controller,
               builder: (context, _) {
@@ -308,6 +308,10 @@ class _MonthCard extends StatelessWidget {
     final cellCount = ((leading + days + 6) ~/ 7) * 7;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    var maxCount = 0;
+    for (final count in counts.values) {
+      if (count > maxCount) maxCount = count;
+    }
     return Container(
       padding: EdgeInsets.fromLTRB(10, 8, 10, 14),
       decoration: BoxDecoration(
@@ -389,6 +393,7 @@ class _MonthCard extends StatelessWidget {
               return _DayCell(
                 day: day,
                 count: counts[key] ?? 0,
+                maxCount: maxCount,
                 selected: day == selected,
                 today: day == today,
                 onTap: () => onSelect(day),
@@ -401,10 +406,25 @@ class _MonthCard extends StatelessWidget {
   }
 }
 
+/// 日历热力档位：0（无记录，最浅）+ 1–4（按当月最大条数相对分 4 档）。
+int calendarHeatLevel(int count, int maxCount) {
+  if (count <= 0 || maxCount <= 0) return 0;
+  final level = ((count / maxCount) * 4).ceil();
+  return level.clamp(1, 4);
+}
+
+/// 圆形热力图配色：只按相对热度给同一个色系由浅到深的颜色。
+Color calendarHeatColor(int level) {
+  if (level <= 0) return AppColors.line.withValues(alpha: 0.7);
+  final t = ((level - 1) / 3).clamp(0.0, 1.0);
+  return Color.lerp(AppColors.accentSoft, AppColors.accentDeep, t)!;
+}
+
 class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.day,
     required this.count,
+    required this.maxCount,
     required this.selected,
     required this.today,
     required this.onTap,
@@ -412,63 +432,54 @@ class _DayCell extends StatelessWidget {
 
   final DateTime day;
   final int count;
+  final int maxCount;
   final bool selected;
   final bool today;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.blueFill2 : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: today && !selected
-                ? Border.all(color: AppColors.blueBorder)
-                : null,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
+    final level = calendarHeatLevel(count, maxCount);
+    final fill = calendarHeatColor(level);
+    final textColor = fill.computeLuminance() < 0.35
+        ? Colors.white
+        : const Color(0xFF22303A);
+    return Center(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '${day.month}月${day.day}日，$count 条记录',
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Container(
+              key: ValueKey('calendar-day-${dateKey(day)}'),
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: fill,
+                shape: BoxShape.circle,
+                border: selected
+                    ? Border.all(color: AppColors.accentDeep, width: 2.5)
+                    : today
+                    ? Border.all(color: AppColors.accent, width: 2)
+                    : null,
+              ),
+              child: Text(
                 '${day.day}',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: selected || today
                       ? FontWeight.w700
-                      : FontWeight.w400,
-                  color: selected || today
-                      ? AppColors.accentDeep
-                      : AppColors.ink2,
+                      : FontWeight.w500,
+                  color: textColor,
                 ),
               ),
-              const SizedBox(height: 4),
-              if (count > 0)
-                Container(
-                  constraints: const BoxConstraints(minWidth: 14),
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.accentDeep
-                        : AppColors.accentSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$count',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 9,
-                      height: 1.5,
-                      fontWeight: FontWeight.w600,
-                      color: selected ? AppColors.paper : AppColors.accentDeep,
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),

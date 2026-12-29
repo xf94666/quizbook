@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../data/models/picked_image.dart';
 import 'photo_preview_page.dart';
 
 /// 相册访问级别（与 photo_manager 的 PermissionState 解耦，方便测试）。
@@ -142,13 +143,21 @@ class PhotoManagerLibrary implements PhotoLibrary {
 /// B18：打开/回到前台自动刷新，顶部可手动刷新；相册为空、权限不足或图片取不到
 /// 文件时给出明确提示，并始终保留「用系统文件选择器选图」兜底入口。
 class PhotoPickerPage extends StatefulWidget {
-  const PhotoPickerPage({super.key, this.limit = 0, this.library});
+  const PhotoPickerPage({
+    super.key,
+    this.limit = 0,
+    this.library,
+    this.initialOriginal = false,
+  });
 
   /// 最多可选张数，0 表示不限。
   final int limit;
 
   /// 数据来源；为空时使用真机 [PhotoManagerLibrary]。测试可注入假实现。
   final PhotoLibrary? library;
+
+  /// 每张图默认是否按原图导入（来自全局图片导入设置）；可在单张上覆盖。
+  final bool initialOriginal;
 
   @override
   State<PhotoPickerPage> createState() => _PhotoPickerPageState();
@@ -181,8 +190,10 @@ class _PhotoPickerPageState extends State<PhotoPickerPage>
   void initState() {
     super.initState();
     _library = widget.library ?? const PhotoManagerLibrary();
-    _selection = PhotoSelection(limit: widget.limit)
-      ..addListener(_onSelectionChanged);
+    _selection = PhotoSelection(
+        limit: widget.limit,
+        defaultOriginal: widget.initialOriginal,
+      )..addListener(_onSelectionChanged);
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
     _boot();
@@ -396,7 +407,7 @@ class _PhotoPickerPageState extends State<PhotoPickerPage>
     if (selected.isEmpty || _submitting) return;
     setState(() => _submitting = true);
 
-    final paths = <String>[];
+    final paths = <PickedImage>[];
     var failed = 0;
     for (final asset in selected) {
       String? path;
@@ -406,7 +417,9 @@ class _PhotoPickerPageState extends State<PhotoPickerPage>
         path = null;
       }
       if (path != null && path.isNotEmpty) {
-        paths.add(path);
+        paths.add(
+          PickedImage(path: path, original: _selection.isOriginal(asset.id)),
+        );
       } else {
         failed += 1;
       }
@@ -451,7 +464,11 @@ class _PhotoPickerPageState extends State<PhotoPickerPage>
             SnackBar(content: Text('最多只能选 ${widget.limit} 张，已保留前 ${widget.limit} 张')),
           );
       }
-      Navigator.of(context).pop(result);
+      final picked = [
+        for (final path in result)
+          PickedImage(path: path, original: widget.initialOriginal),
+      ];
+      Navigator.of(context).pop(picked);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -805,8 +822,10 @@ class _PhotoPickerPageState extends State<PhotoPickerPage>
             key: ValueKey<String>('photo-tile-${asset.id}'),
             asset: asset,
             order: order,
+            original: _selection.isOriginal(asset.id),
             onTap: () => _openPreview(index),
             onToggle: () => _toggleSelection(asset),
+            onToggleOriginal: () => _selection.toggleOriginal(asset.id),
           );
         },
       ),
@@ -928,14 +947,18 @@ class _ThumbTile extends StatelessWidget {
     super.key,
     required this.asset,
     required this.order,
+    required this.original,
     required this.onTap,
     required this.onToggle,
+    required this.onToggleOriginal,
   });
 
   final PickerAsset asset;
   final int order;
+  final bool original;
   final VoidCallback onTap;
   final VoidCallback onToggle;
+  final VoidCallback onToggleOriginal;
 
   @override
   Widget build(BuildContext context) {
@@ -956,6 +979,44 @@ class _ThumbTile extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
+            Positioned(
+              left: 0,
+              bottom: 0,
+              child: Semantics(
+                button: true,
+                selected: original,
+                label: original ? '原图，点按改为压缩' : '压缩，点按改为原图',
+                child: GestureDetector(
+                  key: ValueKey<String>('photo-original-${asset.id}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onToggleOriginal,
+                  child: Container(
+                    margin: const EdgeInsets.only(left: 5, bottom: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: original ? AppColors.accent : Colors.black54,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: original ? Colors.white : Colors.white54,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      original ? '原图' : '压缩',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        height: 1.3,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             Positioned(
               right: 0,
               top: 0,
