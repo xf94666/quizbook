@@ -1,19 +1,19 @@
 # 拾笺反馈问题状态（唯一状态源）
 
 > 更新时间：2026-12-29
-> 代码基线：`v8.6.0` 覆盖重发（版本号保持 8.6.0；合入 `fix/remaining-b-items` 与 `docs/feedback-status-hub`）
-> 详细分析：原始 #1–#18/§4 根因见 [`docs/feedback-analysis-20261227.md`](feedback-analysis-20261227.md)；B1–B24 需求、方案与历史实施记录见 [`docs/feedback-details.md`](feedback-details.md)；#23–#24 方案与参考软件见 [`docs/toc-more-menu-analysis-20261229.md`](toc-more-menu-analysis-20261229.md)。本文件只维护当前状态，历史记录不再重复抄状态。
+> 代码基线：`v8.6.0` 覆盖重发（版本号保持 8.6.0；PR #55 合入 `feat/p1-batch`、`fix/update-about-entry`、`fix/b22-desktop-shell`、`chore/remove-legacy-web`）
+> 详细分析：原始 #1–#18/§4 根因见 [`docs/feedback-analysis-20261227.md`](feedback-analysis-20261227.md)；B1–B24 需求、方案与历史实施记录见 [`docs/feedback-details.md`](feedback-details.md)；#23–#24 方案与参考软件见 [`docs/toc-more-menu-analysis-20261229.md`](toc-more-menu-analysis-20261229.md)；集成回归与模拟器截图证据见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。本文件只维护当前状态，历史记录不再重复抄状态。
 
 状态图例：✅ 已合并/发布 ｜ 🧪 已完成待合并（代码与自动化测试在分支）｜ 🚧 部分完成 ｜ ⬜ 未开始 ｜ ➖ 作废/不做
 优先级：P0 = 高频/数据正确且改动小、当天可验收；P1 = 明确要做的体验/功能改进（1–2 天）；P2 = 架构改造、跨端协议/迁移或需求未定。
 
 ## 一眼看进度
 
-- **P0**：没有未完成项；#19 已在 `fix/update-about-entry` 修复待合并发布，B20 已随 8.6.0 覆盖重发，两设备互传真机复验仍欠。
-- **P1**：B7、B10、B12、B15、B21、B23、B24 与 B22 基础宽屏版已随 8.6.0 覆盖重发；本轮新记 #20 运行日志倒序、#21 非 Markdown 空正文提示、#22 备份说明边界，均未开工；真正未开工的 P1 大项只剩 **#7 跨块选择与「移动到…」**；**#23 三点菜单统一**、**#24 目录改侧栏**、**#25 工具栏插入文档内部链接**、**#26 编辑页图标优先**已在分支 `feat/p1-batch` 完成（🧪 待合并），自动化测试全过、截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)。
-- **P2**：#8 飞书 webhook（部分）、§4 停用关联资料/旧数据迁移/跨端引用携带（#25 只做增量内部链接，不混入 §4 迁移）、#15 学习/工作分区、#4 页面逻辑（需求不明确）、B3 剩余架构边界、B22 深度桌面化首版（最小窗口尺寸 + 顶部菜单栏，已完成待合并）。
+- **P0**：没有未完成项；#19 已随 PR #55 合入发布，B20 已随 8.6.0 覆盖重发，两设备互传真机复验仍欠。
+- **P1**：B7、B10、B12、B15、B21、B23、B24 与 B22 基础宽屏版已随 8.6.0 覆盖重发；#23 三点菜单统一、#24 目录改侧栏、#25 工具栏插入文档内部链接、#26 编辑页图标优先已随 PR #55 合入（Android 模拟器真实点验通过，截图见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)）；本轮新记 #20 运行日志倒序、#21 非 Markdown 空正文提示、#22 备份说明边界，均未开工；真正未开工的 P1 大项只剩 **#7 跨块选择与「移动到…」**。
+- **P2**：#8 飞书 webhook（部分）、§4 停用关联资料/旧数据迁移/跨端引用携带（#25 只做增量内部链接，不混入 §4 迁移）、#15 学习/工作分区、#4 页面逻辑（需求不明确）、B3 剩余架构边界、B22 深度项（双栏与窗口记忆未做；首版最小窗口 + 顶部菜单栏已随 PR #55 合入）。
 - **当前实现核对**：`关联资料` 功能仍在运行（§4 未实施）；详情页只在已有资料时显示、没有「添加资料」胶囊，手机编辑页标题信息默认收起，需点标题右侧箭头展开后点「关联资料」胶囊添加；首页回形针/拖拽是导入独立资料条目，不会挂到当前条目。详见 `docs/feedback-details.md` 附录 A。
-- **待复验**：8.6.0 覆盖重发的 B7/B20/B21/B23/B24 缺真机点验；8.5.0 的 B5/B6/#13/#18 缺真机/双设备复验；8.6.0 原版的 B8/B18 缺真机相册权限/未索引目录实测；`feat/p1-batch` 的 #23–#26 只有 Widget 测试与 390×844/1200×800 截图，缺真机/桌面实点与合并授权。
+- **待复验**：8.6.0 覆盖重发的 B7/B20/B21/B23/B24 缺真机点验；8.5.0 的 B5/B6/#13/#18 缺真机/双设备复验；8.6.0 原版的 B8/B18 缺真机相册权限/未索引目录实测；PR #55 的 #19/#23–#26 已过 Android 13 x86_64 模拟器真实点验并留截图，仍欠小米平板/真机点验；B22 桌面菜单栏合并后欠 Windows 桌面版实点。
 
 ## 当前未完成
 
@@ -21,7 +21,6 @@
 
 | 编号 | 级别 | 问题 | 状态 | 当前落点 | 下一步 / 验证 |
 | --- | --- | --- | --- | --- | --- |
-| #19 | P0 | 关于里「拾笺」行点不动、下面再放「检查更新」；检查更新中「在浏览器查看」消失 | 🧪 | `fix/update-about-entry@ae5efbc`（待合并） | 已修复并跑 analyze + 全量 Flutter 测试；待合并发布/真机点验 |
 | #20 | P1 | 运行日志最新记录在底部，应最新在最上面 | ⬜ | 无分支（先记录） | 展示层按行倒序即可，不改日志文件格式；待后续安排 |
 | #21 | P1 | 回形针导入非 Markdown 文件后条目正文空白，易误以为文件为空 | ⬜ | 无分支（先回答，不改代码） | 评估详情页空正文提示「原件已作为资料保存」或导入后定位资料；等确认 |
 | #22 | P1 | 备份详情固定写「下载/拾笺备份、卸载仍保留」，私有目录回退时误导 | ⬜ | 无分支（先回答，不改代码） | 按 `backup.location` 区分公共/私有说明；公共目录仅保留最近 5 份，不能承诺永久不删 |
@@ -31,13 +30,9 @@
 | §4 | P2 | 停用「关联资料」，改正文内引用 | ⬜ | 仅有设计说明 | 新语法 + 渲染 + 跳转 + 旧数据迁移，单独立项 |
 | #15 | P2 | 学习/工作彻底隔离（分区） | ⬜ | 暂用分类/标签 | 用户确认要做再立项 |
 | B3 | P2（剩余） | 详情页/编辑页仍不一致：嵌套混合列表边界、标题重复 | 🚧 | 8.4.1/8.5.0 已对齐主体；8.5.1 B11 补空行/空格行保真 | 剩余属架构边界，按需另立项 |
-| B22 | P2（深度） | Windows 深度桌面化：最小窗口尺寸、完整桌面布局/菜单等 | 🧪 | `fix/b22-desktop-shell` 首版：Windows 最小窗口 900×600 + 桌面宽屏顶部菜单栏（文件/编辑/视图/帮助，复用新建/导入/搜索/切页/字号/检查更新/运行日志）；基础宽屏版已随 8.6.0；双栏与窗口记忆未做 | 合并后 Windows 实机复验；后续深度项另立需求 |
-| #23 | P1 | 列表/预览/编辑页三个点「更多」菜单项目不一致，编辑页缺置顶/历史/外部打开/删除，列表缺复制/历史 | 🧪 | `feat/p1-batch@2b386a5`；`entry_more_menu.dart`、`entry_history_sheet.dart`、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart` | `entry_more_menu_test.dart` + 全量测试通过；截图 `docs/p1-batch-20261229.md` §二；待合并授权/真机复验 |
-| #24 | P1 | Markdown 目录固定在正文顶部，长文看到后段时必须回到顶部才能再打开 | 🧪 | `feat/p1-batch@c8a2c35`；`entry_detail_page.dart` + `widget_test.dart` | 手机右侧抽屉 + 宽屏右侧常驻栏已实现，原内联卡已删；目录抽屉跳转/长目录滚动/宽屏栏测试通过；截图 §三；待合并授权/真机复验 |
-| #25 | P1 | 编辑正文时没有工具栏「插入文档」入口和内部超链接选择器，无法像分享页那样搜索/筛选本设备文档并插入可点击跳转的链接 | 🧪 | `feat/p1-batch@6556479`；`entry_link_picker_page.dart`、`markdown_toolbar.dart`、`markdown_editing.dart`、`live_markdown_editor.dart`、`entry_editor_page.dart`、`entry_detail_page.dart`、`markdown_view.dart` | 选择器搜索/分类筛选/排除当前条目、插入 `shijian-entry://<id>`、详情与编辑渲染态跳转/失效提示测试通过；截图 §四；仅增量内部链接，未做 §4 迁移/资料链接；待合并授权/真机复验 |
-| #26 | P1 | 编辑/预览页按钮文字偏多（编辑页「原文/渲染」「保存」为文字按钮），图标已能表达的动作仍占宽度，缺少统一图标按钮规范 | 🧪 | `feat/p1-batch@8ce7351`；`entry_editor_page.dart` + `widget_test.dart`、`entry_linked_files_test.dart` | 模式切换与保存改图标按钮 + tooltip/Semantics/选中态/强调色测试通过；截图 §五；待合并授权/真机复验 |
+| B22 | P2（深度） | Windows 深度桌面化剩余：双栏、窗口记忆等 | ⬜ | 首版（最小窗口 900×600 + 顶部菜单栏）已随 PR #55 合入；深度项无分支 | 按需另立需求；首版合并后做一次 Windows 桌面实点 |
 
-### 本轮拆分（分支 feat/p1-batch，单 worktree 串行）
+### 原拆分记录（分支 feat/p1-batch，已随 PR #55 合并）
 
 四个任务共用详情页/编辑页文件，按文件边界不重叠原则不拆并行 worktree，改为同一 worktree 内 4 个独立提交、独立验证，现已全部完成：
 
@@ -47,7 +42,7 @@
 4. **#26 图标优先按钮优化** ✅ 提交 `8ce7351`：编辑页「原文/渲染」「保存」改图标按钮 + tooltip/Semantics + 原文态选中底 + 保存强调色；弹窗、表单 chip、状态文字保留。
 
 **明确不改**：§4 停用关联资料、旧 `linkedFileIds` 迁移、真正内联展开全文的嵌套文档、数据库结构/同步协议、B23 导入分流、发版/版本号。
-**验收结果**：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 195 通过、5 跳过；390×844 手机与 1200×800 宽屏截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)。真机/桌面实点与合并发布尚未做。
+**验收结果**：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 195 通过、5 跳过；390×844 手机与 1200×800 宽屏截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)；合入集成分支后全量 199 通过、5 跳过，并完成 Android 模拟器真实点验，见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。小米平板/真机与合并后桌面实点仍欠。
 **文件边界**：实际改动 `entry_more_menu.dart`、`entry_history_sheet.dart`（新增）、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart`、`markdown_editing.dart`、`markdown_toolbar.dart`、`live_markdown_editor.dart`、`markdown_view.dart`、`entry_link_picker_page.dart`（新增）、对应 `test/*`、`TESTING.md`、`docs/*`；未碰 `server/`、`web/`、`android/`、`windows/`、`pubspec` 依赖。
 
 ## 本次 8.6.0 覆盖重发
@@ -59,11 +54,14 @@
 - 旧文档分支 `origin/docs/feedback-status-20261229` 的 B20–B24 分析已归档进 `feedback-details.md`，不再作为状态源。
 - **B23 与旧 8.6.0 的区别**：B23（Word/PDF 等非 Markdown 独立导入 + 外部打开）只在 8.6.0 覆盖重发中包含，旧 8.6.0（PR #53）没有；因版本号保持 8.6.0，应用内检查更新不会提示，手机若仍是旧包需重新下载当前 Release `v8.6.0` 的 APK 覆盖安装。
 
-## 本轮修复（待合并）
+## 本轮修复（PR #55，已合并）
 
-- 分支 `fix/update-about-entry`：关于组「拾笺」版本行合并为唯一检查更新入口（点它直接进检查更新页），删除重复的「检查更新」行；更新页的「在浏览器查看」常驻右侧，检查中/首检前/失败时回退到 `releases/latest`，不用等检查完成。
-- 新增 `flutter_app/test/update_page_test.dart`（2 个 widget 测试，390×844）和 `update_controller_test.dart` 的回退地址单测；`flutter analyze --no-pub` 0 issues，`flutter test --no-pub` 191 通过、5 跳过。
+- 合入分支：`feat/p1-batch`（#23–#26）、`fix/update-about-entry`（#19）、`fix/b22-desktop-shell`（B22 首版）、`chore/remove-legacy-web`（旧 WebView/旧前端清理）；两处状态/详情文档冲突已人工合并。
+- 验收：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 199 通过、5 跳过；Android 13 x86_64 模拟器用正式签名 release 包真实点验 #19/#23–#26 并留 16 张截图，详见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。
+- 未验证：B22 合并后未重新打 Windows 包实点（有桌面菜单 widget 测试）；旧 WebView 代码删除后的 `tests/*.mjs` 由 PR CI `verify` 覆盖；小米平板/真机仍欠点验。
+- 未合旧文档分支：`docs/toc-menu-analysis`、`docs/feedback-status-20261229`（旧 PR #51），内容已被状态总表和本表取代。
 - 未改：运行日志倒序（#20）、非 Markdown 导入空正文提示（#21）、备份目录/卸载说明（#22）；均已写入本表和 `feedback-details.md` 待后续确认。
+- 本轮观察未修：#19 检查更新失败卡片直接显示 `ClientException ... SocketException` 原始异常文本，建议后续改为简短中文提示。
 
 ## 已发布但还欠复验
 
@@ -112,6 +110,12 @@
 | B21 | 手机详情页标题置顶 + 标签 chip，未选不占空位 | 8.6.0 覆盖重发 | 自动化通过；截图复验见上 |
 | B23 | 电脑拖入文档；Markdown 建普通条目，其他格式外部打开 +「更多」入口 | 8.6.0 覆盖重发 | 自动化 + Windows 构建通过；真实拖拽/外部打开复验见上 |
 | B24 | 日历热力图改纯圆形相对颜色，无数字/嵌套块 | 8.6.0 覆盖重发 | 自动化通过；手机/平板截图复验见上 |
+| #19 | 关于版本行直接进检查更新；检查更新页「在浏览器查看」常驻 | PR #55（8.6.0） | analyze + 全量 Flutter 测试通过；Android 模拟器真实点验通过，见集成验收文档 §七 |
+| #23 | 列表/详情/编辑页三点菜单动作统一 | PR #55（8.6.0） | 自动化通过；模拟器真实点验见集成验收文档 §三 |
+| #24 | Markdown 目录改手机右侧抽屉 + 宽屏右侧常驻栏 | PR #55（8.6.0） | 自动化通过；模拟器竖屏/横屏真实点验见集成验收文档 §四 |
+| #25 | 工具栏「插入文档」选择本设备文档并插入内部超链接 | PR #55（8.6.0） | 自动化通过；模拟器搜索/筛选/插入/跳转真实点验见集成验收文档 §五；仅增量内部链接 |
+| #26 | 编辑页渲染/原文切换与保存改图标优先 | PR #55（8.6.0） | 自动化通过；模拟器真实点验见集成验收文档 §六 |
+| B22（首版） | Windows 最小窗口 900×600 + 桌面宽屏顶部菜单栏 | PR #55（8.6.0） | 桌面菜单 widget 测试通过；合并后欠 Windows 桌面实点；双栏与窗口记忆留后续 |
 
 ## 维护规则（轻量 Schema，够用即可）
 
