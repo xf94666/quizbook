@@ -82,7 +82,8 @@ String _cleanHeadingText(String raw) {
       .replaceAll('~~', '')
       .replaceAll('`', '')
       .replaceAll('*', '');
-  text = text.replaceAll(RegExp(r'\s*#+\s*$'), '');
+  // CommonMark 的 ATX 闭合井号前必须有空白，避免把 “C#” / “F#” 误删成 “C” / “F”。
+  text = text.replaceAll(RegExp(r'\s+#+\s*$'), '');
   return text.trim();
 }
 
