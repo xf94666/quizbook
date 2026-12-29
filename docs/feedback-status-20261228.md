@@ -40,6 +40,10 @@
 | **B11** | **预览页与编辑页仍有差异：空格被删、遗留标记只在编辑页可见** | ⬜ | 待做，见 §十四；B3/B4 剩余项复现。编辑页空行块 28px 占位 + 标记-only 块直接画 `#`/`-`，详情页整篇渲染折叠空行并裁掉行首空格、空标记零高度 |
 | **B12** | **表格编辑操作繁琐，希望简化** | ⬜ | 待做，见 §十四；`_TableBlockEditor` 每单元格 TextField + 行列选择条 + 底部 7 个按钮，增删按“当前选中行列”生效 |
 | **B13** | **从预览进入编辑不记忆滚动位置，编辑页总是从顶部开始** | ⬜ | 待做，见 §十五；详情页 `ListView`（`:286`）与编辑页 `LiveMarkdownEditor` 的 `ListView`（`:610`）都没有 `ScrollController`，进入编辑页不传任何初始位置 |
+| **B14** | **手机编辑页底部「字数/撤销重做/即时渲染」统计栏占位，希望只剩工具栏** | ⬜ | 待做，见 §十六；`entry_editor_page.dart:952-993` `_buildCountRow()` 是 Column 里独立一行（约 40px），叠在工具栏上方，随键盘压缩正文 |
+| **B15** | **编辑页行间距偏大，希望适当调小** | ⬜ | 待做，见 §十六；行高 `height: 1.75`（编辑 TextField `:506`、预览 `markdown_view.dart:119`）+ 块间距 `blockSpacing = 12`（`:62`）+ 空块最小高 `_minBlockHeight = 28`（`live_markdown_editor.dart:45`） |
+| **B16** | **手机编辑页顶部的标题/分类/标签/资料区默认展开占屏，希望可收起** | ⬜ | 待做，见 §十六；`entry_editor_page.dart:792-849` `_buildHeader()` 固定占约 86px，无折叠开关 |
+| **B17** | **希望有可折叠的 Markdown 目录（大纲）** | ⬜ | 待做，见 §十七；全库无 toc/outline 逻辑，`markdown_blocks.dart` 已有 heading 解析可复用；详情页 `MarkdownView`（`entry_detail_page.dart:447-452`）整篇渲染，需要给标题挂 key 才能跳转 |
 
 补充事实（2026-12-28 更新）：PR #47（#3/#16/#6/#7 第一步/模板/分享）已推送；B1、B2、B4 的相邻图片问题已在本分支修完并真机验证，随 **8.4.1** 一起交付。
 
@@ -639,3 +643,143 @@ A 档四项 →（B5+B6 一个分支 → #13 一个分支 → #18 一个分支�
 ### 下一步建议
 
 确认方案（按比例 vs 等 B3/B11 后按块锚定）以及原文模式是否一起做，再开分支改代码；本次仍只更新文档，未改代码。
+
+## 十六、2026-12-29 追加反馈：手机编辑页布局（B14 底栏 / B15 行间距 / B16 头部收起）
+
+三条都集中在同一个文件：`flutter_app/lib/features/editor/entry_editor_page.dart`（页面骨架 + 头部 + 底栏），另涉及 `flutter_app/lib/features/editor/live_markdown_editor.dart`（正文块渲染）与 `flutter_app/lib/widgets/markdown_view.dart`（块间距常量）。
+
+编辑页手机端当前从上到下的固定占位（不含键盘）：
+- `AppBar`（约 56px，`:1004-1050`）：返回、标题「编辑条目」、「原文/渲染」切换、保存；
+- `_buildHeader()`（约 86px，`:792-849`）：24px 标题输入框 + 三个 pill（分类 / 标签 / 关联资料）+ 分割线；
+- `Expanded(child: _buildBody())`（`:1091`）：`LiveMarkdownEditor` 的 `ListView` 或原文 `TextField`；
+- `_buildCountRow()`（约 40px，`:952-993`）：`N 字 · 撤销 · 重做 · 即时渲染/原文`，padding `(20,2,20,8)` + 30px 图标按钮；
+- `MarkdownToolbar`（46px + 底部安全区，`:1096-1103`，`markdown_toolbar.dart:352-400`）：横向工具按钮 + 右侧「更多」，**仅在 `_sourceMode || _liveEditing` 时显示**；
+- 页面所有元素都在一个 `Column` 里（`:1053-1105`），没有任何浮层或折叠逻辑；全文件没有按屏宽/手机平板的断点判断。
+→ 手机竖屏 844 逻辑高度下，固定 chrome 约 56+86+40+46 ≈ 228px；键盘弹出（约 300px）后正文可视区约只剩 300px 出头。这就是三条反馈的共同来源。
+
+### B14 底部「字数 / 撤销 / 重做 / 即时渲染」栏，希望只剩工具栏、或透明不挡内容
+
+**位置**：`entry_editor_page.dart:952-993` 的 `_buildCountRow()`，在 `build` 的 `Column` 里位于 `Expanded(_buildBody())` 和 `MarkdownToolbar` 之间（`:1087-1094`）。
+
+**根因**：这行不是“覆盖在正文上”，而是 `Column` 里的独立子项，实打实占了约 40px 高度；它本身没有背景色（透明，露出的是 `Scaffold` 的 `AppColors.paper`），所以**单纯改成透明不会有任何变化**。用户感觉“挡住后面的界面”，实际是键盘弹出后它和工具栏一起吃掉键盘上方空间。`_buildCountRow` 目前无论是否在编辑块、是否弹键盘都一直显示。
+
+**方案**
+- **A 合并（推荐）**：手机端去掉这一整行，把内容并进已有区域：
+  - 撤销 / 重做：移到 `AppBar` 的 actions（和「原文/渲染」「保存」同排；手机 AppBar 已有 2 个文字按钮，空间偏挤，可用图标按钮或收进 `EntryMoreMenu`），或并进 `MarkdownToolbar` 左端（两枚 30px 图标，不影响横向滚动工具列表）；
+  - 字数 / 模式提示：字数并到工具栏右端或「更多」里，或只在 `_liveEditing == false`（没有弹键盘）时展示；
+  - 结果：底部只有工具栏一行，直接省约 40px，没有遮挡。
+- **B 浮层透明（用户提的做法）**：用 `Stack` 把这一行 `Positioned` 浮在正文底部、底色透明/渐变，`ListView` 底部加同高 padding 让最后一行能滚到浮层上面。能省出布局高度，但按钮区域仍会盖住正在看的文字，编辑时容易误触；只适合“轻提示”不适合放可点按钮，不建议单独做。
+- **C 自动隐藏（改动最小）**：在 `_liveEditing || _sourceMode`（正在输入、键盘已弹）时隐藏 `_buildCountRow`，退出块编辑再显示；省 40px 且不动 AppBar/工具栏。适合作为第一步。
+- 推荐组合：**C 立即可做 + A 的 AppBar 版作为最终形态**；平板保持现样。
+
+**级别**：**P1**（改动小、只在 1 个文件，但属于体验优化不是坏掉；若想最快，可排在所有新需求最前）。风险：撤销/重做按钮挪位后需要同步 `entry_editor_page.dart` 里 `_undo`/`_redo` 的 `enabled` 判定（依赖 `_bodyHistory.canUndo`/`canRedo`）以及 `editor_focus_test.dart`、`widget_test.dart` 里对「撤销」「重做」tooltip 或图标的查找；原文模式的撤销对象是 `_bodyHistory`，要确认移过去后仍作用于当前模式的 history。
+
+### B15 编辑页行间距偏大，希望适当调小
+
+**位置**：三处数值共同决定“间距大”：
+1. **行高**：编辑活动块 `TextField` `fontSize: 16, height: 1.75`（`live_markdown_editor.dart:505-508`），即每行 28px；预览页正文同样 `height: 1.75`（`markdown_view.dart:119`），文本编辑器原文模式也是 16/1.75（`entry_editor_page.dart:862-865`）；
+2. **块间距**：`MarkdownView.blockSpacing = 12`（`markdown_view.dart:62`），编辑器相邻块之间插入 `SizedBox(height: MarkdownView.blockSpacing)`（`live_markdown_editor.dart:616-617`），详情页块间距也用同一个常量（B3 一档特意统一的，`markdown_view_test.dart` 有断言）；
+3. **空行块占位**：`_minBlockHeight = 28`（`live_markdown_editor.dart:45,552-555`），每个空行是一个 28px 高的块，再叠 12px 块间距 → 打一个空行实际占约 40px，而预览页把空行折叠成一次 12px 段落间距（B11）。**如果用户觉得“打一行空行间距很大”，主因是这条，不是 1.75。**
+
+**需要先确认口径**：“行间距”指哪一种——
+- ① 段内行距（1.75 → 如 1.55/1.6）：影响阅读与编辑点按；
+- ② 段与段、块与块之间的距离（12 → 如 8）：两页共用，会一起变；
+- ③ 空行/空块的间距（28 占位）：只影响编辑页，实际是 B11 的同一件事。
+
+**方案与注意**
+- ① 若改行高：编辑页 `:507`、`_measureStyle()`（`live_markdown_editor.dart:323-349`，`_caretOffsetForTap` 用它算点击落点）里的 `height: 1.75` 必须同步改成同一常量，否则“点哪落哪”会偏；预览页 `markdown_view.dart:119` 同步改以保持 B3 一致（`markdown_view_test.dart` 可能断言样式需同步），另外原文档 `entry_detail_page.dart:438-444` 的原文视图也用 1.75 可一并对齐；列表/任务/引用等高度都是 `body.copyWith`，随 `p` 自动跟随，但标题样式是各自写死的 height（1.35–1.5）不随行高变。
+- ② 若改块间距：只改 `MarkdownView.blockSpacing` 一个常量（12 → 8/10），编辑页与详情页自动同时生效，`markdown_view_test.dart` 的「块间距等于对外暴露的 blockSpacing」断言自动通过；但这是 B3 一档专门定下的视觉参数，改小需两页真机对比确认，并注意空行块（28px）不随它变。
+- ③ 空行/空块间距属 B11，按 §十四 B11 一起做（编辑页空行不再每行 28px 占位），不建议单独为“行间距”再改一套。
+- 建议做法：把 1.75 抽成常量（如 `MarkdownView.bodyLineHeight`）或在「我的」里跟随 B10 字号/行距设置；先确认用户指①还是②，再改最小的一处，不要同时动三处。
+
+**级别**：**P1**（改动很小但需先确认口径 + 两页/点按回归；不是 P0，因为现状可读可编辑；不是 P2，不需要架构改动）。风险：任何一处改了没同步，都会出现编辑页与预览差一截（回到 B3 老问题）或点按落点偏移；需跑 `markdown_view_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart`。
+
+### B16 手机编辑页顶部标题 + 分类/标签/资料区可收起
+
+**位置**：`entry_editor_page.dart:792-849` 的 `_buildHeader()`，在 `build` 里固定挂在 `Column` 顶部（`:1090`），不随滚动隐藏，也没有任何折叠状态。
+
+**组成与高度**：标题 `TextField`（24px 字号、height 1.3 → 约 31px，`:798-816`）+ 8px 间距 + `Wrap` 三个胶囊（分类/标签/资料，每个约 26–30px 高、可换行，`:818-843`）+ 8px + 1px 分割线 + 顶部 8px padding ≈ 86px（三个胶囊在窄屏换行时还会更高）。
+
+**方案**
+- **A 折叠胶囊行（推荐）**：
+  - 标题行右侧加一个收起/展开小按钮（chevron 图标）；收起时只保留标题输入框（必须可见、可改），下面的三个胶囊换成一个单行摘要，例如「未分类 · 标签 0 · 资料 0」点击展开；展开时恢复现有 `Wrap`；
+  - 状态放 State 字段 `_headerCollapsed`（本次会话记住即可）；若要跨次记住，放 `SettingsController` 或按屏宽默认（手机默认收起、平板默认展开）。注意 `_EditorPill` 的点击测试依赖文字「分类」「标签」「关联资料」存在，默认收起会让相关 widget 测试找不到节点，需同步测试或在测试里点击展开。
+- **B 随滚动自动收起（进阶）**：`LiveMarkdownEditor` 的 `ListView` 挂 `ScrollController`（与 B13 同一个），向下滚动时把胶囊行滚出/折叠，回到顶部再展开；体验更自然，但跨组件联动、和 B13 的 controller 复用要统筹，成本比 A 高。
+- **C 极简**：手机上把三个胶囊移到 AppBar 的「更多」菜单或详情页，编辑页顶只留标题；改动更小但操作路径变长，不推荐优先。
+- 建议：先做 **A**（折叠按钮 + 收起摘要），默认手机收起/平板展开可后续按需定；注意不要默认隐藏整个标题输入框。
+
+**级别**：**P1**（改动集中在 `_buildHeader` 一个方法 + 1 个 State 字段；手机收益直接，预计半天）。风险：折叠后 `find.text('分类')` 等既有 widget 测试需要适配；胶囊里已选的值（分类名/标签数/资料数）在收起摘要里必须仍能看到，否则用户会以为丢了数据。
+
+### 三条汇总与建议顺序
+
+| 编号 | 问题 | 位置 | 级别 | 改动量 | 关键注意 |
+| --- | --- | --- | --- | --- | --- |
+| **B14** | 底部统计栏占约 40px，希望只剩工具栏/不挡内容 | `entry_editor_page.dart:952-993,1087-1103` | P1 | 小（1 文件） | 它不是覆盖层，透明无效；隐藏或并入 AppBar/工具栏 |
+| **B15** | 编辑页间距偏大 | `live_markdown_editor.dart:45,507,616`、`markdown_view.dart:62,119` | P1 | 很小（常量/同步） | 先确认是行高、块间距还是空行占位；改哪处都要两页同步+`_measureStyle` 同步 |
+| **B16** | 头部标题/分类标签区占约 86px，希望可收起 | `entry_editor_page.dart:792-849,1090` | P1 | 小（1 方法） | 标题不能收；已选值要在摘要里可见；测试适配 |
+
+- 三条都是手机端体验优化，**都不是 P0**（功能正常，不挡主流程），也**不是 P2**（都限在编辑页 1–2 个文件）。
+- 若下一轮集中改手机编辑页：建议顺序 **B14(C+A) → B16(A) → B15（确认口径后）**；B14/B16 与 B13（滚动记忆 controller）有轻微交集（B13 的 controller 可顺便给 B16 的滚动收起用），但互不依赖，可分开提交。
+- 本轮仍只更新本文档，未改代码。
+
+### 下一步建议
+
+确认：① B14 选隐藏统计栏还是并入 AppBar/工具栏；② B15 指行高（1.75）还是块间距（12）还是空行间距（28 占位）；③ B16 是手动折叠按钮即可，还是要随滚动自动收起、手机/平板默认状态。确认后开分支改代码。
+
+## 十七、2026-12-29 追加反馈：可折叠 Markdown 目录（B17）
+
+**需求**：条目正文都是 Markdown，希望有一个可展开/折叠的目录（按 `#` / `##` / `###` … 标题生成大纲），点目录项能跳到对应位置，不用手动滑找。
+
+### 现状与可行基础（代码证据）
+
+- 全库没有任何目录/大纲相关代码（搜 `toc` / `outline` / `目录` 只在 `app_theme.dart` 的 OutlineInputBorder 等无关处命中）。
+- 但**标题解析已经有现成的**：`flutter_app/lib/features/editor/markdown_blocks.dart`
+  - `splitMarkdownBlocks()`（`:68-110+`）按块切分，其中 `^#{1,6}\s+` 判为 `heading` 块（`:103-107`），代码块 fence（`:84-101`）优先处理，代码块里的 `#` 不会被误认成标题；
+  - `parseBlockType()`（`:37-57`）同样能判 heading，`isMarkdownBlockStart()`（`:19-35`）有行级判断；
+  - 引用块里的 `> # 标题` 不匹配 `^#{1,6}\s+`，不会进目录（符合直觉）。
+- **页面落点**：
+  - 详情页（预览）：`entry_detail_page.dart:239-282` 的 `Scaffold` + `AppBar`（现在 actions 只有「原文/渲染」`IconButton`、`EntryMoreMenu`）；正文是 `ListView`（`:286`）里的 `MarkdownView(data: entry.body, ...)`（`:447-452`）。**整篇 Markdown 是一个 widget**，没有给标题单独挂 key，所以“跳到第 N 个标题”需要改造 `MarkdownView`：
+    - `flutter_markdown_plus` 的 `MarkdownBody` 支持 `builders`（`h1`–`h6`）自定义标题 widget → 可以在 `MarkdownView` 增加可选参数（如 `List<GlobalKey>? headingKeys`），按出现顺序给每个标题套一个 `KeyedSubtree(key: headingKeys[i])`；
+    - 跳转用 `Scrollable.ensureVisible(key.currentContext!, duration: 200ms, alignment: 0.05)`（外层 `ListView` 会自动处理滚动）；
+  - 详情页 `_showHistory()`（`:164-231`）已经用 `showModalBottomSheet` 做浮层列表，目录若做弹层可复用同样写法；
+  - 编辑页：`live_markdown_editor.dart` 按块渲染（`splitMarkdownBlocks`），heading 块已经在 `_blocks` 里；但每个块目前只有 `_activeEditorKey`（活动块那个），没有“每块一个 GlobalKey”，要在编辑页做目录跳转需要新增块 key 或按块 index 累加高度估算——成本高于详情页，建议放后面。
+
+### 方案（按成本从低到高）
+
+**方案一：详情页内联可折叠目录（推荐第一版）**
+1. 新增一个纯函数（放 `markdown_blocks.dart` 或新文件 `features/entries/entry_toc.dart`）：`extractHeadings(String body)` → `List<({int level, String text, int index})>`：复用 `splitMarkdownBlocks` 筛 `type == 'heading'`，正则 `^ {0,3}(#{1,6})\s+(.*)$` 取级别与文本，去掉尾部 `#`、去掉简单行内标记（`**`、`*`、`` ` ``、`[文字](url)`→文字），`level` 1–6 用于缩进；
+2. 详情页正文上方（或标题区下方）放一个**折叠区块**：
+   - 收起态只有一行：「目录 ▾」/「目录（N）」小字按钮，不占地方；
+   - 展开态用缩进列表显示 `level` 层级（h1 顶格、h2 缩进 1 级…），点某项 `ensureVisible` 跳转，跳完可自动收起（手机上更省屏）；
+   - 正文没有标题（`extractHeadings` 为空）时不显示入口；
+   - 折叠状态用 State 字段 `_tocExpanded`（默认收起，避免反而占屏，和 B14/B16 的省屏思路一致）。
+3. 与 B13 共用 `ScrollController`：B13 方案一本来就要给详情页 `ListView` 挂 controller，B17 跳转/后续“当前章节高亮”都可以用同一个，建议一起排期。
+
+**方案二：AppBar 按钮 + 底部弹层/侧边抽屉**
+- AppBar 加一个目录图标（`Icons.toc` / `Icons.list`），点开 `showModalBottomSheet` 展示可滚动目录（类似 `_showHistory`），适合标题特别多的长文；手机上比内联展开更省正文空间，但多一步点击、有浮层。
+- 可与方案一并用：内联折叠作默认，AppBar 图标是快捷入口；或二选一，按真机观感定。
+
+**方案三：编辑页也支持目录（建议后续，P2 或单列）**
+- 编辑页 `_blocks` 里 heading 块可直接生成目录；但要点目录跳到块，需给每块挂 `GlobalKey` 或按块定位滚动；还要处理“编辑中正文变化目录刷新”“跳转后焦点是否切到该块”“和表格/图片块高度变化”等；成本明显大于详情页，等详情页版本验收后再看是否需要。
+
+### 需要注意的点
+
+- **标题序号与渲染顺序必须一致**：`MarkdownView` 里 `MarkdownBody` 的 `builders` 只会对真正被解析成标题的节点触发；而 `extractHeadings` 用 `splitMarkdownBlocks` 的规则（fence 优先、引用里不算）与之基本一致，但 Setext 标题（下一行 `===` / `---`）、缩进 4 格代码块里的 `#` 等边界要写单测对齐，避免目录项数量与 key 数量错位；
+- **标题文字清洗**：`## **加粗** 标题` 渲染后是“加粗 标题”，目录显示文本要剥离行内标记，否则目录里会带 `**`；
+- **重复标题/空标题**：用列表下标（第 N 个标题）做 key，不用文字做唯一键；
+- **目录很长时**：内联展开可能又变成占屏大户，建议展开区限制最大高度（如 40% 屏高，内部可滚），或直接用方案二的弹层；
+- **深色主题**：目录项文字颜色用 `AppColors` 现成 token（`ink/ink2/muted/accent`），别写死黑色；
+- **测试**：新增 `extractHeadings` 的纯函数单测（多级标题、代码块里的 `#` 不算、引用里的 `#` 不算、行内加粗/链接、空标题、无标题）；widget 测试覆盖“无标题不显示入口、展开显示 N 项、点目录项后页面滚动到对应位置”（用 `Scrollable` offset 断言）；
+- **和 B11/B3 的关系**：目录跳转用 `ensureVisible` 依赖标题 widget 的真实位置，所以不要求两页渲染一致；但空行/图片高度差异不影响详情页内部跳转的准确性（都在同一个 ListView 里）。
+
+### 级别
+
+**P1**（只做详情页；解析复用现有代码、UI 一个折叠区 + `ensureVisible`，1 天内可完成可验证）。
+- 不是 P0：现有手动滑动可用，不是坏掉；
+- 不是 P2：不涉及数据模型与协议，改动集中在 `markdown_view.dart`（可选参数）+ `entry_detail_page.dart`（目录区）+ 1 个纯函数和单测；
+- 编辑页目录按方案三另算（P2 或等真机需要再加）。
+- 建议顺序：可和 **B13（滚动记忆）** 放同一轮做（共用详情页 `ScrollController`），或排在 B13 之后；与 B14/B16 的省屏目标一致（目录默认收起）。
+
+### 下一步建议
+
+确认：① 详情页做「内联可折叠目录」还是「AppBar 图标 + 底部弹层」；② 目录默认收起还是默认展开（手机/平板是否区分）；③ 编辑页要不要目录（建议第一版不做）。确认后开分支改代码；本次仍只更新文档，未改代码。
