@@ -33,10 +33,63 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   final GlobalKey _bodyKey = GlobalKey();
   final Map<int, GlobalKey> _bodyBlockKeys = {};
 
+  /// 预览页点任务勾选框后的乐观状态：点击立即生效，保存完成后若没有更新的点击再清空。
+  Entry? _optimisticEntry;
+  Future<void> _taskSaveQueue = Future<void>.value();
+
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// 预览页直接点任务勾选框：基于最新正文（含尚未落盘的前一次点击）切换并排队保存。
+  ///
+  /// 连续快速点击时，后一次不能再用构建时捕获的旧正文覆盖前一次勾选；
+  /// 点击后先更新本地状态，让同一项的再次点击按最新勾选状态取消。
+  void _toggleTask(int index, bool checked) {
+    final entries = AppScope.of(context).entries;
+    Entry? current = _optimisticEntry;
+    if (current == null || current.id != widget.entryId) {
+      for (final item in entries.all) {
+        if (item.id == widget.entryId) {
+          current = item;
+          break;
+        }
+      }
+    }
+    if (current == null) return;
+    final next = toggleTaskAtIndex(current.body, index, checked);
+    if (next == null || next == current.body) return;
+    final now = DateTime.now();
+    final history = [
+      ...current.history,
+      EntryHistory(
+        at: now,
+        delta: next.length - current.body.length,
+        size: next.length,
+      ),
+    ];
+    if (history.length > 60) {
+      history.removeRange(0, history.length - 60);
+    }
+    final updated = current.copyWith(
+      body: next,
+      updatedAt: now,
+      history: history,
+    );
+    setState(() => _optimisticEntry = updated);
+    _taskSaveQueue = _taskSaveQueue.then((_) async {
+      try {
+        await entries.saveEntry(updated);
+      } catch (_) {
+        // 保存失败时清掉乐观状态，回退显示已持久化的内容。
+      }
+      if (!mounted) return;
+      if (identical(_optimisticEntry, updated)) {
+        setState(() => _optimisticEntry = null);
+      }
+    });
   }
 
   @override
@@ -60,9 +113,14 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             body: const Center(child: Text('这条内容已经不在了')),
           );
         }
+        final pending = _optimisticEntry;
+        final shown = pending != null && pending.id == entry.id
+            ? pending
+            : entry;
         return _DetailBody(
-          entry: entry,
+          entry: shown,
           raw: _raw,
+          onToggleTask: _toggleTask,
           onToggleRaw: () => setState(() => _raw = !_raw),
           scaffoldKey: _scaffoldKey,
           scrollController: _scrollController,
@@ -79,6 +137,7 @@ class _DetailBody extends StatelessWidget {
   const _DetailBody({
     required this.entry,
     required this.raw,
+    required this.onToggleTask,
     required this.onToggleRaw,
     required this.scaffoldKey,
     required this.scrollController,
@@ -89,6 +148,7 @@ class _DetailBody extends StatelessWidget {
 
   final Entry entry;
   final bool raw;
+  final void Function(int index, bool checked) onToggleTask;
   final VoidCallback onToggleRaw;
   final GlobalKey<ScaffoldState> scaffoldKey;
   final ScrollController scrollController;
@@ -251,31 +311,6 @@ class _DetailBody extends StatelessWidget {
       if (left[i] != right[i]) return false;
     }
     return true;
-  }
-
-  /// 查看页直接点任务勾选框：切换正文里第 index 个任务项并保存。
-  Future<void> _toggleTask(
-    BuildContext context,
-    int index,
-    bool checked,
-  ) async {
-    final next = toggleTaskAtIndex(entry.body, index, checked);
-    if (next == null || next == entry.body) return;
-    final now = DateTime.now();
-    final history = [
-      ...entry.history,
-      EntryHistory(
-        at: now,
-        delta: next.length - entry.body.length,
-        size: next.length,
-      ),
-    ];
-    if (history.length > 60) {
-      history.removeRange(0, history.length - 60);
-    }
-    await AppScope.of(context).entries.saveEntry(
-      entry.copyWith(body: next, updatedAt: now, history: history),
-    );
   }
 
   Future<void> _openExternal(BuildContext context) async {
@@ -761,8 +796,7 @@ class _DetailBody extends StatelessWidget {
                           data: entry.body,
                           resolveLocalImage: files.localFile,
                           blockKeys: blockKeys,
-                          onToggleTask: (index, checked) =>
-                              _toggleTask(context, index, checked),
+                          onToggleTask: onToggleTask,
                           onOpenEntry: (entryId) =>
                               _openEntryLink(context, entryId),
                         ),
