@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
+import '../../core/app_paths.dart';
 
 /// 资料原件存放在应用支持目录，数据库只保存 storedName。
 class FileStore {
@@ -12,7 +13,7 @@ class FileStore {
   final Directory? root;
 
   Future<Directory> directory() async {
-    final support = root ?? await getApplicationSupportDirectory();
+    final support = root ?? await appSupportDirectory();
     final dir = Directory(p.join(support.path, 'library'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);

@@ -27,11 +27,14 @@ if (-not $iscc) {
 
 if (-not $SkipBuild) {
   Write-Host '== flutter build windows --release =='
-  & $flutter build windows --release --no-pub
+  & $flutter build windows --release
   if ($LASTEXITCODE -ne 0) {
     throw "Windows build failed (exit $LASTEXITCODE)"
   }
 }
+
+Write-Host '== check Windows bundle =='
+& (Join-Path $PSScriptRoot 'check_windows_bundle.ps1')
 
 $iss = Join-Path $root 'windows\installer\quizbook.iss'
 Write-Host '== Inno Setup compile =='

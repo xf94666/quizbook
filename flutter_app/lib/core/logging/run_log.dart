@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
+import '../app_paths.dart';
 
 /// 本机运行日志：只记步骤和报错，不记条目正文。
 ///
@@ -19,7 +20,7 @@ class RunLog {
 
   Future<void> init() async {
     try {
-      final support = await getApplicationSupportDirectory();
+      final support = await appSupportDirectory();
       final directory = Directory(p.join(support.path, 'logs'));
       if (!await directory.exists()) {
         await directory.create(recursive: true);
