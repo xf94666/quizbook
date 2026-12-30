@@ -1,9 +1,10 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../../core/app_paths.dart';
 
 class AppDatabase {
   AppDatabase._(this.db, {this.path});
@@ -16,7 +17,7 @@ class AppDatabase {
       sqfliteFfiInit();
       sqflite.databaseFactory = databaseFactoryFfi;
     }
-    final dir = await getApplicationSupportDirectory();
+    final dir = await appSupportDirectory();
     final ownerKey = (owner ?? '').trim();
     final safeOwner = ownerKey
         .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')

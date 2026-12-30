@@ -1,7 +1,7 @@
 # 拾笺反馈问题状态（唯一状态源）
 
-> 更新时间：2026-12-29
-> 代码基线：`v8.7.0`（PR #57，`8.7.0+80700`；正式包含 PR #55 的 #19/#23–#26/B22 首版/旧 WebView 清理与 PR #56 的文档归档）
+> 更新时间：2026-12-30
+> 代码基线：`v8.7.1`（`8.7.1+80701`；在 8.7.0 基础上修复 Windows 启动崩溃与详情页连续勾选任务丢失）
 > 详细分析：原始 #1–#18/§4 根因见 [`docs/feedback-analysis-20261227.md`](feedback-analysis-20261227.md)；B1–B24 需求、方案与历史实施记录见 [`docs/feedback-details.md`](feedback-details.md)；#23–#24 方案与参考软件见 [`docs/toc-more-menu-analysis-20261229.md`](toc-more-menu-analysis-20261229.md)；集成回归与模拟器截图证据见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。本文件只维护当前状态，历史记录不再重复抄状态。
 
 状态图例：✅ 已合并/发布 ｜ 🧪 已完成待合并（代码与自动化测试在分支）｜ 🚧 部分完成 ｜ ⬜ 未开始 ｜ ➖ 作废/不做
@@ -45,6 +45,13 @@
 **验收结果**：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 195 通过、5 跳过；390×844 手机与 1200×800 宽屏截图验收见 [`docs/p1-batch-20261229.md`](p1-batch-20261229.md)；合入集成分支后全量 199 通过、5 跳过，并完成 Android 模拟器真实点验，见 [`docs/integrate-verification-20261229.md`](integrate-verification-20261229.md)。小米平板/真机与合并后桌面实点仍欠。
 **文件边界**：实际改动 `entry_more_menu.dart`、`entry_history_sheet.dart`（新增）、`entry_card.dart`、`entries_page.dart`、`entry_detail_page.dart`、`entry_editor_page.dart`、`markdown_editing.dart`、`markdown_toolbar.dart`、`live_markdown_editor.dart`、`markdown_view.dart`、`entry_link_picker_page.dart`（新增）、对应 `test/*`、`TESTING.md`、`docs/*`；未碰 `server/`、`web/`、`android/`、`windows/`、`pubspec` 依赖。
 
+## 本次 8.7.1 发布
+
+- 版本：`8.7.1+80701`，按 SemVer 在 8.7.0 后升 PATCH（两个独立修复分支合并发布）。
+- 合并内容：`fix/windows-plugin-registrant`（8.7.0 Windows 包 `app.so` 缺 Dart 插件注册导致启动即 `MissingPluginException`；启动阶段插件不可用降级为内存偏好存储与 `%APPDATA%\com.quizbook\shijian` 数据目录兜底；Windows 打包脚本新增 `check_windows_bundle.ps1` 校验注册符号，S-36）与 `fix/detail-task-toggle`（详情页任务勾选改为乐观更新 + 排队保存，连续快速勾选不丢前一次、连续点同一项可取消，S-37）。
+- 发布方式：合并 `release/8.7.1` 到 `main`，打 tag `v8.7.1`，发布 GitHub Release `拾笺 8.7.1`，上传 Android arm64 APK、Windows 安装包、Windows x64 免安装 zip 三个资产。
+- 验收：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 203 通过、5 跳过；Windows release 构建通过、`check_windows_bundle.ps1` 通过，真实启动 `shijian.exe` 进入主界面；Android arm64 release APK 构建通过（`versionName=8.7.1`、`versionCode=80701`、`libapp.so`/`libflutter.so` 仅 `arm64-v8a`、签名指纹与发布身份一致）。
+- 回退记录：8.7.0 Windows 启动崩溃时本机已先退回 8.6.0 可用版本，用户数据未受影响。
 ## 本次 8.7.0 发布（PR #57）
 
 - 版本：`8.7.0+80700`，按 SemVer 在 8.6.0 后升 MINOR；包含 PR #55（#19/#23–#26、B22 首版、旧 WebView 清理）与 PR #56（旧文档分支归档）。

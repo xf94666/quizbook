@@ -140,6 +140,14 @@ class _FakeRepository implements EntryRepository {
   }
 }
 
+class _SlowRepository extends _FakeRepository {
+  @override
+  Future<void> saveEntry(Entry entry) async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await super.saveEntry(entry);
+  }
+}
+
 void useViewport(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -1652,6 +1660,90 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(repository.entries.single.body, '- [ ] 第一块\n\n中间说明\n\n- [ ] 第二块');
     expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页快速连续勾选多个任务不会丢掉前一次勾选', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _SlowRepository();
+    final old = DateTime(2026, 12, 30, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-task-rapid',
+        title: '快速勾选测试',
+        body: '- [ ] 第一项\n- [ ] 第二项\n- [ ] 第三项',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: old,
+        updatedAt: old,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('快速勾选测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(Checkbox), findsNWidgets(3));
+
+    // 模拟用户手快：前一次保存还没落盘就接着点第二个、第三个任务。
+    await tester.tap(find.byType(Checkbox).at(0));
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).at(2));
+    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    expect(
+      repository.entries.single.body,
+      '- [x] 第一项\n- [x] 第二项\n- [x] 第三项',
+    );
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(0)).value, isTrue);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isTrue);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).at(2)).value, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情页连续快速点同一任务可以取消勾选', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final repository = _SlowRepository();
+    final old = DateTime(2026, 12, 30, 9);
+    repository.entries.add(
+      Entry(
+        id: 'e-task-cancel',
+        title: '快速取消测试',
+        body: '- [ ] 第一项\n- [ ] 第二项',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: old,
+        updatedAt: old,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('快速取消测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    // 点一下勾上，保存还没完成时再点一下取消。
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isFalse);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    expect(repository.entries.single.body, '- [ ] 第一项\n- [ ] 第二项');
     expect(tester.takeException(), isNull);
   });
 

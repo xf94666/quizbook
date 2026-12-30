@@ -2,7 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
+import '../core/app_paths.dart';
 
 class InboxItem {
   const InboxItem({
@@ -36,7 +37,7 @@ class InboxController extends ChangeNotifier {
   bool get loading => _loading;
 
   Future<Directory> directory() async {
-    final base = _rootOverride ?? await getApplicationSupportDirectory();
+    final base = _rootOverride ?? await appSupportDirectory();
     final dir = Directory(p.join(base.path, 'shared'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);
