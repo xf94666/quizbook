@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import 'app_scope.dart';
 import 'core/logging/run_log.dart';
@@ -19,12 +20,24 @@ final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
+/// 读取本机偏好设置；平台存储插件不可用时退回内存存储继续启动，
+/// 避免单个插件异常把整个应用卡在启动失败页。
+Future<SharedPreferences> loadAppPreferences() async {
+  try {
+    return await SharedPreferences.getInstance();
+  } catch (error) {
+    await RunLog.instance.error('偏好存储不可用，已降级为内存存储继续启动：$error');
+    SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
+    return SharedPreferences.getInstance();
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await RunLog.instance.init();
     await RunLog.instance.info('启动');
-    final preferences = await SharedPreferences.getInstance();
+    final preferences = await loadAppPreferences();
     final settings = SettingsController(preferences);
     final drafts = DraftStore(preferences);
     final session = await SessionController.create(preferences);
