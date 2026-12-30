@@ -91,6 +91,7 @@
 
 - **必跑**：在 `flutter_app` 下执行 `flutter analyze --no-pub` 和 `flutter test --no-pub`；等价一键入口 `pwsh -NoProfile -File scripts/verify.ps1`（本机 SDK 自动定位 `../.local/flutter-sdk/bin/flutter.bat`）。
 - **编辑/表格/焦点改动必跑（先于全量）**：`test/editor_focus_test.dart`、`test/live_markdown_editor_test.dart`、`test/markdown_blocks_test.dart`、`test/edit_history_test.dart`、`test/widget_test.dart`。焦点断言必须同时检查 `FocusNode.hasFocus`、恰好一个 focused `EditableText`、`tester.testTextInput.isVisible == true`；应保持连接的操作还要断言操作后 `TextInput.clearClient` 和 `TextInput.hide` 未出现，不能只看 `hasFocus`。
+- **详情页/预览页勾选类交互改动必跑（先于全量）**：`test/widget_test.dart`（覆盖连续快速勾选多个任务不丢前一次、连续点同一任务可取消，使用带延迟的假仓库模拟保存未落盘）。
 - **构建触发**：Android 手机发布包用 `flutter build apk --release --target-platform android-arm64`，并跑 `scripts/verify.ps1 -BuildApk` 校验只含 arm64 主体程序库（不产出通用包）；模拟器包 `-BuildEmulator` 单独构建 x86_64；Windows 改动跑 `-BuildWindows`；改原生 Kotlin 必须让 release APK 编译通过。
 - **功能矩阵**：当前每个功能对应的测试文件、未自动化边界和修 bug 流程见 `flutter_app/TESTING.md`。新问题先写失败测试，再修复，再更新本清单哨兵。
 - **哨兵**：S-21、S-22、S-23、S-24、S-25、S-26、S-27。
@@ -148,6 +149,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-31 | 详情页任务勾选框可点击并按出现顺序写回正文，多个被段落/空行分开的任务块勾选后再次点击可取消且不会误改其他任务项；`MarkdownView` 不传 `onToggleTask` 时仍是只读图标 | `test/markdown_view_test.dart`、`test/widget_test.dart`（详情页可点击任务勾选框并写回正文、详情页多个分离任务块勾选后可以取消，不会误改其他任务项） | Flutter/渲染 | 2026-12-27 P0 反馈（查看页不能点按钮）；2026-12-29 补充多块取消回归 |
 | S-32 | 即时渲染里按 Ctrl+A 交给宿主切原文模式并全选整篇（不是只选当前块） | `test/editor_focus_test.dart`、`test/widget_test.dart`（编辑页即时渲染按 Ctrl+A 切到原文并全选） | Flutter/编辑器 | 2026-12-27 P0 反馈（Ctrl+A 只选一行） |
 | S-33 | 日历概览可按分类/标签筛选，本月统计与当天列表同步过滤，「全部」可清空筛选 | `test/widget_test.dart`（日历概览可按分类筛选） | Flutter/日历 | 2026-12-27 P0 反馈（概览可过滤） |
+| S-37 | 详情预览页点任务勾选框立即生效，保存未落盘时连续快速勾选多个任务不丢前一次、连续点同一任务可取消，最终正文与勾选状态一致 | `test/widget_test.dart`（详情页快速连续勾选多个任务不会丢掉前一次勾选、详情页连续快速点同一任务可以取消勾选） | Flutter/详情预览 | 2026-12-30 预览页连续点击任务勾选状态丢失 |
 | S-34 | 从详情页进入编辑页按正文块锚点恢复位置（纯文字/图文混排/图片异步加载/代码块表格不偏、不从顶部开始，用户手动滚动后不被拉回，拿不到块锚点时旧比例兜底）；详情页可折叠 Markdown 目录默认收起、无标题不显示、长目录可内部滚动、重复标题定位正确、C# 等语言名保留 #、忽略代码块/引用中的 #、点击跳转并收起；详情页/编辑页更多菜单「复制全文」复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；手机编辑页（最短边 `<600`）标题信息胶囊默认收起可切换，输入时隐藏统计栏只留工具栏且工具栏左端有撤销/重做；平板保持原样 | `test/widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、详情页可折叠目录…、详情页长目录…、详情页/编辑页更多菜单一键复制…、复杂 Markdown 全文复制…、详情页纯空白正文复制…）、`test/live_markdown_editor_test.dart`（按正文块锚点定位…、按块锚点恢复图文混排…、按块锚点恢复后用户手动滚动…）、`test/markdown_blocks_test.dart`（extractHeadings…) | Flutter/编辑器 | 2026-12-29 B13/B14/B16，追加 B13 块锚点与 B17/B19 |
 
 | S-35 | 详情页右上角与编辑页/模板编辑页顶部「原文/渲染」切换按钮显示当前状态（原文态显示原文+代码图标，渲染态显示渲染+眼睛图标），不显示下一步动作 | `test/widget_test.dart`（顶部原文/渲染切换按钮显示当前状态，而不是下一步动作） | Flutter/编辑器 | 2026-12-29 反馈（顶部按钮显示动作而非当前状态） |
@@ -175,6 +177,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | --- | --- | --- | --- |
 | 2026-12-19 | S-01…S-20 初版建立 | 历次提交（8d09c3b、64e2502、511a182、86b13de、f129323、84785bf 等）与 `features/*.md` Gotchas | 把散落在 SKILL/features/规范里的老问题收敛为固定哨兵表 |
 | 2026-12-26 | S-21…S-27、§2.2 G、`features/flutter.md` | Flutter 应用表格增删、回车换行焦点丢失复发；测试方法统一整理 | 增加 Flutter 测试矩阵入口 `flutter_app/TESTING.md`、焦点/IME 三层断言、撤销与备份哨兵、arm64 单架构产物校验 |
+| 2026-12-30 | S-37、§2.2 G | 预览页连续快速点任务勾选框时前一次勾选被覆盖/取消无效 | 详情页任务勾选改为基于最新正文的乐观更新 + 排队保存，补延迟假仓库 Widget 用例 |
 
 ## 5. 收工汇报模板（按此格式给证据）
 
