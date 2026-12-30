@@ -151,11 +151,11 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-31 | 详情页任务勾选框可点击并按出现顺序写回正文，多个被段落/空行分开的任务块勾选后再次点击可取消且不会误改其他任务项；`MarkdownView` 不传 `onToggleTask` 时仍是只读图标 | `test/markdown_view_test.dart`、`test/widget_test.dart`（详情页可点击任务勾选框并写回正文、详情页多个分离任务块勾选后可以取消，不会误改其他任务项） | Flutter/渲染 | 2026-12-27 P0 反馈（查看页不能点按钮）；2026-12-29 补充多块取消回归 |
 | S-32 | 即时渲染里按 Ctrl+A 交给宿主切原文模式并全选整篇（不是只选当前块） | `test/editor_focus_test.dart`、`test/widget_test.dart`（编辑页即时渲染按 Ctrl+A 切到原文并全选） | Flutter/编辑器 | 2026-12-27 P0 反馈（Ctrl+A 只选一行） |
 | S-33 | 日历概览可按分类/标签筛选，本月统计与当天列表同步过滤，「全部」可清空筛选 | `test/widget_test.dart`（日历概览可按分类筛选） | Flutter/日历 | 2026-12-27 P0 反馈（概览可过滤） |
-| S-37 | 详情预览页点任务勾选框立即生效，保存未落盘时连续快速勾选多个任务不丢前一次、连续点同一任务可取消，最终正文与勾选状态一致 | `test/widget_test.dart`（详情页快速连续勾选多个任务不会丢掉前一次勾选、详情页连续快速点同一任务可以取消勾选） | Flutter/详情预览 | 2026-12-30 预览页连续点击任务勾选状态丢失 |
 | S-34 | 从详情页进入编辑页按正文块锚点恢复位置（纯文字/图文混排/图片异步加载/代码块表格不偏、不从顶部开始，用户手动滚动后不被拉回，拿不到块锚点时旧比例兜底）；详情页可折叠 Markdown 目录默认收起、无标题不显示、长目录可内部滚动、重复标题定位正确、C# 等语言名保留 #、忽略代码块/引用中的 #、点击跳转并收起；详情页/编辑页更多菜单「复制全文」复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；手机编辑页（最短边 `<600`）标题信息胶囊默认收起可切换，输入时隐藏统计栏只留工具栏且工具栏左端有撤销/重做；平板保持原样 | `test/widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、详情页可折叠目录…、详情页长目录…、详情页/编辑页更多菜单一键复制…、复杂 Markdown 全文复制…、详情页纯空白正文复制…）、`test/live_markdown_editor_test.dart`（按正文块锚点定位…、按块锚点恢复图文混排…、按块锚点恢复后用户手动滚动…）、`test/markdown_blocks_test.dart`（extractHeadings…) | Flutter/编辑器 | 2026-12-29 B13/B14/B16，追加 B13 块锚点与 B17/B19 |
 
 | S-35 | 详情页右上角与编辑页/模板编辑页顶部「原文/渲染」切换按钮显示当前状态（原文态显示原文+代码图标，渲染态显示渲染+眼睛图标），不显示下一步动作 | `test/widget_test.dart`（顶部原文/渲染切换按钮显示当前状态，而不是下一步动作） | Flutter/编辑器 | 2026-12-29 反馈（顶部按钮显示动作而非当前状态） |
 | S-36 | Windows 发布包能启动：`data/app.so` 含 Dart 插件注册（`SharedPreferencesWindows`/`FileSelectorWindows`/`registerWith`）；平台插件不可用时启动降级（内存偏好存储 + `%APPDATA%\com.quizbook\shijian` 数据目录），不整屏启动失败 | `flutter_app/scripts/check_windows_bundle.ps1` + 实际启动 `Release\shijian.exe` 冒烟；`flutter test --no-pub test/app_startup_test.dart` | Flutter/Windows/发版 | 2026-12-30 8.7.0 Windows 包 MissingPluginException 启动失败 |
+| S-37 | 详情预览页点任务勾选框立即生效，保存未落盘时连续快速勾选多个任务不丢前一次、连续点同一任务可取消，最终正文与勾选状态一致 | `test/widget_test.dart`（详情页快速连续勾选多个任务不会丢掉前一次勾选、详情页连续快速点同一任务可以取消勾选） | Flutter/详情预览 | 2026-12-30 预览页连续点击任务勾选状态丢失 |
 
 ## 4. 新问题回写规则（验证中发现的问题必须沉淀）
 
