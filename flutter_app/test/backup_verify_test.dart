@@ -242,4 +242,44 @@ void main() {
     expect(listed.single.size, await File(result.path).length());
     await temp.delete(recursive: true);
   });
+
+  test('自动备份成功后只保留最新 1 份，旧的自动清理', () async {
+    final temp = await Directory.systemTemp.createTemp('shijian-auto-keep-');
+    final backupDir = Directory('${temp.path}/backups');
+    await backupDir.create(recursive: true);
+    final older = File('${backupDir.path}/auto-20261220-100000.zip');
+    final old = File('${backupDir.path}/auto-20261221-100000.zip');
+    await older.writeAsBytes([1, 2, 3]);
+    await old.writeAsBytes([4, 5, 6]);
+    final now = DateTime(2026, 12, 26, 10);
+    final result = await AutoBackupService.run(
+      directory: backupDir,
+      entries: [
+        Entry(
+          id: 'r-keep-1',
+          title: '保留一份测试',
+          body: '正文',
+          category: '',
+          tags: const [],
+          linkedFileIds: const [],
+          createdAt: now,
+          updatedAt: now,
+          history: const [],
+        ),
+      ],
+      files: const [],
+      categories: const [],
+      templates: const [],
+      store: FileStore(root: temp),
+      accountName: '本机',
+      keepCount: AutoBackupService.keepCountFor(24),
+    );
+    final listed = await AutoBackupService.list(backupDir);
+    expect(listed, hasLength(1));
+    expect(listed.single.name, result.path.split(Platform.pathSeparator).last);
+    expect(await older.exists(), isFalse);
+    expect(await old.exists(), isFalse);
+    expect(await File(result.path).exists(), isTrue);
+    await temp.delete(recursive: true);
+  });
 }

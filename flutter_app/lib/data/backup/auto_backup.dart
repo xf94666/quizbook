@@ -27,14 +27,10 @@ class AutoBackupResult {
 class AutoBackupService {
   const AutoBackupService._();
 
-  static const int keepCount = 5;
+  static const int keepCount = 1;
 
-  /// 周期越短，保留份数相应多一些，避免备份互相顶掉太快。
-  /// 24h→5，12h→5，6h→5，3h→8，1h→10。
-  static int keepCountFor(int intervalHours) {
-    final hours = intervalHours <= 0 ? 24 : intervalHours;
-    return (24 / hours).ceil().clamp(keepCount, 10);
-  }
+  /// 无论自动备份周期多长，都只保留最新 1 份，避免整包备份（含原件）重复占用空间。
+  static int keepCountFor(int intervalHours) => keepCount;
 
   static Future<AutoBackupResult> run({
     required Directory directory,
@@ -75,6 +71,8 @@ class AutoBackupService {
         bytes: export.bytes,
       );
     }
+    // 新备份已由 DataExporter 校验过 ZIP/校验和且成功写入，再清理旧备份，
+    // 保留最新 1 份；写入或校验失败会在上面提前抛错，旧备份保持不动。
     await _prune(directory, keepCount ?? AutoBackupService.keepCount);
     return AutoBackupResult(
       path: target.path,

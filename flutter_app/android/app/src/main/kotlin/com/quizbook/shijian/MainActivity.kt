@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
     private val pendingSharedPaths = mutableListOf<String>()
     private val backupFolderName = "拾笺备份"
     private val backupRelativePath = "${Environment.DIRECTORY_DOWNLOADS}/$backupFolderName/"
-    private val backupKeepCount = 5
+    private val backupKeepCount = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

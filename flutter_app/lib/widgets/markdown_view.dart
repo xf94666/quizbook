@@ -91,6 +91,10 @@ class MarkdownView extends StatelessWidget {
     // B13/B17/B18/B19 的详情页按块分别重建 MarkdownBody；
     // 每个块用固定的全文起始序号 + 块内序号，避免重建时计数器归零把点击落到别的任务项。
     Widget bodyFor(String text, int taskBase) {
+      final taskStates = <bool>[
+        for (final line in text.split('\n'))
+          if (listLineType(line) == 'task') taskChecked(line),
+      ];
       var localTaskIndex = 0;
       return MarkdownBody(
         data: text,
@@ -99,6 +103,10 @@ class MarkdownView extends StatelessWidget {
         checkboxBuilder: onToggleTask == null
             ? null
             : (checked) {
+                // MarkdownBody 在 MediaQuery 等依赖变化时会重新解析同一份
+                // builder；每次解析都会从头调用全部任务项，索引耗尽后回到 0，
+                // 避免同一任务在第二次解析时被算成下一个任务。
+                if (localTaskIndex >= taskStates.length) localTaskIndex = 0;
                 final index = taskBase + localTaskIndex++;
                 return _TaskCheckbox(
                   checked: checked,

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -311,6 +312,60 @@ class _DetailBody extends StatelessWidget {
       if (left[i] != right[i]) return false;
     }
     return true;
+  }
+
+  /// 详情页直接给当前条目添加本机资料（#21）：Word/PDF 等原件只挂到
+  /// linkedFileIds，打开仍交给系统外部应用，不解析正文、不改数据库结构。
+  Future<void> _addMaterial(BuildContext context) async {
+    try {
+      final picked = await FilePicker.pickFiles();
+      final paths = picked
+          .map((file) => file.path)
+          .whereType<String>()
+          .toList();
+      if (paths.isEmpty || !context.mounted) return;
+      final scope = AppScope.of(context);
+      final imported = await scope.session.importFilesDetailed(paths);
+      if (imported.isEmpty || !context.mounted) return;
+      Entry? latest;
+      for (final item in scope.entries.all) {
+        if (item.id == entry.id) {
+          latest = item;
+          break;
+        }
+      }
+      if (latest == null) return;
+      final nextIds = [...latest.linkedFileIds];
+      for (final file in imported) {
+        if (!nextIds.contains(file.id)) nextIds.add(file.id);
+      }
+      if (nextIds.length == latest.linkedFileIds.length) return;
+      final now = DateTime.now();
+      final history = [
+        ...latest.history,
+        EntryHistory(at: now, delta: 0, size: latest.body.length),
+      ];
+      if (history.length > 60) {
+        history.removeRange(0, history.length - 60);
+      }
+      await scope.entries.saveEntry(
+        latest.copyWith(
+          linkedFileIds: nextIds,
+          updatedAt: now,
+          history: history,
+        ),
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('已添加 ${imported.length} 份资料')));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
   }
 
   Future<void> _openExternal(BuildContext context) async {
@@ -688,6 +743,12 @@ class _DetailBody extends StatelessWidget {
                             label: '添加标签',
                             onTap: () => _pickTags(context),
                           ),
+                        _AddMetaPill(
+                          key: const ValueKey('detail-add-material'),
+                          icon: Icons.attach_file,
+                          label: '添加资料',
+                          onTap: () => _addMaterial(context),
+                        ),
                         _MetaPill(
                           icon: Icons.schedule,
                           label: formatFullDate(entry.updatedAt),
@@ -769,7 +830,10 @@ class _DetailBody extends StatelessWidget {
                         padding: EdgeInsets.symmetric(vertical: 30),
                         child: Center(
                           child: Text(
-                            '这条还没有正文。',
+                            entry.linkedFileIds.isEmpty
+                                ? '这条还没有正文。'
+                                : '原件已作为资料保存，点上方资料可用其他应用（如 WPS）打开。',
+                            key: const ValueKey('detail-empty-body-hint'),
                             style: TextStyle(
                               fontSize: 13,
                               color: AppColors.muted,
@@ -778,27 +842,41 @@ class _DetailBody extends StatelessWidget {
                         ),
                       )
                     else if (raw)
-                      KeyedSubtree(
-                        key: bodyKey,
-                        child: SelectableText(
-                          entry.body,
-                          style: TextStyle(
-                            fontSize: 16,
-                            height: markdownBodyLineHeight,
-                            color: AppColors.ink,
+                      MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(
+                            AppScope.of(context).settings.bodyFontScale,
+                          ),
+                        ),
+                        child: KeyedSubtree(
+                          key: bodyKey,
+                          child: SelectableText(
+                            entry.body,
+                            style: TextStyle(
+                              fontSize: 16,
+                              height: markdownBodyLineHeight,
+                              color: AppColors.ink,
+                            ),
                           ),
                         ),
                       )
                     else
-                      KeyedSubtree(
-                        key: bodyKey,
-                        child: MarkdownView(
-                          data: entry.body,
-                          resolveLocalImage: files.localFile,
-                          blockKeys: blockKeys,
-                          onToggleTask: onToggleTask,
-                          onOpenEntry: (entryId) =>
-                              _openEntryLink(context, entryId),
+                      MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(
+                            AppScope.of(context).settings.bodyFontScale,
+                          ),
+                        ),
+                        child: KeyedSubtree(
+                          key: bodyKey,
+                          child: MarkdownView(
+                            data: entry.body,
+                            resolveLocalImage: files.localFile,
+                            blockKeys: blockKeys,
+                            onToggleTask: onToggleTask,
+                            onOpenEntry: (entryId) =>
+                                _openEntryLink(context, entryId),
+                          ),
                         ),
                       ),
                   ],
