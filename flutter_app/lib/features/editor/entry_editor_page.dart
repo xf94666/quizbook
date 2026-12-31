@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -67,9 +68,18 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   late final EditHistory _bodyHistory;
   final GlobalKey<LiveMarkdownEditorState> _liveEditorKey =
       GlobalKey<LiveMarkdownEditorState>();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final ScrollController _sourceScroll = ScrollController();
 
   bool _sourceMode = false;
   bool _liveEditing = false;
+
+  /// 原文模式当前可用文本宽度（扣除左右内边距），用于把块位置换算成滚动偏移。
+  double _sourceViewWidth = 0;
+
+  /// 宽屏右侧目录栏是否展开；最新点过的标题块用于高亮当前章节。
+  bool _wideTocVisible = true;
+  int? _activeHeadingBlock;
 
   /// 标题下方的分类/标签/资料胶囊是否收起；为空时按屏幕宽度决定（手机默认收起，B16）。
   bool? _headerCollapsed;
@@ -130,6 +140,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       ..removeListener(_onBodyChanged)
       ..dispose();
     _bodyFocus.dispose();
+    _sourceScroll.dispose();
     super.dispose();
   }
 
@@ -1007,6 +1018,16 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 ),
               ),
               IconButton(
+                key: const ValueKey('editor-add-material'),
+                tooltip: '添加资料',
+                onPressed: _pickLinkedFiles,
+                icon: const Icon(Icons.attach_file, size: 19),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                visualDensity: VisualDensity.compact,
+                color: AppColors.accentDeep,
+              ),
+              IconButton(
                 key: const ValueKey('header-toggle'),
                 tooltip: collapsed ? '展开标题信息' : '收起标题信息',
                 onPressed: () => setState(() => _headerCollapsed = !collapsed),
@@ -1076,30 +1097,36 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Widget _buildSourceBody() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: TextField(
-        controller: _bodyController,
-        focusNode: _bodyFocus,
-        expands: true,
-        maxLines: null,
-        minLines: null,
-        textAlignVertical: TextAlignVertical.top,
-        keyboardType: TextInputType.multiline,
-        style: TextStyle(
-          fontSize: markdownBodyFontSize,
-          height: markdownBodyLineHeight,
-          color: AppColors.ink,
-        ),
-        decoration: const InputDecoration(
-          hintText: '用 Markdown 写点什么…',
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          filled: false,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _sourceViewWidth = math.max(1.0, constraints.maxWidth - 40);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: TextField(
+            controller: _bodyController,
+            focusNode: _bodyFocus,
+            scrollController: _sourceScroll,
+            expands: true,
+            maxLines: null,
+            minLines: null,
+            textAlignVertical: TextAlignVertical.top,
+            keyboardType: TextInputType.multiline,
+            style: TextStyle(
+              fontSize: markdownBodyFontSize,
+              height: markdownBodyLineHeight,
+              color: AppColors.ink,
+            ),
+            decoration: const InputDecoration(
+              hintText: '用 Markdown 写点什么…',
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1156,38 +1183,77 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       ..showSnackBar(
         const SnackBar(
           duration: Duration(milliseconds: 1800),
-          content: Text('已切到原文，可跨行选择、复制或剪切；右上角可切回渲染'),
+          content: Text('已切到原文，可跨行选择、复制或剪切；底部工具栏可切回渲染'),
         ),
       );
   }
 
   Widget _buildBody() {
-    if (_sourceMode) return _buildSourceBody();
-    final files = AppScope.of(context).files;
-    return LiveMarkdownEditor(
-      key: _liveEditorKey,
-      controller: _bodyController,
-      initialScrollAnchor: _initialScrollConsumed
-          ? null
-          : widget.initialScrollAnchor,
-      initialScrollFraction: _initialScrollConsumed
-          ? 0
-          : widget.initialScrollFraction,
-      onActiveEditorChanged: _onLiveActiveChanged,
-      resolveLocalImage: files.localFile,
-      onBeforeStructureChange: _bodyHistory.breakCoalescing,
-      onSelectAll: _selectAllBody,
-      onSelectRange: _selectBodyRange,
-      onOpenEntry: _openEntryLink,
+    final Widget body;
+    if (_sourceMode) {
+      body = _buildSourceBody();
+    } else {
+      final files = AppScope.of(context).files;
+      body = LiveMarkdownEditor(
+        key: _liveEditorKey,
+        controller: _bodyController,
+        initialScrollAnchor: _initialScrollConsumed
+            ? null
+            : widget.initialScrollAnchor,
+        initialScrollFraction: _initialScrollConsumed
+            ? 0
+            : widget.initialScrollFraction,
+        onActiveEditorChanged: _onLiveActiveChanged,
+        resolveLocalImage: files.localFile,
+        onBeforeStructureChange: _bodyHistory.breakCoalescing,
+        onSelectAll: _selectAllBody,
+        onSelectRange: _selectBodyRange,
+        onOpenEntry: _openEntryLink,
+      );
+    }
+    // 阅读字号只作用于正文文字栏，不影响顶栏、工具栏和页面其他控件。
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(
+          AppScope.of(context).settings.bodyFontScale,
+        ),
+      ),
+      child: body,
     );
   }
 
-  /// 手机端编辑时工具栏左端的撤销/重做按钮（取代独立的一行统计栏，B14）。
-  Widget _buildToolbarHistory() {
+  Widget _buildModeToggle() {
+    return Semantics(
+      selected: _sourceMode,
+      child: IconButton(
+        key: const ValueKey('editor-mode-toggle'),
+        tooltip: _sourceMode ? '切回渲染' : '切换到原文',
+        onPressed: _toggleEditorMode,
+        icon: Icon(
+          _sourceMode ? Icons.code : Icons.visibility_outlined,
+          size: 21,
+        ),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 38, height: 46),
+        visualDensity: VisualDensity.compact,
+        style: IconButton.styleFrom(
+          foregroundColor: _sourceMode ? AppColors.accentDeep : AppColors.ink2,
+          backgroundColor: _sourceMode ? AppColors.accentSoft : null,
+        ),
+      ),
+    );
+  }
+
+  /// 底栏左端：手机保留「撤销」+「原文/渲染切换」（#30 不再放重做）；
+  /// 桌面只在底栏放模式切换，撤销/重做仍在统计栏。
+  Widget _buildToolbarLeading(bool isPhone) {
+    final toggle = _buildModeToggle();
+    if (!isPhone) return toggle;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
+          key: const ValueKey('editor-undo'),
           tooltip: '撤销',
           onPressed: _bodyHistory.canUndo ? _undo : null,
           icon: const Icon(Icons.undo, size: 18),
@@ -1196,20 +1262,452 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           visualDensity: VisualDensity.compact,
           color: AppColors.ink2,
         ),
-        IconButton(
-          tooltip: '重做',
-          onPressed: _bodyHistory.canRedo ? _redo : null,
-          icon: const Icon(Icons.redo, size: 18),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 46),
-          visualDensity: VisualDensity.compact,
-          color: AppColors.ink2,
-        ),
+        toggle,
       ],
     );
   }
 
-  Widget _buildCountRow() {
+  /// 切换原文/渲染，并在切换前后保留当前滚动位置（#28）。
+  void _toggleEditorMode() {
+    if (_sourceMode) {
+      final anchor = _captureSourceAnchor();
+      final fraction =
+          _sourceScroll.hasClients && _sourceScroll.position.maxScrollExtent > 0
+          ? (_sourceScroll.offset / _sourceScroll.position.maxScrollExtent)
+                .clamp(0.0, 1.0)
+                .toDouble()
+          : 0.0;
+      setState(() {
+        _sourceMode = false;
+        _liveEditing = false;
+        _activeBodyController = _bodyController;
+        _activeBodyFocus = _bodyFocus;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final state = _liveEditorKey.currentState;
+        if (state == null) return;
+        if (anchor != null) {
+          state.restoreScrollAnchor(anchor);
+        } else {
+          state.restoreScrollFraction(fraction);
+        }
+      });
+      return;
+    }
+    final live = _liveEditorKey.currentState;
+    final anchor = live?.currentScrollAnchor();
+    final fraction = live?.currentScrollFraction() ?? 0;
+    live?.finishEditing();
+    setState(() {
+      _sourceMode = true;
+      _liveEditing = false;
+      _activeBodyController = _bodyController;
+      _activeBodyFocus = _bodyFocus;
+    });
+    _restoreSourceScroll(anchor, fraction);
+  }
+
+  List<int> _blockStartOffsets(String text, List<MarkdownBlock> blocks) {
+    final starts = <int>[];
+    var search = 0;
+    for (final block in blocks) {
+      var index = text.indexOf(block.raw, search);
+      if (index < 0) index = _clampOffset(search, text.length);
+      starts.add(index);
+      var next = index + block.raw.length;
+      if (next < text.length && text.codeUnitAt(next) == 13) next++;
+      if (next < text.length && text.codeUnitAt(next) == 10) next++;
+      search = _clampOffset(next, text.length);
+    }
+    return starts;
+  }
+
+  int _clampOffset(int value, int length) {
+    if (value < 0) return 0;
+    if (value > length) return length;
+    return value;
+  }
+
+  TextPainter _layoutSourceText(String text, double width) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: markdownBodyFontSize,
+          height: markdownBodyLineHeight,
+          color: AppColors.ink,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.linear(
+        AppScope.of(context).settings.bodyFontScale,
+      ),
+      maxLines: null,
+    );
+    painter.layout(maxWidth: math.max(1.0, width));
+    return painter;
+  }
+
+  double _sourceBlockHeight(String raw, double width) {
+    final painter = _layoutSourceText(raw.isEmpty ? ' ' : raw, width);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  double _sourceBlockTop(TextPainter painter, int offset, int textLength) {
+    return painter
+        .getOffsetForCaret(
+          TextPosition(offset: _clampOffset(offset, textLength)),
+          Rect.zero,
+        )
+        .dy;
+  }
+
+  int _resolveSourceBlockIndex(
+    MarkdownScrollAnchor anchor,
+    List<MarkdownBlock> blocks,
+  ) {
+    if (anchor.blockIndex >= 0 &&
+        anchor.blockIndex < blocks.length &&
+        blocks[anchor.blockIndex].raw == anchor.blockRaw) {
+      return anchor.blockIndex;
+    }
+    final matched = blocks.indexWhere((block) => block.raw == anchor.blockRaw);
+    if (matched >= 0) return matched;
+    return _clampOffset(anchor.blockIndex, blocks.length - 1);
+  }
+
+  /// 原文模式当前视口顶部对应的块锚点；拿不到（宽度未布局）时返回 null。
+  MarkdownScrollAnchor? _captureSourceAnchor() {
+    final text = _bodyController.text;
+    final blocks = splitMarkdownBlocks(text);
+    final width = _sourceViewWidth;
+    if (blocks.isEmpty || width <= 0) return null;
+    final starts = _blockStartOffsets(text, blocks);
+    final scrollOffset = _sourceScroll.hasClients ? _sourceScroll.offset : 0.0;
+    final painter = _layoutSourceText(text, width);
+    try {
+      for (var i = 0; i < blocks.length; i++) {
+        final top = _sourceBlockTop(painter, starts[i], text.length);
+        final height = _sourceBlockHeight(blocks[i].raw, width);
+        final bottom = top + height;
+        final inside = scrollOffset + 0.5 >= top && scrollOffset + 0.5 < bottom;
+        if (inside || i == blocks.length - 1) {
+          final fraction = height > 0
+              ? ((scrollOffset - top) / height).clamp(0.0, 1.0).toDouble()
+              : 0.0;
+          return MarkdownScrollAnchor(
+            blockIndex: i,
+            blockRaw: blocks[i].raw,
+            blockOffset: fraction,
+          );
+        }
+      }
+    } finally {
+      painter.dispose();
+    }
+    return null;
+  }
+
+  void _restoreSourceScroll(
+    MarkdownScrollAnchor? anchor,
+    double fallbackFraction,
+  ) {
+    _scheduleSourceRestore(anchor, fallbackFraction, 0);
+  }
+
+  void _scheduleSourceRestore(
+    MarkdownScrollAnchor? anchor,
+    double fallbackFraction,
+    int attempt,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _applySourceRestore(anchor, fallbackFraction, attempt),
+    );
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _applySourceRestore(
+    MarkdownScrollAnchor? anchor,
+    double fallbackFraction,
+    int attempt,
+  ) {
+    if (!mounted || !_sourceMode || !_sourceScroll.hasClients) {
+      if (attempt < 6) {
+        _scheduleSourceRestore(anchor, fallbackFraction, attempt + 1);
+      }
+      return;
+    }
+    final position = _sourceScroll.position;
+    if (position.maxScrollExtent <= 0 && attempt < 4) {
+      _scheduleSourceRestore(anchor, fallbackFraction, attempt + 1);
+      return;
+    }
+    var target = fallbackFraction * position.maxScrollExtent;
+    final text = _bodyController.text;
+    final blocks = splitMarkdownBlocks(text);
+    if (anchor != null && blocks.isNotEmpty && _sourceViewWidth > 0) {
+      final index = _resolveSourceBlockIndex(anchor, blocks);
+      final starts = _blockStartOffsets(text, blocks);
+      final painter = _layoutSourceText(text, _sourceViewWidth);
+      final top = _sourceBlockTop(painter, starts[index], text.length);
+      painter.dispose();
+      final height = _sourceBlockHeight(blocks[index].raw, _sourceViewWidth);
+      target = top + anchor.blockOffset * height;
+    }
+    final max = math.max(0.0, position.maxScrollExtent);
+    _sourceScroll.jumpTo(target.clamp(0.0, max).toDouble());
+  }
+
+  void _jumpSourceToBlock(int blockIndex) {
+    _scheduleSourceJump(blockIndex, 0);
+  }
+
+  void _scheduleSourceJump(int blockIndex, int attempt) {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _applySourceJump(blockIndex, attempt),
+    );
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _applySourceJump(int blockIndex, int attempt) {
+    if (!mounted || !_sourceMode || !_sourceScroll.hasClients) {
+      if (attempt < 6) _scheduleSourceJump(blockIndex, attempt + 1);
+      return;
+    }
+    final position = _sourceScroll.position;
+    if (position.maxScrollExtent <= 0 && attempt < 4) {
+      _scheduleSourceJump(blockIndex, attempt + 1);
+      return;
+    }
+    final text = _bodyController.text;
+    final blocks = splitMarkdownBlocks(text);
+    if (blocks.isEmpty) return;
+    if (blockIndex < 0 || blockIndex >= blocks.length) return;
+    if (_sourceViewWidth <= 0) return;
+    final starts = _blockStartOffsets(text, blocks);
+    final painter = _layoutSourceText(text, _sourceViewWidth);
+    final top = _sourceBlockTop(painter, starts[blockIndex], text.length);
+    painter.dispose();
+    final max = math.max(0.0, position.maxScrollExtent);
+    _sourceScroll.jumpTo(top.clamp(0.0, max).toDouble());
+  }
+
+  void _syncActiveHeading() {
+    final headings = extractHeadings(_bodyController.text);
+    if (headings.isEmpty) {
+      if (_activeHeadingBlock != null && mounted) {
+        setState(() => _activeHeadingBlock = null);
+      }
+      return;
+    }
+    final anchor = _sourceMode
+        ? _captureSourceAnchor()
+        : _liveEditorKey.currentState?.currentScrollAnchor();
+    if (anchor == null) return;
+    MarkdownHeading? current;
+    for (final heading in headings) {
+      if (heading.blockIndex <= anchor.blockIndex) {
+        current = heading;
+      } else {
+        break;
+      }
+    }
+    final target = (current ?? headings.first).blockIndex;
+    if (target != _activeHeadingBlock && mounted) {
+      setState(() => _activeHeadingBlock = target);
+    }
+  }
+
+  void _openEditorToc() {
+    _syncActiveHeading();
+    _scaffoldKey.currentState?.openEndDrawer();
+  }
+
+  void _jumpToHeading(MarkdownHeading heading, {required bool closeDrawer}) {
+    if (closeDrawer) {
+      _scaffoldKey.currentState?.closeEndDrawer();
+    }
+    setState(() => _activeHeadingBlock = heading.blockIndex);
+    if (_sourceMode) {
+      _jumpSourceToBlock(heading.blockIndex);
+      return;
+    }
+    final live = _liveEditorKey.currentState;
+    live?.finishEditing();
+    live?.jumpToBlock(heading.blockIndex);
+  }
+
+  Widget _buildEditorTocItems(
+    List<MarkdownHeading> headings, {
+    required bool inDrawer,
+  }) {
+    final activeBlock = _activeHeadingBlock ?? headings.first.blockIndex;
+    return ListView.builder(
+      key: ValueKey(
+        inDrawer ? 'editor-toc-list-drawer' : 'editor-toc-list-rail',
+      ),
+      primary: false,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      itemCount: headings.length,
+      itemBuilder: (context, index) {
+        final heading = headings[index];
+        final indent = (heading.level - 1).clamp(0, 5).toDouble() * 14;
+        final label = heading.text.trim().isEmpty ? '（无标题）' : heading.text;
+        final active = heading.blockIndex == activeBlock;
+        return InkWell(
+          key: ValueKey('editor-toc-item:$index'),
+          onTap: () => _jumpToHeading(heading, closeDrawer: inDrawer),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            color: active ? AppColors.accentSoft : null,
+            padding: EdgeInsets.fromLTRB(16 + indent, 12, 16, 12),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: heading.level <= 2 ? 13 : 12,
+                fontWeight: heading.level <= 2 || active
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: active ? AppColors.accentDeep : AppColors.ink2,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEditorTocDrawer(
+    BuildContext context,
+    List<MarkdownHeading> headings,
+  ) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    return Drawer(
+      key: const ValueKey('editor-toc-drawer'),
+      width: math.min(320.0, screenWidth * 0.82),
+      backgroundColor: AppColors.card,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+              child: Row(
+                children: [
+                  Icon(Icons.toc, size: 18, color: AppColors.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '目录 · ${headings.length}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('editor-toc-close'),
+                    tooltip: '关闭目录',
+                    onPressed: () =>
+                        _scaffoldKey.currentState?.closeEndDrawer(),
+                    icon: const Icon(Icons.close, size: 19),
+                    color: AppColors.muted,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(child: _buildEditorTocItems(headings, inDrawer: true)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEditorTocRail(List<MarkdownHeading> headings) {
+    return Container(
+      key: const ValueKey('editor-toc-rail'),
+      width: 232,
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border(left: BorderSide(color: AppColors.line)),
+      ),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
+              child: Row(
+                children: [
+                  Icon(Icons.toc, size: 17, color: AppColors.accent),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      '目录 · ${headings.length}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('editor-toc-collapse'),
+                    tooltip: '收起目录',
+                    onPressed: () => setState(() => _wideTocVisible = false),
+                    icon: const Icon(Icons.chevron_right, size: 19),
+                    color: AppColors.muted,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(child: _buildEditorTocItems(headings, inDrawer: false)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEditorTocCollapsedRail() {
+    return Container(
+      key: const ValueKey('editor-toc-collapsed'),
+      width: 44,
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        border: Border(left: BorderSide(color: AppColors.line)),
+      ),
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: IconButton(
+              key: const ValueKey('editor-toc-expand'),
+              tooltip: '展开目录',
+              onPressed: () => setState(() => _wideTocVisible = true),
+              icon: const Icon(Icons.toc, size: 20),
+              color: AppColors.accent,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCountRow({required bool isPhone}) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
       child: Row(
@@ -1224,25 +1722,27 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             },
           ),
           const Spacer(),
-          IconButton(
-            tooltip: '撤销',
-            onPressed: _bodyHistory.canUndo ? _undo : null,
-            icon: const Icon(Icons.undo, size: 18),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-            visualDensity: VisualDensity.compact,
-            color: AppColors.ink2,
-          ),
-          IconButton(
-            tooltip: '重做',
-            onPressed: _bodyHistory.canRedo ? _redo : null,
-            icon: const Icon(Icons.redo, size: 18),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-            visualDensity: VisualDensity.compact,
-            color: AppColors.ink2,
-          ),
-          const SizedBox(width: 6),
+          if (!isPhone) ...[
+            IconButton(
+              tooltip: '撤销',
+              onPressed: _bodyHistory.canUndo ? _undo : null,
+              icon: const Icon(Icons.undo, size: 18),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              visualDensity: VisualDensity.compact,
+              color: AppColors.ink2,
+            ),
+            IconButton(
+              tooltip: '重做',
+              onPressed: _bodyHistory.canRedo ? _redo : null,
+              icon: const Icon(Icons.redo, size: 18),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              visualDensity: VisualDensity.compact,
+              color: AppColors.ink2,
+            ),
+            const SizedBox(width: 6),
+          ],
           Text(
             _sourceMode ? 'Markdown 原文' : '即时渲染',
             style: TextStyle(fontSize: 11, color: AppColors.muted),
@@ -1273,6 +1773,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   @override
   Widget build(BuildContext context) {
     final isPhone = MediaQuery.sizeOf(context).shortestSide < 600;
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
     final editing = _sourceMode || _liveEditing;
     final isExisting = widget.entry != null;
     final latest = _latestSavedEntry() ?? widget.entry;
@@ -1287,7 +1788,18 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         if (!didPop) _confirmExit();
       },
       child: Scaffold(
+        key: _scaffoldKey,
         backgroundColor: AppColors.paper,
+        endDrawer: isWide
+            ? null
+            : ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _bodyController,
+                builder: (context, value, _) {
+                  final headings = extractHeadings(value.text);
+                  if (headings.isEmpty) return const SizedBox.shrink();
+                  return _buildEditorTocDrawer(context, headings);
+                },
+              ),
         appBar: AppBar(
           leading: IconButton(
             tooltip: '返回',
@@ -1296,6 +1808,21 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           ),
           title: Text(widget.entry == null ? '新建条目' : '编辑条目'),
           actions: [
+            if (!isWide)
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _bodyController,
+                builder: (context, value, _) {
+                  if (extractHeadings(value.text).isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return IconButton(
+                    key: const ValueKey('editor-toc-button'),
+                    tooltip: '目录',
+                    onPressed: _openEditorToc,
+                    icon: const Icon(Icons.toc, size: 21),
+                  );
+                },
+              ),
             EntryMoreMenu(
               pinned: _pinned,
               actions: menuActions,
@@ -1322,29 +1849,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 }
               },
             ),
-            Semantics(
-              selected: _sourceMode,
-              child: IconButton(
-                key: const ValueKey('editor-mode-toggle'),
-                tooltip: _sourceMode ? '切回渲染' : '切换到原文',
-                onPressed: () => setState(() {
-                  _sourceMode = !_sourceMode;
-                  _liveEditing = false;
-                  _activeBodyController = _bodyController;
-                  _activeBodyFocus = _bodyFocus;
-                }),
-                icon: Icon(
-                  _sourceMode ? Icons.code : Icons.visibility_outlined,
-                  size: 21,
-                ),
-                style: IconButton.styleFrom(
-                  foregroundColor: _sourceMode
-                      ? AppColors.accentDeep
-                      : AppColors.ink2,
-                  backgroundColor: _sourceMode ? AppColors.accentSoft : null,
-                ),
-              ),
-            ),
             IconButton(
               key: const ValueKey('editor-save'),
               tooltip: _saving ? '保存中' : '保存',
@@ -1368,55 +1872,77 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         ),
         body: SafeArea(
           top: false,
-          child: Column(
+          child: Row(
             children: [
-              if (_draftRestored)
-                Container(
-                  width: double.infinity,
-                  color: AppColors.accentSoft,
-                  padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-                  child: Row(
-                    children: [
-                      Icon(Icons.history, size: 16, color: AppColors.accent),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(
-                          '已恢复上次没保存的内容',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.accentDeep,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.danger,
-                        ),
-                        onPressed: _resetDraft,
-                        child: const Text('清空'),
-                      ),
-                    ],
-                  ),
-                ),
               Expanded(
                 child: Column(
                   children: [
-                    _buildHeader(isPhone),
-                    Expanded(child: _buildBody()),
-                    // 手机端输入时只留工具栏，文字统计/模式栏让出键盘上方空间（B14）。
-                    if (!(isPhone && editing)) _buildCountRow(),
+                    if (_draftRestored)
+                      Container(
+                        width: double.infinity,
+                        color: AppColors.accentSoft,
+                        padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.history,
+                              size: 16,
+                              color: AppColors.accent,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                '已恢复上次没保存的内容',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.accentDeep,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.danger,
+                              ),
+                              onPressed: _resetDraft,
+                              child: const Text('清空'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _buildHeader(isPhone),
+                          Expanded(child: _buildBody()),
+                          // 手机端输入时只留工具栏，文字统计/模式栏让出键盘上方空间（B14）。
+                          if (!(isPhone && editing))
+                            _buildCountRow(isPhone: isPhone),
+                        ],
+                      ),
+                    ),
+                    // #30：底部工具栏常驻，模式切换按钮移到这里；手机端不再放重做。
+                    MarkdownToolbar(
+                      leading: _buildToolbarLeading(isPhone),
+                      controller: _sourceMode
+                          ? _bodyController
+                          : _activeBodyController,
+                      focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
+                      onPickImage: _pickImage,
+                      onPickDocument: _pickDocument,
+                    ),
                   ],
                 ),
               ),
-              if (editing)
-                MarkdownToolbar(
-                  leading: isPhone ? _buildToolbarHistory() : null,
-                  controller: _sourceMode
-                      ? _bodyController
-                      : _activeBodyController,
-                  focusNode: _sourceMode ? _bodyFocus : _activeBodyFocus,
-                  onPickImage: _pickImage,
-                  onPickDocument: _pickDocument,
+              if (isWide)
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _bodyController,
+                  builder: (context, value, _) {
+                    final headings = extractHeadings(value.text);
+                    if (headings.isEmpty) return const SizedBox.shrink();
+                    return _wideTocVisible
+                        ? _buildEditorTocRail(headings)
+                        : _buildEditorTocCollapsedRail();
+                  },
                 ),
             ],
           ),

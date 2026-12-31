@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/backup/auto_backup.dart';
+import '../../data/backup/backup_bridge.dart';
 import '../../data/backup/data_exporter.dart';
 import '../../data/storage/file_store.dart';
 import '../../state/settings_controller.dart';
@@ -193,7 +194,9 @@ class _BackupPageState extends State<BackupPage> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760),
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width >= 900 ? 1100 : 760,
+          ),
           child: ListenableBuilder(
             listenable: Listenable.merge([
               entries,
@@ -205,8 +208,9 @@ class _BackupPageState extends State<BackupPage> {
             builder: (context, _) {
               final last = scope.session.lastAutoBackupAt;
               final intervalHours = scope.settings.autoBackupIntervalHours;
-              final intervalLabel =
-                  SettingsController.autoBackupIntervalLabel(intervalHours);
+              final intervalLabel = SettingsController.autoBackupIntervalLabel(
+                intervalHours,
+              );
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
                 children: [
@@ -248,7 +252,10 @@ class _BackupPageState extends State<BackupPage> {
                       children: [
                         Text(
                           '把当前全部条目、分类、模板和资料原件打包为 ZIP。',
-                          style: TextStyle(fontSize: 12, color: AppColors.muted),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         FilledButton.icon(
@@ -288,7 +295,10 @@ class _BackupPageState extends State<BackupPage> {
                       children: [
                         Text(
                           '选择旧版或本应用导出的 ZIP，导入前会自动备份数据库，并核对压缩包里的全部记录与原件。',
-                          style: TextStyle(fontSize: 12, color: AppColors.muted),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
@@ -507,7 +517,7 @@ class _BackupPageState extends State<BackupPage> {
               ] else if (Platform.isAndroid) ...[
                 const SizedBox(height: 10),
                 Text(
-                  '可在手机「文件管理 → 下载 → 拾笺备份」中找到，卸载应用后仍会保留。',
+                  BackupBridge.backupLocationHint(backup.location),
                   style: TextStyle(
                     fontSize: 11,
                     height: 1.5,

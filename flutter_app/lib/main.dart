@@ -177,15 +177,6 @@ class _ShijianAppState extends State<ShijianApp> with WidgetsBindingObserver {
             darkTheme: AppTheme.dark,
             themeMode: widget.settings.themeMode,
             scrollBehavior: const _AppScrollBehavior(),
-            builder: (context, child) {
-              final media = MediaQuery.of(context);
-              return MediaQuery(
-                data: media.copyWith(
-                  textScaler: TextScaler.linear(widget.settings.bodyFontScale),
-                ),
-                child: child ?? const SizedBox.shrink(),
-              );
-            },
             home: const AppShell(),
           ),
         );

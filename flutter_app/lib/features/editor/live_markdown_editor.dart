@@ -233,9 +233,9 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
   }
 
   /// 从详情页进来时按比例把编辑页滚到对应正文位置；只在首次进入尝试一次。
-  void _restoreInitialScroll() {
+  void _restoreInitialScroll([double? fractionOverride]) {
     if (!mounted || _scrollRestored) return;
-    final fraction = widget.initialScrollFraction;
+    final fraction = fractionOverride ?? widget.initialScrollFraction;
     if (fraction <= 0) {
       _scrollRestored = true;
       return;
@@ -249,7 +249,7 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
       if (_scrollRestoreAttempts < 2) {
         _scrollRestoreAttempts++;
         WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _restoreInitialScroll(),
+          (_) => _restoreInitialScroll(fraction),
         );
       } else {
         _scrollRestored = true;
@@ -262,6 +262,99 @@ class LiveMarkdownEditorState extends State<LiveMarkdownEditor> {
       position.maxScrollExtent,
     );
     _scroll.jumpTo(target);
+  }
+
+  /// 当前视口顶部对应的块锚点（#28 原文/渲染切换后恢复位置用）。
+  MarkdownScrollAnchor? currentScrollAnchor() {
+    if (!mounted || _blocks.isEmpty || !_scroll.hasClients) return null;
+    final listBox = _listKey.currentContext?.findRenderObject() as RenderBox?;
+    if (listBox == null || !listBox.attached || !listBox.hasSize) return null;
+    final viewportTop = listBox.localToGlobal(Offset.zero).dy;
+    int? bestIndex;
+    double bestDistance = double.infinity;
+    double bestOffset = 0;
+    for (var i = 0; i < _blocks.length; i++) {
+      final ctx = _blockKeys[i]?.currentContext;
+      final box = ctx?.findRenderObject() as RenderBox?;
+      if (box == null ||
+          !box.attached ||
+          !box.hasSize ||
+          box.size.height <= 0) {
+        continue;
+      }
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      if (top <= viewportTop + 0.5 && bottom > viewportTop + 0.5) {
+        bestIndex = i;
+        bestOffset = ((viewportTop - top) / box.size.height)
+            .clamp(0.0, 1.0)
+            .toDouble();
+        break;
+      }
+      final distance = top > viewportTop
+          ? top - viewportTop
+          : viewportTop - bottom;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestIndex = i;
+        bestOffset = top > viewportTop ? 0 : 1;
+      }
+    }
+    if (bestIndex == null) return null;
+    return MarkdownScrollAnchor(
+      blockIndex: bestIndex,
+      blockRaw: _blocks[bestIndex].raw,
+      blockOffset: bestOffset,
+    );
+  }
+
+  /// 当前滚动比例（0–1），拿不到块锚点时兜底。
+  double currentScrollFraction() {
+    if (!_scroll.hasClients) return 0;
+    final max = _scroll.position.maxScrollExtent;
+    if (max <= 0) return 0;
+    return (_scroll.position.pixels / max).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// 切换回渲染模式或目录跳转时，按块锚点重新定位（不复用首次进页门闩）。
+  void restoreScrollAnchor(MarkdownScrollAnchor anchor) {
+    if (!mounted || _blocks.isEmpty) return;
+    _cancelAnchor();
+    _scrollRestored = false;
+    _anchorAttempts = 0;
+    _startAnchorRestore(anchor);
+  }
+
+  /// 拿不到块锚点时按滚动比例恢复。
+  void restoreScrollFraction(double fraction) {
+    if (!mounted || _blocks.isEmpty) return;
+    _cancelAnchor();
+    _scrollRestored = false;
+    _scrollRestoreAttempts = 0;
+    if (fraction <= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      });
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _restoreInitialScroll(fraction),
+    );
+  }
+
+  /// 目录跳转：把指定块滚动到视口顶部（[offset] 为块内比例，0 表示块首）。
+  void jumpToBlock(int index, {double offset = 0}) {
+    if (!mounted || index < 0 || index >= _blocks.length) return;
+    _cancelAnchor();
+    _scrollRestored = false;
+    _anchorAttempts = 0;
+    _startAnchorRestore(
+      MarkdownScrollAnchor(
+        blockIndex: index,
+        blockRaw: _blocks[index].raw,
+        blockOffset: offset.clamp(0.0, 1.0).toDouble(),
+      ),
+    );
   }
 
   @override

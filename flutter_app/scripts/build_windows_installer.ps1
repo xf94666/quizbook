@@ -43,7 +43,7 @@ if ($LASTEXITCODE -ne 0) {
   throw "Installer compile failed (exit $LASTEXITCODE)"
 }
 
-$setup = Join-Path $root 'dist\8.7.1\QuizBook-8.7.1-Windows-Setup.exe'
+$setup = Join-Path $root 'dist\8.7.2\QuizBook-8.7.2-Windows-Setup.exe'
 if (-not (Test-Path -LiteralPath $setup)) {
   throw "Installer not found: $setup"
 }

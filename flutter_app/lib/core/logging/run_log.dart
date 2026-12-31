@@ -4,6 +4,36 @@ import 'package:path/path.dart' as p;
 
 import '../app_paths.dart';
 
+final RegExp _logRecordStart = RegExp(
+  r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[[^\]]\] ',
+);
+
+/// 把日志文件内容按“记录”倒序排列给界面展示（最新在最上面）。
+///
+/// 文件本身仍按追加顺序保存，这里不改格式、不改内容：以时间戳开头的行是一条
+/// 新记录，其余行（空行、异常堆栈等）跟随它所属的记录一起移动。
+String reverseRunLogForDisplay(String source) {
+  if (source.trim().isEmpty) return '';
+  final lines = source.split('\n');
+  if (lines.isNotEmpty && lines.last.isEmpty) lines.removeLast();
+  final groups = <List<String>>[];
+  var current = <String>[];
+  for (final line in lines) {
+    if (_logRecordStart.hasMatch(line)) {
+      if (current.isNotEmpty) groups.add(current);
+      current = <String>[line];
+    } else {
+      current.add(line);
+    }
+  }
+  if (current.isNotEmpty) groups.add(current);
+  final out = <String>[];
+  for (final group in groups.reversed) {
+    out.addAll(group);
+  }
+  return out.join('\n');
+}
+
 /// 本机运行日志：只记步骤和报错，不记条目正文。
 ///
 /// 单文件上限 512 KB，超出后只保留最新 384 KB；不做逐日归档，

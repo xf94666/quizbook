@@ -1,13 +1,19 @@
 import 'dart:io';
 
+import 'package:cross_file/cross_file.dart'; // ignore: depend_on_referenced_packages
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
+import 'package:shijian/data/models/library_file.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
+import 'package:shijian/data/repositories/file_repository.dart';
+import 'package:shijian/data/storage/file_store.dart';
 import 'package:shijian/features/editor/entry_editor_page.dart';
 import 'package:shijian/features/editor/markdown_toolbar.dart';
 import 'package:shijian/features/entries/entries_page.dart';
@@ -15,6 +21,7 @@ import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
 import 'package:shijian/state/draft_store.dart';
 import 'package:shijian/state/entries_controller.dart';
+import 'package:shijian/state/files_controller.dart';
 import 'package:shijian/state/session_controller.dart';
 import 'package:shijian/state/settings_controller.dart';
 import 'package:shijian/state/update_controller.dart';
@@ -148,6 +155,83 @@ class _SlowRepository extends _FakeRepository {
   }
 }
 
+class _FakeFileRepository implements FileRepository {
+  final List<LibraryFile> files = [];
+
+  @override
+  Future<List<LibraryFile>> listFiles() async => [...files];
+
+  @override
+  Future<LibraryFile?> getFile(String id) async {
+    for (final file in files) {
+      if (file.id == id) return file;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> saveFile(LibraryFile file) async {
+    files.removeWhere((item) => item.id == file.id);
+    files.add(file);
+  }
+
+  @override
+  Future<void> deleteFile(String id) async {
+    files.removeWhere((item) => item.id == id);
+  }
+}
+
+final class _FakePlatformFile extends PlatformFile {
+  _FakePlatformFile(this._file);
+
+  final File _file;
+
+  @override
+  String get name => p.basename(_file.path);
+
+  @override
+  Uri get uri => _file.uri;
+
+  @override
+  XFile get xFile => XFile(_file.path);
+
+  @override
+  int? lengthSync() => _file.lengthSync();
+
+  @override
+  Future<int?> length() async => await _file.length();
+
+  @override
+  Future<Uint8List> readAsBytes() => _file.readAsBytes();
+
+  @override
+  Stream<Uint8List> readAsByteStream() =>
+      _file.openRead().map(Uint8List.fromList);
+}
+
+class _FakeFilePickerPlatform extends FilePickerPlatform {
+  _FakeFilePickerPlatform(this.picked);
+
+  final List<PlatformFile> picked;
+
+  @override
+  Future<List<PlatformFile>> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    return picked;
+  }
+}
+
 void useViewport(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -157,9 +241,11 @@ void useViewport(WidgetTester tester, Size size) {
 
 Future<void> _pumpShijianApp(
   WidgetTester tester,
-  _FakeRepository repository,
-) async {
-  SharedPreferences.setMockInitialValues({});
+  _FakeRepository repository, {
+  FilesController? files,
+  Map<String, Object> initialPrefs = const {},
+}) async {
+  SharedPreferences.setMockInitialValues(initialPrefs);
   final entries = EntriesController(repository);
   await entries.load();
   final preferences = await SharedPreferences.getInstance();
@@ -169,6 +255,7 @@ Future<void> _pumpShijianApp(
     preferences: preferences,
     entries: entries,
     repository: repository,
+    files: files,
   );
   final updates = UpdateController.forTest();
   addTearDown(() {
@@ -919,14 +1006,17 @@ void main() {
     expect(inEditor(find.text('标签')), findsOneWidget);
     expect(inEditor(find.text('关联资料')), findsOneWidget);
 
-    // B14：未输入时显示统计栏；点进正文块开始编辑后统计栏隐藏，只剩工具栏，
-    // 撤销/重做搬进工具栏左端。
+    // B14/#30：手机未输入时显示统计栏；点进正文块开始编辑后统计栏隐藏。
+    // 底部工具栏常驻：左端保留「撤销」+「原文/渲染切换」，不再放「重做」。
     expect(find.text('即时渲染'), findsOneWidget);
+    expect(find.byTooltip('撤销'), findsOneWidget);
+    expect(find.byTooltip('切换到原文'), findsOneWidget);
     await tester.tap(find.byType(MarkdownView).first, warnIfMissed: false);
     await tester.pump();
     expect(find.text('即时渲染'), findsNothing);
     expect(find.byTooltip('撤销'), findsOneWidget);
-    expect(find.byTooltip('重做'), findsOneWidget);
+    expect(find.byTooltip('重做'), findsNothing);
+    expect(find.byTooltip('切换到原文'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     entries.dispose();
@@ -1307,7 +1397,12 @@ void main() {
       );
     });
 
-    await tester.tap(find.byTooltip('更多'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(EntryMoreMenu),
+        matching: find.byTooltip('更多'),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('复制全文'));
     await tester.pump();
@@ -1698,10 +1793,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    expect(
-      repository.entries.single.body,
-      '- [x] 第一项\n- [x] 第二项\n- [x] 第三项',
-    );
+    expect(repository.entries.single.body, '- [x] 第一项\n- [x] 第二项\n- [x] 第三项');
     expect(tester.widget<Checkbox>(find.byType(Checkbox).at(0)).value, isTrue);
     expect(tester.widget<Checkbox>(find.byType(Checkbox).at(1)).value, isTrue);
     expect(tester.widget<Checkbox>(find.byType(Checkbox).at(2)).value, isTrue);
@@ -2235,5 +2327,394 @@ void main() {
     addTearDown(restored.dispose);
     expect(restored.bodyFontScale, 1.3);
     expect(SettingsController.bodyFontScaleLabel(1.3), '特大');
+  });
+
+  testWidgets('B10 阅读字号只作用于正文文字，不放大顶栏和页面控件', (tester) async {
+    useViewport(tester, const Size(390, 844));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 31, 10);
+    repository.entries.add(
+      Entry(
+        id: 'font-body-only',
+        title: '字号测试',
+        body: '# 标题\n\n这是正文字号测试。',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(
+      tester,
+      repository,
+      initialPrefs: const {'body_font_scale.v1': 1.3},
+    );
+    await tester.tap(find.text('字号测试').first);
+    await tester.pumpAndSettle();
+    final markdown = find.byType(MarkdownView);
+    expect(markdown, findsOneWidget);
+    expect(
+      MediaQuery.textScalerOf(tester.element(markdown)).scale(16),
+      closeTo(16 * 1.3, 0.001),
+    );
+    final detailTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('条目'),
+    );
+    expect(
+      MediaQuery.textScalerOf(tester.element(detailTitle)).scale(16),
+      closeTo(16, 0.001),
+    );
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    final live = find.byType(LiveMarkdownEditor);
+    expect(live, findsOneWidget);
+    expect(
+      MediaQuery.textScalerOf(tester.element(live)).scale(16),
+      closeTo(16 * 1.3, 0.001),
+    );
+    final editorTitle = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('编辑条目'),
+    );
+    expect(
+      MediaQuery.textScalerOf(tester.element(editorTitle)).scale(16),
+      closeTo(16, 0.001),
+    );
+  });
+
+  testWidgets('#28 编辑页原文/渲染切换保留滚动位置（双向）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    useViewport(tester, const Size(800, 700));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 31, 10);
+    final parts = <String>[];
+    for (var i = 0; i < 60; i++) {
+      parts.add(
+        i % 10 == 0
+            ? '## 第 $i 节\n\n这是第 $i 段较长的正文，用来把页面撑高以便检查滚动位置。'
+            : '这是第 $i 段较长的正文，用来把页面撑高以便检查滚动位置。',
+      );
+    }
+    repository.entries.add(
+      Entry(
+        id: 'e-scroll-keep',
+        title: '长文滚动测试',
+        body: parts.join('\n\n'),
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('长文滚动测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LiveMarkdownEditor), findsOneWidget);
+
+    await tester.drag(find.byType(LiveMarkdownEditor), const Offset(0, -1400));
+    await tester.pumpAndSettle();
+    final liveState = tester.state<LiveMarkdownEditorState>(
+      find.byType(LiveMarkdownEditor),
+    );
+    final before = liveState.currentScrollAnchor();
+    expect(before, isNotNull);
+    expect(before!.blockIndex, greaterThan(4));
+    expect(liveState.currentScrollFraction(), greaterThan(0.05));
+
+    await tester.tap(find.byKey(const ValueKey('editor-mode-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Markdown 原文'), findsOneWidget);
+    final sourceField = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.expands == true,
+    );
+    expect(sourceField, findsOneWidget);
+    final sourceScroll = tester
+        .widget<TextField>(sourceField)
+        .scrollController!;
+    expect(sourceScroll.offset, greaterThan(40));
+
+    final further = (sourceScroll.offset + 900)
+        .clamp(0.0, sourceScroll.position.maxScrollExtent)
+        .toDouble();
+    sourceScroll.jumpTo(further);
+    await tester.pumpAndSettle();
+    expect(sourceScroll.offset, greaterThan(40));
+
+    await tester.tap(find.byKey(const ValueKey('editor-mode-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LiveMarkdownEditor), findsOneWidget);
+    final after = tester
+        .state<LiveMarkdownEditorState>(find.byType(LiveMarkdownEditor))
+        .currentScrollAnchor();
+    expect(after, isNotNull);
+    expect(
+      after!.blockIndex,
+      greaterThan(before.blockIndex),
+      reason: '原文继续下滚后切回渲染应停在更后面的块，不能跳回页首',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#29/#30 手机编辑页：目录抽屉跳转、模式切换在底栏且无重做', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    useViewport(tester, const Size(390, 844));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 31, 10);
+    final parts = <String>['# 开头章节', '开头正文'];
+    for (var i = 0; i < 28; i++) {
+      parts.add('中间段落 $i：用于把目录目标推远，验证目录跳转与滚动保留。');
+    }
+    parts.addAll(['## 目标章节', '目标正文']);
+    for (var i = 0; i < 24; i++) {
+      parts.add('结尾段落 $i：继续撑高正文。');
+    }
+    repository.entries.add(
+      Entry(
+        id: 'e-toc-phone',
+        title: '目录与底栏测试',
+        body: parts.join('\n\n'),
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('目录与底栏测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(MarkdownToolbar),
+        matching: find.byKey(const ValueKey('editor-mode-toggle')),
+      ),
+      findsOneWidget,
+      reason: '模式切换按钮应位于底部工具栏',
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byKey(const ValueKey('editor-mode-toggle')),
+      ),
+      findsNothing,
+    );
+    expect(find.byTooltip('重做'), findsNothing);
+    expect(find.byKey(const ValueKey('editor-toc-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('editor-toc-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-toc-drawer')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('editor-toc-list-drawer')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('editor-toc-item:0'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    await tester.tap(find.byKey(const ValueKey('editor-toc-item:1')));
+    await tester.pumpAndSettle();
+    final targetView = find.byWidgetPredicate(
+      (widget) => widget is MarkdownView && widget.data == '## 目标章节',
+    );
+    expect(targetView, findsOneWidget);
+    final viewTop = tester.getTopLeft(find.byType(LiveMarkdownEditor)).dy;
+    expect(tester.getTopLeft(targetView).dy, closeTo(viewTop, 3));
+
+    await tester.tap(find.byKey(const ValueKey('editor-mode-toggle')));
+    await tester.pumpAndSettle();
+    final sourceField = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.expands == true,
+    );
+    expect(sourceField, findsOneWidget);
+    final sourceScroll = tester
+        .widget<TextField>(sourceField)
+        .scrollController!;
+    expect(sourceScroll.offset, greaterThan(50), reason: '切到原文应保留当前章节位置');
+
+    await tester.tap(find.byKey(const ValueKey('editor-toc-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('editor-toc-item:0')));
+    await tester.pumpAndSettle();
+    expect(sourceScroll.offset, lessThan(2), reason: '原文模式目录可跳到标题 0');
+
+    await tester.tap(find.byKey(const ValueKey('editor-toc-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('editor-toc-item:1')));
+    await tester.pumpAndSettle();
+    expect(sourceScroll.offset, greaterThan(50));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#29 宽屏编辑页右侧目录常驻并可收起展开', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    useViewport(tester, const Size(1200, 800));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 31, 10);
+    repository.entries.add(
+      Entry(
+        id: 'e-toc-wide',
+        title: '宽屏目录测试',
+        body: '# 目录一\n\n正文一\n\n## 目录二\n\n正文二',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('宽屏目录测试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-toc-rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('editor-toc-list-rail')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('editor-toc-collapse')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-toc-collapsed')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('editor-toc-expand')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-toc-rail')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#21 详情页/编辑页有添加资料入口，空正文资料条目提示原件已保存', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    useViewport(tester, const Size(390, 844));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 31, 10);
+    repository.entries.add(
+      Entry(
+        id: 'e-material',
+        title: '导入的 PDF 资料',
+        body: '',
+        category: '',
+        tags: const [],
+        linkedFileIds: const ['f-material'],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    await _pumpShijianApp(tester, repository);
+    await tester.tap(find.text('导入的 PDF 资料'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const ValueKey('detail-add-material')),
+      findsOneWidget,
+      reason: '详情页即使没有资料也要有显眼的添加入口',
+    );
+    expect(
+      find.textContaining('原件已作为资料保存'),
+      findsOneWidget,
+      reason: '空正文资料条目应说明原件已保存，而不是像空白笔记',
+    );
+    await tester.tap(find.byTooltip('编辑'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('editor-add-material')),
+      findsOneWidget,
+      reason: '手机编辑页标题信息默认收起时也要能直接看到添加资料按钮',
+    );
+    expect(find.byTooltip('添加资料'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('#21 详情页添加资料会把选中的非 Markdown 文件挂到当前条目', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    useViewport(tester, const Size(390, 844));
+    final repository = _FakeRepository();
+    final now = DateTime(2026, 12, 31, 10);
+    repository.entries.add(
+      Entry(
+        id: 'e-add-material',
+        title: '待补资料条目',
+        body: '已有正文',
+        category: '',
+        tags: const [],
+        linkedFileIds: const [],
+        createdAt: now,
+        updatedAt: now,
+        history: const [],
+      ),
+    );
+    final tempRoot = Directory.systemTemp.createTempSync('quizbook-p1-files-');
+    addTearDown(() => tempRoot.deleteSync(recursive: true));
+    final sourceDir = Directory.systemTemp.createTempSync('quizbook-p1-pick-');
+    addTearDown(() => sourceDir.deleteSync(recursive: true));
+    final sourcePdf = File(p.join(sourceDir.path, '讲义.pdf'))
+      ..writeAsBytesSync(const [37, 80, 68, 70]);
+    final fileRepository = _FakeFileRepository();
+    final files = FilesController(
+      fileRepository,
+      store: FileStore(root: tempRoot),
+    );
+    await files.load();
+    addTearDown(files.dispose);
+    final originalPicker = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = _FakeFilePickerPlatform([
+      _FakePlatformFile(sourcePdf),
+    ]);
+    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+
+    await _pumpShijianApp(tester, repository, files: files);
+    await tester.tap(find.text('待补资料条目'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('detail-add-material')));
+    await tester.pump();
+    for (var i = 0; i < 40; i++) {
+      final done = repository.entries.any(
+        (item) => item.id == 'e-add-material' && item.linkedFileIds.isNotEmpty,
+      );
+      if (done) break;
+      // 先交给真实事件循环完成文件 I/O，再 pump 让 fake async 的后续回调继续。
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final updated = repository.entries.firstWhere(
+      (item) => item.id == 'e-add-material',
+    );
+    expect(updated.linkedFileIds, hasLength(1));
+    expect(files.files.single.id, updated.linkedFileIds.single);
+    expect(files.files.single.name, '讲义');
+    expect(find.textContaining('已添加 1 份资料'), findsOneWidget);
+    expect(
+      repository.entries.where((item) => item.id == 'e-add-material'),
+      hasLength(1),
+      reason: '给已有条目添加资料不应替换掉原条目',
+    );
+    expect(
+      repository.entries.where((item) => item.title == '讲义').length,
+      1,
+      reason: '资料导入流程仍会生成资料条目',
+    );
+    expect(tester.takeException(), isNull);
   });
 }

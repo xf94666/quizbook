@@ -47,12 +47,12 @@ void main() {
     expect(settings.autoBackupIntervalHours, 24);
   });
 
-  test('周期越短保留份数越多，且上限 10 份', () {
-    expect(AutoBackupService.keepCountFor(24), 5);
-    expect(AutoBackupService.keepCountFor(12), 5);
-    expect(AutoBackupService.keepCountFor(6), 5);
-    expect(AutoBackupService.keepCountFor(3), 8);
-    expect(AutoBackupService.keepCountFor(1), 10);
+  test('自动备份无论周期长短都只保留最新 1 份', () {
+    expect(AutoBackupService.keepCountFor(24), 1);
+    expect(AutoBackupService.keepCountFor(12), 1);
+    expect(AutoBackupService.keepCountFor(6), 1);
+    expect(AutoBackupService.keepCountFor(3), 1);
+    expect(AutoBackupService.keepCountFor(1), 1);
   });
 
   test('到期判断按所选周期走', () {
