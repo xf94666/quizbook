@@ -1,17 +1,28 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = process.cwd();
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
 const warnings = [];
 
 const checkFiles = [
   'AGENTS.md',
+  'docs/requirements.md',
+  'docs/ai/STATE.md',
+  'docs/ai/CHANGELOG.md',
   'docs/command-failure-playbook.md',
-  'docs/feedback-status.md',
+  'docs/plans/_template.md',
+  'docs/adr/0000-template.md',
   'flutter_app/TESTING.md',
 ];
+
+for (const rel of checkFiles) {
+  if (!fs.existsSync(path.join(root, rel))) {
+    errors.push(`${rel}: missing required document`);
+  }
+}
 
 function walkMarkdown(dir) {
   const out = [];

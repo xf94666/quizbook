@@ -31,7 +31,7 @@ description: SlipBook 项目开发规范。任何修改代码、测试、Android
 - `auth-center/`：账号中心服务（OAuth 与应用授权，`auth-center/server.mjs`）。
 - `tests/`：服务端与回归测试（`tests/*-test.mjs`、`tests/doctester/`）。
 - `tools/`：管理、反馈、文档自检（`check-docs.mjs`）等命令。
-- `docs/`：需求与问题状态（`feedback-status.md`）、命令排障手册（`command-failure-playbook.md`）。
+- `docs/`：需求与验收状态（`requirements.md`）、AI 接手状态（`ai/STATE.md`）、改动记录（`ai/CHANGELOG.md`）、实施计划（`plans/`）、重要决策（`adr/`）、命令排障手册（`command-failure-playbook.md`）。
 - `deploy/`：反向代理与部署配置。
 - `README.md`：对外功能总览与下载说明。
 

@@ -88,7 +88,7 @@ SlipBook 把笔记、试卷、记录和 PDF / Word 等资料收进同一条时�
 - `server/`、`auth-center/`：账号、同步指针与账号中心服务（Node.js）
 - `tools/`、`deploy/`：辅助脚本与反向代理配置
 - `tests/`：服务端回归测试
-- `docs/`：需求与问题状态、命令排障手册
+- `docs/`：需求与验收状态（`requirements.md`）、AI 接手状态（`ai/STATE.md`）、改动记录（`ai/CHANGELOG.md`）、实施计划与决策（`plans/`、`adr/`）、命令排障手册
 
 ```powershell
 cd flutter_app
