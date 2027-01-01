@@ -171,7 +171,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 2. **能自动化的就加断言**：优先在 `tests/*.mjs` 或 `verify.mjs` 的 `drive` 配方里补一条检查；只改文档不改测试视为未完成回写。
 3. **新用户路径补配方**：在 `features/<feature>.md` 按 4 段合同（`Sub-features` / `How to get to it (user POV)` / `Driving it with verify-quizbook`（含 `Preconditions:`）/ `Gotchas`）补文件，并在 `features/README.md` 的 Features 列表加一行；给 `verify.mjs drive` 加同名配方。
 4. **同步更新矩阵**：新问题属于某任务类型时，把对应断言/测试写进 §2.2 该类型的必测项，保证下次同类任务自动覆盖。
-5. **提交与登记**：提交说明写明新增/更新的哨兵编号（如 `verify: 新增 S-21 …`）；本机同时用 `node 'D:\Code\Project\vibe\test\.local\worklog\worklog.mjs' issue ...` 登记，修复后带验证命令与结果再 `update ... --action fixed`。
+5. **提交与登记**：提交说明写明新增/更新的哨兵编号（如 `verify: 新增 S-21 …`）；本机同时用 `node 'D:\Code\Project\vibe\quizbook\.local\worklog\worklog.mjs' issue ...` 登记，修复后带验证命令与结果再 `update ... --action fixed`。
 6. **禁止**：只在对话里口头记住不回写；把无法复现的一次性偶发当固定哨兵（标 `watch` 并写清观察条件）。
 
 **回写记录**（追加式）：
