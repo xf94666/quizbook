@@ -1,17 +1,17 @@
 ---
-name: verify-quizbook
-description: "Drive and verify QuizBook like a user: launch an isolated local web instance in a 390x844 phone viewport, detect connected Android devices, run doctor, exercise mapped flows (服务器状态/资料/记录/账号), and verify Android APK release checks with proof. Use before claiming UI behavior works, reproducing a UI bug, or checking a release artifact."
+name: verify-slipbook
+description: "Drive and verify SlipBook like a user: launch an isolated local web instance in a 390x844 phone viewport, detect connected Android devices, run doctor, exercise mapped flows (服务器状态/资料/记录/账号), and verify Android APK release checks with proof. Use before claiming UI behavior works, reproducing a UI bug, or checking a release artifact."
 ---
 
-# Verify QuizBook
+# Verify SlipBook
 
-Use this skill to prove QuizBook user-facing behavior through the real UI, not through internal setters or test-only endpoints. For the web/desktop page surface, the helper launches an isolated server and Chrome profile under `.local/verify-artifacts/quizbook/<run-id>/`, drives visible controls through Chrome DevTools Protocol, captures evidence, and stops only the processes it started.
+Use this skill to prove SlipBook user-facing behavior through the real UI, not through internal setters or test-only endpoints. For the web/desktop page surface, the helper launches an isolated server and Chrome profile under `.local/verify-artifacts/slipbook/<run-id>/`, drives visible controls through Chrome DevTools Protocol, captures evidence, and stops only the processes it started.
 
 The maintained feature recipes are in [features/README.md](./features/README.md).
 
 ## Auto-trigger and mandatory checklists
 
-This skill is **auto-triggered** for any QuizBook change; the user does not need to call it explicitly. After reading `AGENTS.md` / `quizbook-dev`, read [checklists.md](./checklists.md) first: identify the task type from the changed paths, run that type's fixed commands, check its regression sentinels, and write any new or recurring problem back into `checklists.md` / `features/` before committing. `SKILL.md` explains how to drive the real UI and device; `checklists.md` defines what each task type must test, which old issues must be re-checked, and how findings are written back.
+This skill is **auto-triggered** for any SlipBook change; the user does not need to call it explicitly. After reading `AGENTS.md` / `slipbook-dev`, read [checklists.md](./checklists.md) first: identify the task type from the changed paths, run that type's fixed commands, check its regression sentinels, and write any new or recurring problem back into `checklists.md` / `features/` before committing. `SKILL.md` explains how to drive the real UI and device; `checklists.md` defines what each task type must test, which old issues must be re-checked, and how findings are written back.
 
 ## Surface boundary
 
@@ -25,18 +25,18 @@ This skill is **auto-triggered** for any QuizBook change; the user does not need
 Run from the repository root with Node 22. Pick a unique run id for each verification run.
 
 ```powershell
-node .agents/skills/verify-quizbook/scripts/verify.mjs start --run verify-files-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs start --run verify-files-1
 ```
 
 The helper:
 
-- starts `server/server.js` on `http://127.0.0.1:18740/` with `QUIZBOOK_DATA=.local/verify-artifacts/quizbook/<run-id>/scratch/data`, `QUIZBOOK_HOST=127.0.0.1`, `QUIZBOOK_INVITE=VERIFY123`, and `QUIZBOOK_NO_TLS=1`;
+- starts `server/server.js` on `http://127.0.0.1:18740/` with `SLIPBOOK_DATA=.local/verify-artifacts/slipbook/<run-id>/scratch/data`, `SLIPBOOK_HOST=127.0.0.1`, `SLIPBOOK_INVITE=VERIFY123`, and `SLIPBOOK_NO_TLS=1`;
 - starts headless Chrome on CDP port `19440` with its own profile under the same run directory and applies the phone viewport through CDP emulation;
-- waits until the server answers `/api/v1/auth/status`, serves the QuizBook HTML, and the browser reaches `#view .top`;
-- detects a connected Android device with `adb` and records its model, phone/tablet class, screen dp, and installed QuizBook version in `state.json` (if available);
+- waits until the server answers `/api/v1/auth/status`, serves the SlipBook HTML, and the browser reaches `#view .top`;
+- detects a connected Android device with `adb` and records its model, phone/tablet class, screen dp, and installed SlipBook version in `state.json` (if available);
 - records the exact PIDs, ports, paths, and viewport target in `<run-dir>/state.json` and points `latest.json` at this run.
 
-Override ports with `--port` / `--cdp-port`, Chrome with `--chrome <path>` (or `QUIZBOOK_VERIFY_CHROME`), and viewport with `--viewport phone` (default 390x844), `--viewport desktop` (1280x900), or `--viewport WIDTHxHEIGHT`. Run only one instance at a time unless you give every run distinct ports; the default ports are intentionally outside the regression tests' range.
+Override ports with `--port` / `--cdp-port`, Chrome with `--chrome <path>` (or `SLIPBOOK_VERIFY_CHROME`), and viewport with `--viewport phone` (default 390x844), `--viewport desktop` (1280x900), or `--viewport WIDTHxHEIGHT`. Run only one instance at a time unless you give every run distinct ports; the default ports are intentionally outside the regression tests' range.
 
 Never point the helper at the real `data/` directory or a real user Chrome profile. Launch must succeed from an empty data directory.
 
@@ -45,10 +45,10 @@ Never point the helper at the real `data/` directory or a real user Chrome profi
 Run `device` first for any UI or Android task, before choosing a verification path:
 
 ```powershell
-node .agents/skills/verify-quizbook/scripts/verify.mjs device
+node .agents/skills/verify-slipbook/scripts/verify.mjs device
 ```
 
-It uses `adb` from `--adb`, `QUIZBOOK_ADB`, `ANDROID_HOME`, or `ANDROID_SDK_ROOT`, selects the only authorized device (or `--serial` when several are attached), and reports `phone` vs `tablet` from physical dp (`shortest side < 600dp` is a phone). It writes `.local/verify-artifacts/quizbook/device.json` and never stores the device serial.
+It uses `adb` from `--adb`, `SLIPBOOK_ADB`, `ANDROID_HOME`, or `ANDROID_SDK_ROOT`, selects the only authorized device (or `--serial` when several are attached), and reports `phone` vs `tablet` from physical dp (`shortest side < 600dp` is a phone). It writes `.local/verify-artifacts/slipbook/device.json` and never stores the device serial.
 
 - **Connected phone + Android touched:** build and install the APK from the exact target commit and run [features/android.md](./features/android.md) on that phone. Do not replace this with browser results.
 - **Connected tablet only:** use it for tablet functional/native checks only. A tablet does **not** prove phone layout and must never be reported as phone verification. Use the default 390x844 web viewport for phone layout checks, or a phone AVD/device when an APK-level phone check is required.
@@ -60,10 +60,10 @@ It uses `adb` from `--adb`, `QUIZBOOK_ADB`, `ANDROID_HOME`, or `ANDROID_SDK_ROOT
 Run this before driving whenever a launch was a while ago or anything looks off:
 
 ```powershell
-node .agents/skills/verify-quizbook/scripts/verify.mjs doctor --run verify-files-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs doctor --run verify-files-1
 ```
 
-It checks that the recorded server/Chrome PIDs are alive, the listening ports belong to those PIDs, `/api/v1/auth/status` and the app HTML respond, the page URL matches this run, the QuizBook view is present, the actual `window.innerWidth`/`innerHeight` and mobile/desktop breakpoint match the run's viewport target, and the page has no uncaught exceptions. It writes `artifacts/doctor.json` (including the detected Android device summary) and exits non-zero on failure. If doctor fails, clean up and launch a fresh run rather than driving a half-broken instance.
+It checks that the recorded server/Chrome PIDs are alive, the listening ports belong to those PIDs, `/api/v1/auth/status` and the app HTML respond, the page URL matches this run, the SlipBook view is present, the actual `window.innerWidth`/`innerHeight` and mobile/desktop breakpoint match the run's viewport target, and the page has no uncaught exceptions. It writes `artifacts/doctor.json` (including the detected Android device summary) and exits non-zero on failure. If doctor fails, clean up and launch a fresh run rather than driving a half-broken instance.
 
 ## Drive
 
@@ -77,10 +77,10 @@ Before driving a changed feature, design the check from the user requirement, no
 Use the helper's `drive` recipes for mapped web features:
 
 ```powershell
-node .agents/skills/verify-quizbook/scripts/verify.mjs drive server --run verify-server-1
-node .agents/skills/verify-quizbook/scripts/verify.mjs drive files --run verify-files-1
-node .agents/skills/verify-quizbook/scripts/verify.mjs drive records --run verify-records-1
-node .agents/skills/verify-quizbook/scripts/verify.mjs drive account --run verify-account-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs drive server --run verify-server-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs drive files --run verify-files-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs drive records --run verify-records-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs drive account --run verify-account-1
 ```
 
 Each recipe exercises real UI controls through CDP, checks the visible result and that the viewport stayed at its target, and fails on any failed check or uncaught page error. `server` opens 我的 → 服务器状态, checks online/version/actions, snapshots which interface generation renders (main native `#authServer`, multi-server modal management entry, or plain web shell), confirms 重新检查 sends a fresh `/api/v1/health` request, and closes the modal. `files` and `records` save and reload to prove persistence. `account` registers through the real login/register form. Android release verification is in [features/android.md](./features/android.md), not in this browser helper.
@@ -88,15 +88,15 @@ Each recipe exercises real UI controls through CDP, checks the visible result an
 For ad hoc diagnosis after `doctor` passes:
 
 ```powershell
-node .agents/skills/verify-quizbook/scripts/verify.mjs text --run <id>
-node .agents/skills/verify-quizbook/scripts/verify.mjs click '[data-act="new-paper"]' --run <id>
-node .agents/skills/verify-quizbook/scripts/verify.mjs eval 'document.title' --run <id>
-node .agents/skills/verify-quizbook/scripts/verify.mjs shot my-shot.png --run <id>
+node .agents/skills/verify-slipbook/scripts/verify.mjs text --run <id>
+node .agents/skills/verify-slipbook/scripts/verify.mjs click '[data-act="new-paper"]' --run <id>
+node .agents/skills/verify-slipbook/scripts/verify.mjs eval 'document.title' --run <id>
+node .agents/skills/verify-slipbook/scripts/verify.mjs shot my-shot.png --run <id>
 ```
 
 ## Evidence
 
-Every run writes proof to `.local/verify-artifacts/quizbook/<run-id>/artifacts/`:
+Every run writes proof to `.local/verify-artifacts/slipbook/<run-id>/artifacts/`:
 
 - `<feature>.json` — checks, pass/fail state, runtime exceptions, test data used, and storage summary;
 - `<feature>.txt` — visible page text after the flow;
@@ -118,14 +118,14 @@ This skill proves user-facing behavior; it does not replace the repository's `te
 
 ## Companion skills
 
-When installed, use `poteto-mode` for the overall verified workflow, `matt-tdd` / `poteto-tdd` for test design, `systematic-debugging` before proposing a bug fix, `interrogate` for adversarial review, and `verification-before-completion` before any completion claim. They are generic methods; this skill stays authoritative for QuizBook entry points, phone/tablet classification, APK rules, and proof locations.
+When installed, use `poteto-mode` for the overall verified workflow, `matt-tdd` / `poteto-tdd` for test design, `systematic-debugging` before proposing a bug fix, `interrogate` for adversarial review, and `verification-before-completion` before any completion claim. They are generic methods; this skill stays authoritative for SlipBook entry points, phone/tablet classification, APK rules, and proof locations.
 
 ## Cleanup
 
 Always clean up with the run id, including after a failed drive:
 
 ```powershell
-node .agents/skills/verify-quizbook/scripts/verify.mjs cleanup --run verify-files-1
+node .agents/skills/verify-slipbook/scripts/verify.mjs cleanup --run verify-files-1
 ```
 
 Cleanup stops only the recorded server and Chrome PIDs after checking their command lines belong to this run, removes only `<run-dir>/scratch/`, leaves `artifacts/` and `server.log`/`chrome.log` in place, and writes `cleanup.json`. It refuses to recursively remove a path other than the run's own `scratch/` directory. If you overrode ports or created a run manually, still stop only what you started; never kill processes by name.
@@ -143,4 +143,4 @@ The single helper is `scripts/verify.mjs`:
 | `text\|click\|eval\|shot [--run <id>]` | Ad hoc inspection/driving after doctor passes |
 | `cleanup [--run <id>]` | Stop recorded PIDs, remove scratch, preserve artifacts |
 
-If `--run` is omitted, commands use the run id in `.local/verify-artifacts/quizbook/latest.json`.
+If `--run` is omitted, commands use the run id in `.local/verify-artifacts/slipbook/latest.json`.

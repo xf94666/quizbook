@@ -1,5 +1,5 @@
-// QuizBook 作为接入应用：连接独立账号中心（auth-center）。
-// - 设了 QUIZBOOK_AUTH_URL 就只连这个外部地址；
+// SlipBook 作为接入应用：连接独立账号中心（auth-center）。
+// - 设了 SLIPBOOK_AUTH_URL 就只连这个外部地址；
 // - 否则在进程内用 auth-center 导出的 createAuthServer 起一个随机端口的本地服务，共用同一个 DATA 目录。
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,7 +12,7 @@ let center = null;
 // 启动或连接账号中心。返回 { url, inProcess, close }。
 export async function startAuthCenterOrConnect({ dataDir } = {}) {
   if (center) return center;
-  const external = String(process.env.QUIZBOOK_AUTH_URL || '').trim();
+  const external = String(process.env.SLIPBOOK_AUTH_URL || '').trim();
   if (external) {
     center = {
       url: external.replace(/\/+$/, ''),
@@ -71,11 +71,11 @@ export async function authFetch(pathname, { method = 'GET', body, token, headers
   return { status: res.status, json, text };
 }
 
-// 校验 token：POST /api/v1/verify { token, app:'quizbook' }。
-// 有效返回原 QuizBook user 形状（id/name/groupId/groupName/role/mustChangePassword/globalRole）；失败返回 null。
+// 校验 token：POST /api/v1/verify { token, app:'slipbook' }。
+// 有效返回原 SlipBook user 形状（id/name/groupId/groupName/role/mustChangePassword/globalRole）；失败返回 null。
 export async function authenticate(token, ip, req) {
   if (!token) return null;
-  const r = await authFetch('/api/v1/verify', { method: 'POST', body: { token, app: 'quizbook' }, ip }, req);
+  const r = await authFetch('/api/v1/verify', { method: 'POST', body: { token, app: 'slipbook' }, ip }, req);
   if (r.status !== 200 || !r.json || !r.json.ok) return null;
   const u = r.json.user || {};
   return {

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shijian/data/backup/auto_backup.dart';
-import 'package:shijian/state/settings_controller.dart';
+import 'package:slipbook/data/backup/auto_backup.dart';
+import 'package:slipbook/state/settings_controller.dart';
 
 /// B9 自动备份周期可选：默认 24 小时，可切 1/3/6/12/24，跨启动保留。
 void main() {

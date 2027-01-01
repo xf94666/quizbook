@@ -1,6 +1,6 @@
-# QuizBook 任务验证清单（任务类型 → 必测矩阵）
+# SlipBook 任务验证清单（任务类型 → 必测矩阵）
 
-本文件是 `verify-quizbook` 的固定入口：**任何改动 QuizBook 的任务开工即按本文件执行，不需要用户手动调用验证 Skill**。`SKILL.md` 管「怎么驱动真实 UI / 真机」，本文件管「这类任务必须测什么、哪些老问题必须复查、新问题怎么回写」。`quizbook-dev/SKILL.md`、`AGENTS.md` 和 `features/README.md` 都引用本文件。
+本文件是 `verify-slipbook` 的固定入口：**任何改动 SlipBook 的任务开工即按本文件执行，不需要用户手动调用验证 Skill**。`SKILL.md` 管「怎么驱动真实 UI / 真机」，本文件管「这类任务必须测什么、哪些老问题必须复查、新问题怎么回写」。`slipbook-dev/SKILL.md`、`AGENTS.md` 和 `features/README.md` 都引用本文件。
 
 ## 1. 每个任务都必做的固定步骤（不论类型）
 
@@ -8,7 +8,7 @@
 2. **定任务类型**：按改动文件路径查 §2.1（可多选），只跑对应行的必测项 + 收尾全量回归。
 3. **语法检查**：改了 JS/MJS 先 `node --check <文件>`（CI 检查范围见 §2.3）。
 4. **设备探测**：任何 UI / Android 任务先跑
-   `node .agents/skills/verify-quizbook/scripts/verify.mjs device`，按输出与 `device.json` 里的 `kind` / `isPhone` 选路径（手机 > 平板仅功能/原生；平板不得冒充手机布局；未连接设备时该命令会非零退出并说明原因，记录原因后按 390x844 Web 或手机 AVD 路径继续，不冒充真机）。
+   `node .agents/skills/verify-slipbook/scripts/verify.mjs device`，按输出与 `device.json` 里的 `kind` / `isPhone` 选路径（手机 > 平板仅功能/原生；平板不得冒充手机布局；未连接设备时该命令会非零退出并说明原因，记录原因后按 390x844 Web 或手机 AVD 路径继续，不冒充真机）。
 5. **定向验证**：矩阵对应行的测试与 `verify.mjs drive <feature>`，全部使用**本次新跑出的输出**。
 6. **收尾回归**：提交前跑与改动相关的完整回归（§2.3 的 CI 等价套件或其子集），并逐条过 §3 中与任务类型相关的哨兵。
 7. **收尾动作**：`cleanup --run <id>`；`git status` 只含预期文件；按 §5 模板汇报。发现新问题/老问题复发 → 按 §4 回写。
@@ -68,16 +68,16 @@
 #### D. 桌面 / Windows（`windows/**`、桌面远程/更新）
 
 - **必跑**：`node tests/desktop-remote-test.mjs`；改更新逻辑加 `node tests/desktop-update-test.mjs`；改版本相关加 `node tests/version-consistency-test.mjs`。
-- **触发**：重新打包时按 `quizbook-dev` 的 Windows 构建小节核对发布 zip 文件清单与大小；不要强杀用户正在运行的 QuizBook。
-- **Windows 打包必跑**：`flutter_app/scripts/build_windows_installer.ps1` 会自动执行 `check_windows_bundle.ps1`（校验必需文件 + `data/app.so` 中 `SharedPreferencesWindows`/`FileSelectorWindows`/`registerWith` 注册符号；缺失即失败）；随后必须真正启动 `build\windows\x64\runner\Release\shijian.exe` 冒烟，确认进入主界面而不是「拾笺启动失败」页（仅构建成功不算通过）。
+- **触发**：重新打包时按 `slipbook-dev` 的 Windows 构建小节核对发布 zip 文件清单与大小；不要强杀用户正在运行的 SlipBook。
+- **Windows 打包必跑**：`flutter_app/scripts/build_windows_installer.ps1` 会自动执行 `check_windows_bundle.ps1`（校验必需文件 + `data/app.so` 中 `SharedPreferencesWindows`/`FileSelectorWindows`/`registerWith` 注册符号；缺失即失败）；随后必须真正启动 `build\windows\x64\runner\Release\slipbook.exe` 冒烟，确认进入主界面而不是「SlipBook启动失败」页（仅构建成功不算通过）。
 - **哨兵**：S-08、S-09、S-15、S-36。
 
 #### E. Android 原生 / 壳 / 构建（`android/**`、原生桥）
 
 - **必跑（按序）**：
-  1. `node .agents/skills/verify-quizbook/scripts/verify.mjs device`（记录 phone/tablet）。
+  1. `node .agents/skills/verify-slipbook/scripts/verify.mjs device`（记录 phone/tablet）。
   2. 用原始 keystore 从**当前提交**构建：`pwsh -NoProfile -File android\build.ps1 -Keystore '<原始keystore路径>' -ExpectedCertSha256 '<证书SHA-256>'`（本机路径见 `.local/dev-local.md`）。
-  3. `apksigner verify --print-certs android\dist\quizbook.apk` 核对指纹；确认 `assets/server-cert.cer` 存在；版本等于 `android/version.txt`。
+  3. `apksigner verify --print-certs android\dist\slipbook.apk` 核对指纹；确认 `assets/server-cert.cer` 存在；版本等于 `android/version.txt`。
   4. 连接手机：`adb install -r` → 启动 → 按 `features/android.md` 实测原生入口与服务器状态；只连平板时按 S-05 如实标注手机布局「未验证」。
 - **触发**：改了 `web/**` 且该 APK 用于验收时，先按 B 跑 Web 390x844，再跑本项。
 - **哨兵**：S-03、S-05、S-06、S-07、S-08、S-09。
@@ -94,7 +94,7 @@
 - **编辑/表格/焦点改动必跑（先于全量）**：`test/editor_focus_test.dart`、`test/live_markdown_editor_test.dart`、`test/markdown_blocks_test.dart`、`test/edit_history_test.dart`、`test/widget_test.dart`。焦点断言必须同时检查 `FocusNode.hasFocus`、恰好一个 focused `EditableText`、`tester.testTextInput.isVisible == true`；应保持连接的操作还要断言操作后 `TextInput.clearClient` 和 `TextInput.hide` 未出现，不能只看 `hasFocus`。
 - **详情页/预览页勾选类交互改动必跑（先于全量）**：`test/widget_test.dart`（覆盖连续快速勾选多个任务不丢前一次、连续点同一任务可取消，使用带延迟的假仓库模拟保存未落盘）。
 - **构建触发**：Android 手机发布包用 `flutter build apk --release --target-platform android-arm64`，并跑 `scripts/verify.ps1 -BuildApk` 校验只含 arm64 主体程序库（不产出通用包）；模拟器包 `-BuildEmulator` 单独构建 x86_64；Windows 改动跑 `-BuildWindows`；改原生 Kotlin 必须让 release APK 编译通过。
-- **Windows release 打包必跑**：`scripts/build_windows_installer.ps1`（内部调用 `scripts/check_windows_bundle.ps1` 校验 `app.so` 的 Dart 插件注册）并实际启动 `shijian.exe` 冒烟；启动阶段插件降级有 `test/app_startup_test.dart`。
+- **Windows release 打包必跑**：`scripts/build_windows_installer.ps1`（内部调用 `scripts/check_windows_bundle.ps1` 校验 `app.so` 的 Dart 插件注册）并实际启动 `slipbook.exe` 冒烟；启动阶段插件降级有 `test/app_startup_test.dart`。
 - **功能矩阵**：当前每个功能对应的测试文件、未自动化边界和修 bug 流程见 `flutter_app/TESTING.md`。新问题先写失败测试，再修复，再更新本清单哨兵。
 - **哨兵**：S-21、S-22、S-23、S-24、S-25、S-26、S-27、S-36。
 
@@ -154,7 +154,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-34 | 从详情页进入编辑页按正文块锚点恢复位置（纯文字/图文混排/图片异步加载/代码块表格不偏、不从顶部开始，用户手动滚动后不被拉回，拿不到块锚点时旧比例兜底）；详情页可折叠 Markdown 目录默认收起、无标题不显示、长目录可内部滚动、重复标题定位正确、C# 等语言名保留 #、忽略代码块/引用中的 #、点击跳转并收起；详情页/编辑页更多菜单「复制全文」复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；手机编辑页（最短边 `<600`）标题信息胶囊默认收起可切换，输入时隐藏统计栏只留工具栏且工具栏左端有撤销/重做；平板保持原样 | `test/widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、详情页可折叠目录…、详情页长目录…、详情页/编辑页更多菜单一键复制…、复杂 Markdown 全文复制…、详情页纯空白正文复制…）、`test/live_markdown_editor_test.dart`（按正文块锚点定位…、按块锚点恢复图文混排…、按块锚点恢复后用户手动滚动…）、`test/markdown_blocks_test.dart`（extractHeadings…) | Flutter/编辑器 | 2026-12-29 B13/B14/B16，追加 B13 块锚点与 B17/B19 |
 
 | S-35 | 详情页右上角与编辑页/模板编辑页顶部「原文/渲染」切换按钮显示当前状态（原文态显示原文+代码图标，渲染态显示渲染+眼睛图标），不显示下一步动作 | `test/widget_test.dart`（顶部原文/渲染切换按钮显示当前状态，而不是下一步动作） | Flutter/编辑器 | 2026-12-29 反馈（顶部按钮显示动作而非当前状态） |
-| S-36 | Windows 发布包能启动：`data/app.so` 含 Dart 插件注册（`SharedPreferencesWindows`/`FileSelectorWindows`/`registerWith`）；平台插件不可用时启动降级（内存偏好存储 + `%APPDATA%\com.quizbook\shijian` 数据目录），不整屏启动失败 | `flutter_app/scripts/check_windows_bundle.ps1` + 实际启动 `Release\shijian.exe` 冒烟；`flutter test --no-pub test/app_startup_test.dart` | Flutter/Windows/发版 | 2026-12-30 8.7.0 Windows 包 MissingPluginException 启动失败 |
+| S-36 | Windows 发布包能启动：`data/app.so` 含 Dart 插件注册（`SharedPreferencesWindows`/`FileSelectorWindows`/`registerWith`）；平台插件不可用时启动降级（内存偏好存储 + `%APPDATA%\com.slipbook\slipbook` 数据目录），不整屏启动失败 | `flutter_app/scripts/check_windows_bundle.ps1` + 实际启动 `Release\slipbook.exe` 冒烟；`flutter test --no-pub test/app_startup_test.dart` | Flutter/Windows/发版 | 2026-12-30 8.7.0 Windows 包 MissingPluginException 启动失败 |
 | S-37 | 详情预览页点任务勾选框立即生效，保存未落盘时连续快速勾选多个任务不丢前一次、连续点同一任务可取消，最终正文与勾选状态一致 | `test/widget_test.dart`（详情页快速连续勾选多个任务不会丢掉前一次勾选、详情页连续快速点同一任务可以取消勾选） | Flutter/详情预览 | 2026-12-30 预览页连续点击任务勾选状态丢失 |
 
 ## 4. 新问题回写规则（验证中发现的问题必须沉淀）
@@ -169,9 +169,9 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 
 1. **新增/更新哨兵**：在 §3 追加 `S-xx`（只增不删；复发在「历史」补提交号/次数）。修复 bug 的任务，哨兵必须先于或随修复一起进本文件。
 2. **能自动化的就加断言**：优先在 `tests/*.mjs` 或 `verify.mjs` 的 `drive` 配方里补一条检查；只改文档不改测试视为未完成回写。
-3. **新用户路径补配方**：在 `features/<feature>.md` 按 4 段合同（`Sub-features` / `How to get to it (user POV)` / `Driving it with verify-quizbook`（含 `Preconditions:`）/ `Gotchas`）补文件，并在 `features/README.md` 的 Features 列表加一行；给 `verify.mjs drive` 加同名配方。
+3. **新用户路径补配方**：在 `features/<feature>.md` 按 4 段合同（`Sub-features` / `How to get to it (user POV)` / `Driving it with verify-slipbook`（含 `Preconditions:`）/ `Gotchas`）补文件，并在 `features/README.md` 的 Features 列表加一行；给 `verify.mjs drive` 加同名配方。
 4. **同步更新矩阵**：新问题属于某任务类型时，把对应断言/测试写进 §2.2 该类型的必测项，保证下次同类任务自动覆盖。
-5. **提交与登记**：提交说明写明新增/更新的哨兵编号（如 `verify: 新增 S-21 …`）；本机同时用 `node 'D:\Code\Project\vibe\quizbook\.local\worklog\worklog.mjs' issue ...` 登记，修复后带验证命令与结果再 `update ... --action fixed`。
+5. **提交与登记**：提交说明写明新增/更新的哨兵编号（如 `verify: 新增 S-21 …`）；本机同时用 `node 'D:\Code\Project\vibe\slipbook\.local\worklog\worklog.mjs' issue ...` 登记，修复后带验证命令与结果再 `update ... --action fixed`。
 6. **禁止**：只在对话里口头记住不回写；把无法复现的一次性偶发当固定哨兵（标 `watch` 并写清观察条件）。
 
 **回写记录**（追加式）：
@@ -186,7 +186,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 
 ```text
 任务类型：<A–G，可多选>
-已运行：<命令> → <结果>；证据：.local/verify-artifacts/quizbook/<run-id>/artifacts/
+已运行：<命令> → <结果>；证据：.local/verify-artifacts/slipbook/<run-id>/artifacts/
 哨兵：S-xx 通过（依据）；S-yy 未验证（原因）
 未验证：<项>（原因）
 回写：S-xx / features/<name>.md（无则写「无」）

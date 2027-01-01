@@ -1,22 +1,22 @@
-#define MyAppName "拾笺"
+#define MyAppName "SlipBook"
 #define MyAppVersion "8.7.2"
-#define MyAppPublisher "QuizBook"
-#define MyAppExeName "shijian.exe"
+#define MyAppPublisher "SlipBook"
+#define MyAppExeName "slipbook.exe"
 
 [Setup]
-AppId={{B6B0B8D4-6F6A-4C8E-9A5D-7D3A9E2C1F01}
+AppId={{BA4AB293-6248-4A0F-ADD0-863B9344A137}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName=D:\Download\quzibook
+DefaultDirName={localappdata}\Programs\SlipBook
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\dist\8.7.2
-OutputBaseFilename=QuizBook-8.7.2-Windows-Setup
+OutputBaseFilename=SlipBook-8.7.2-Windows-Setup
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}

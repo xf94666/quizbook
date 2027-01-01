@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:shijian/data/models/picked_image.dart';
-import 'package:shijian/features/editor/image_import_page.dart';
+import 'package:slipbook/data/models/picked_image.dart';
+import 'package:slipbook/features/editor/image_import_page.dart';
 
 const _names = ['alpha', 'bravo', 'charlie', 'delta'];
 
@@ -91,7 +91,7 @@ void main() {
   late Directory temp;
 
   setUp(() async {
-    temp = await Directory.systemTemp.createTemp('shijian-import-page-');
+    temp = await Directory.systemTemp.createTemp('slipbook-import-page-');
   });
 
   tearDown(() async {

@@ -1,5 +1,5 @@
 // 桌面端远程服务器桥：本机服务只在回环地址运行。
-// 页面仍然请求本机同源 API；这里把请求转发到配置的远端 QuizBook 服务器。
+// 页面仍然请求本机同源 API；这里把请求转发到配置的远端 SlipBook 服务器。
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';

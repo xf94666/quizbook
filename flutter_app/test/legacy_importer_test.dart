@@ -3,17 +3,17 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/legacy/legacy_importer.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/storage/file_store.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/legacy/legacy_importer.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/repositories/file_repository.dart';
+import 'package:slipbook/data/storage/file_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('读取旧版 ZIP 并导入记录、分类和资料原件', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-import-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-import-');
     final zip = File('${temp.path}/old.zip');
     final payload = {
       'schema': 1,

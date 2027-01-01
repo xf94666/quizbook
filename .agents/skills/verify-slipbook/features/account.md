@@ -15,18 +15,18 @@ Account lets a user open 账号设置 from the 我的 page, enter the login/regi
 - Choose `登录或注册`, then the `注册` mode tab.
 - Fill `账号`, `密码`, `确认密码`, and `邀请码` (when the server requires it), then choose `注册并登录`.
 
-## Driving it with verify-quizbook
+## Driving it with verify-slipbook
 
 Preconditions:
 
 - A fresh run is launched and `doctor --run <id>` passes.
-- The run uses its disposable server with `QUIZBOOK_INVITE=VERIFY123`; the browser is still in local mode (not logged in).
+- The run uses its disposable server with `SLIPBOOK_INVITE=VERIFY123`; the browser is still in local mode (not logged in).
 - Start a new run for this feature; `drive account` expects the local-mode `open-auth` entry.
 
-- **Open account settings.** Choose `我的`, then the account card. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs click '[data-tab="me"]' --run <id>` and `node .agents/skills/verify-quizbook/scripts/verify.mjs click '.me-card[data-act="open-account-settings"]' --run <id>`. The page heading reads `账号设置` and shows `登录或注册`.
-- **Open login/register.** Choose `登录或注册`. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs click '[data-act="open-auth"]' --run <id>`. The page shows `#authName` and `#authPassword`.
-- **Switch to register.** Choose `注册`. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs click '[data-act="auth-mode"][data-mode="register"]' --run <id>`. The form shows `#authPassword2` and `#authInvite`.
-- **Register.** Fill a generated username (`verify` + base36 suffix), password `Verify12345`, the same confirmation, and invite `VERIFY123`, then choose `注册并登录`. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs drive account --run <id>`. The app leaves the auth screen, `localStorage['qb.auth']` contains the user name, and the account name is visible in the app.
+- **Open account settings.** Choose `我的`, then the account card. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs click '[data-tab="me"]' --run <id>` and `node .agents/skills/verify-slipbook/scripts/verify.mjs click '.me-card[data-act="open-account-settings"]' --run <id>`. The page heading reads `账号设置` and shows `登录或注册`.
+- **Open login/register.** Choose `登录或注册`. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs click '[data-act="open-auth"]' --run <id>`. The page shows `#authName` and `#authPassword`.
+- **Switch to register.** Choose `注册`. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs click '[data-act="auth-mode"][data-mode="register"]' --run <id>`. The form shows `#authPassword2` and `#authInvite`.
+- **Register.** Fill a generated username (`verify` + base36 suffix), password `Verify12345`, the same confirmation, and invite `VERIFY123`, then choose `注册并登录`. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs drive account --run <id>`. The app leaves the auth screen, `localStorage['qb.auth']` contains the user name, and the account name is visible in the app.
 - **Capture proof.** The recipe writes `artifacts/account-settings.png`, `artifacts/account-after.png`, `artifacts/account.json`, and `artifacts/account.txt`; `account.json` reports `ok: true` and the generated user name.
 
 ## Gotchas

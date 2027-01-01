@@ -756,7 +756,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     final snippets = [
       for (var i = 0; i < imported.length; i++)
         '![${imported.length > 1 ? '图片 ${i + 1}' : '图片'}]'
-            '(shijian-file://${imported[i].id})',
+            '(slipbook-file://${imported[i].id})',
     ];
     final controller = _sourceMode ? _bodyController : _activeBodyController;
     // 每张图片各占一段，避免连续两行图片被当成同一段落后互相挤掉。

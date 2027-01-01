@@ -148,9 +148,9 @@ class UpdateController extends ChangeNotifier {
 
   static const String _latestCheckKey = 'update.last_check.v1';
   static const String _releaseApi =
-      'https://api.github.com/repos/xf94666/quizbook/releases/latest';
+      'https://api.github.com/repos/xf94666/slipbook/releases/latest';
   static const String fallbackReleasePageUrl =
-      'https://github.com/xf94666/quizbook/releases/latest';
+      'https://github.com/xf94666/slipbook/releases/latest';
 
   final SharedPreferences? _preferences;
   final http.Client _client;
@@ -224,7 +224,7 @@ class UpdateController extends ChangeNotifier {
             Uri.parse(_releaseApi),
             headers: const {
               'Accept': 'application/vnd.github+json',
-              'User-Agent': 'shijian-app',
+              'User-Agent': 'slipbook-app',
             },
           )
           .timeout(const Duration(seconds: 15));
@@ -312,7 +312,7 @@ class UpdateController extends ChangeNotifier {
         : await getDownloadsDirectory() ??
               await getApplicationDocumentsDirectory();
     final directory = Directory(
-      '${root.path}${Platform.pathSeparator}QuizBook',
+      '${root.path}${Platform.pathSeparator}SlipBook',
     );
     if (!await directory.exists()) {
       await directory.create(recursive: true);

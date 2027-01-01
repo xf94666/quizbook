@@ -22,7 +22,7 @@ function cli(args) {
 }
 
 const server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-  env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_HOST: '127.0.0.1', QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
+  env: { ...process.env, SLIPBOOK_DATA: DATA, SLIPBOOK_PORT: String(PORT), SLIPBOOK_HOST: '127.0.0.1', SLIPBOOK_INVITE: 'TEST123', SLIPBOOK_NO_TLS: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let log = '';

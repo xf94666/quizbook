@@ -1,5 +1,5 @@
-# QuizBook 统一入口（Linux 服务器）
-# 假设项目在 /opt/quizbook-test，Node 默认只监听 127.0.0.1:18730。
+# SlipBook 统一入口（Linux 服务器）
+# 假设项目在 /opt/slipbook-test，Node 默认只监听 127.0.0.1:18730。
 #
 # 安装 Caddy（二进制约 40MB，GitHub 慢时可在本机下载后 scp）：
 #   curl -fsSLo caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz
@@ -15,10 +15,10 @@
 }
 
 :443 {
-	tls /opt/quizbook-test/server/certs/server-cert.pem /opt/quizbook-test/server/certs/server-key.pem
+	tls /opt/slipbook-test/server/certs/server-cert.pem /opt/slipbook-test/server/certs/server-key.pem
 
-	redir /quizbook /quizbook/ 308
-	handle_path /quizbook/* {
+	redir /slipbook /slipbook/ 308
+	handle_path /slipbook/* {
 		reverse_proxy 127.0.0.1:18730
 	}
 

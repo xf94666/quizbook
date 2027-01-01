@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 拾笺的语义调色板，浅色与深色各一套。
+/// SlipBook的语义调色板，浅色与深色各一套。
 ///
 /// 页面统一通过 [AppColors] 的同名 token 取色，[AppColors.palette] 由
-/// `ShijianApp` 在构建整棵树之前按当前主题切换，因此切换主题时整棵树
+/// `SlipBookApp` 在构建整棵树之前按当前主题切换，因此切换主题时整棵树
 /// 会随 `setState` 重建，取出的是新的一套色值。
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
@@ -58,7 +58,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color dangerBorder;
   final Color shadow;
 
-  /// 浅色：与 `.local/mockups/shijian-v2/mock.css` 保持一致。
+  /// 浅色：与 `.local/mockups/slipbook-v2/mock.css` 保持一致。
   static const AppPalette light = AppPalette(
     paper: Color(0xFFF6FAFE),
     card: Color(0xFFFFFFFF),

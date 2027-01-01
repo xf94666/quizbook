@@ -222,7 +222,7 @@ class MarkdownEditing {
       RegExp(r'([\\\[\]])'),
       (match) => '\\${match[0]}',
     );
-    insert(controller, '[$label](shijian-entry://$entryId)');
+    insert(controller, '[$label](slipbook-entry://$entryId)');
   }
 
   static void image(TextEditingController controller) {

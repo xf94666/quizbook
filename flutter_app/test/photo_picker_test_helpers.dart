@@ -3,10 +3,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
-import 'package:shijian/core/theme/app_theme.dart';
-import 'package:shijian/data/models/picked_image.dart';
-import 'package:shijian/features/editor/photo_picker_page.dart';
-import 'package:shijian/features/editor/photo_preview_page.dart';
+import 'package:slipbook/core/theme/app_theme.dart';
+import 'package:slipbook/data/models/picked_image.dart';
+import 'package:slipbook/features/editor/photo_picker_page.dart';
+import 'package:slipbook/features/editor/photo_preview_page.dart';
 
 final Map<String, Uint8List> _pngCache = <String, Uint8List>{};
 

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shijian/features/editor/photo_preview_page.dart';
+import 'package:slipbook/features/editor/photo_preview_page.dart';
 
 import 'photo_picker_test_helpers.dart';
 

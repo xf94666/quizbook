@@ -1,17 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shijian/app_scope.dart';
-import 'package:shijian/core/theme/app_theme.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/features/me/me_page.dart';
-import 'package:shijian/features/update/update_page.dart';
-import 'package:shijian/state/draft_store.dart';
-import 'package:shijian/state/entries_controller.dart';
-import 'package:shijian/state/session_controller.dart';
-import 'package:shijian/state/settings_controller.dart';
-import 'package:shijian/state/update_controller.dart';
+import 'package:slipbook/app_scope.dart';
+import 'package:slipbook/core/theme/app_theme.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/features/me/me_page.dart';
+import 'package:slipbook/features/update/update_page.dart';
+import 'package:slipbook/state/draft_store.dart';
+import 'package:slipbook/state/entries_controller.dart';
+import 'package:slipbook/state/session_controller.dart';
+import 'package:slipbook/state/settings_controller.dart';
+import 'package:slipbook/state/update_controller.dart';
 
 class _EmptyRepository implements EntryRepository {
   @override
@@ -115,7 +115,7 @@ Widget _wrap(_TestHarness harness, Widget home) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('关于页的拾笺行直接进检查更新，不再单独放一行检查更新', (tester) async {
+  testWidgets('关于页的SlipBook行直接进检查更新，不再单独放一行检查更新', (tester) async {
     _setPhoneViewport(tester);
     final harness = _TestHarness();
     await harness.init();
@@ -125,11 +125,11 @@ void main() {
     await tester.pump();
     expect(find.text('检查更新'), findsNothing);
     await tester.scrollUntilVisible(
-      find.text('拾笺'),
+      find.text('SlipBook'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('拾笺'));
+    await tester.tap(find.text('SlipBook'));
     await tester.pumpAndSettle();
 
     expect(find.byType(UpdatePage), findsOneWidget);

@@ -1,6 +1,6 @@
 // 影子账号 + 统一登录接入回归：
 // 1) 纯函数：旧本地用户同名冲突 → 影子名加后缀；复用同一映射，不重复加后缀；影子用户无本地密码。
-// 2) 完整链路：独立 auth-center（HTTP）→ QuizBook /auth/exchange 换 token；影子行无密码；
+// 2) 完整链路：独立 auth-center（HTTP）→ SlipBook /auth/exchange 换 token；影子行无密码；
 //    同一 code 重放被拒；set-local-password 后可用「账号 + 本地密码」普通登录。
 // 3) 回归：普通密码账号注册/登录正常；无效（无 sid）token 访问 /auth/me 401。
 // 跑法：node tests/shadow-auth-test.mjs
@@ -84,7 +84,7 @@ try {
   check('再次调用复用同一映射、不重复加后缀',
     r2.localUid === r1.localUid && r2.localName === 'alice_2' && r2.isNew === false, JSON.stringify(r2));
 
-  // ── 2) 完整链路：独立 auth-center + QuizBook ─────────────
+  // ── 2) 完整链路：独立 auth-center + SlipBook ─────────────
   const SA = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-shadow-sa-'));
   const QB = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-shadow-qb-'));
   tmpDirs.push(SA, QB);
@@ -99,12 +99,12 @@ try {
   const qb = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
     env: {
       ...process.env,
-      QUIZBOOK_DATA: QB,
-      QUIZBOOK_PORT: String(QB_PORT),
-      QUIZBOOK_HOST: '127.0.0.1',
-      QUIZBOOK_AUTH_URL: AUTH_BASE,
-      QUIZBOOK_INVITE: 'TEST123',
-      QUIZBOOK_NO_TLS: '1',
+      SLIPBOOK_DATA: QB,
+      SLIPBOOK_PORT: String(QB_PORT),
+      SLIPBOOK_HOST: '127.0.0.1',
+      SLIPBOOK_AUTH_URL: AUTH_BASE,
+      SLIPBOOK_INVITE: 'TEST123',
+      SLIPBOOK_NO_TLS: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -134,13 +134,13 @@ try {
     (code, account_id, app_id, redirect_uri, code_challenge, code_challenge_method, scope,
      device_name, ip, user_agent, created_at, expires_at, used_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(code, authUser.id, 'quizbook', 'quizbook://auth/callback', challenge, 'S256', 'profile',
+    .run(code, authUser.id, 'slipbook', 'slipbook://auth/callback', challenge, 'S256', 'profile',
       '测试设备', '127.0.0.1', 'test-agent', now, new Date(Date.now() + 10 * 60000).toISOString(), null);
 
-  // exchange：授权码换 quizbook 会话 token + 影子账号
+  // exchange：授权码换 slipbook 会话 token + 影子账号
   const ex = await api(BASE, '/api/v1/auth/exchange', {
     method: 'POST',
-    body: { code, code_verifier: verifier, redirect_uri: 'quizbook://auth/callback' },
+    body: { code, code_verifier: verifier, redirect_uri: 'slipbook://auth/callback' },
   });
   check('exchange 200 返回 token 与影子用户',
     ex.status === 200 && ex.json && ex.json.ok && ex.json.token && ex.json.user && ex.json.user.isShadow === true,
@@ -154,10 +154,10 @@ try {
   const me = await api(BASE, '/api/v1/auth/me', { token: shadowToken });
   check('exchange 后 token 可访问 /auth/me', me.status === 200 && me.json && me.json.user, me.text.slice(0, 120));
 
-  // quizbook.db 影子映射 + 影子本地用户无密码
+  // slipbook.db 影子映射 + 影子本地用户无密码
   const qbDb = openDb(QB);
   const shadowRow = qbDb.prepare('SELECT * FROM shadow_accounts WHERE auth_uid = ?').get(authUser.id);
-  check('quizbook.db 影子映射存在', !!shadowRow);
+  check('slipbook.db 影子映射存在', !!shadowRow);
   const shadowLocal = shadowRow && qbDb.prepare('SELECT pass_hash, pass_salt, pin_hash, pin_salt FROM users WHERE id = ?')
     .get(shadowRow.local_uid);
   check('影子本地用户无密码', !!shadowLocal && shadowLocal.pass_hash === null && shadowLocal.pass_salt === null &&
@@ -166,7 +166,7 @@ try {
   // 同一 code 重放必须被拒
   const replay = await api(BASE, '/api/v1/auth/exchange', {
     method: 'POST',
-    body: { code, code_verifier: verifier, redirect_uri: 'quizbook://auth/callback' },
+    body: { code, code_verifier: verifier, redirect_uri: 'slipbook://auth/callback' },
   });
   check('重放同一授权码被拒绝', replay.status !== 200 || !(replay.json && replay.json.ok), replay.text.slice(0, 120));
 

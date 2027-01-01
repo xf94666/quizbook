@@ -16,7 +16,7 @@ void main() {
     expect(
       code,
       contains('android.intent.action.PROCESS_TEXT'),
-      reason: '没有 PROCESS_TEXT 入口，选中文字菜单里就不会出现拾笺',
+      reason: '没有 PROCESS_TEXT 入口，选中文字菜单里就不会出现SlipBook',
     );
     expect(
       code,
@@ -27,14 +27,14 @@ void main() {
 
   test('MainActivity 把 PROCESS_TEXT 文本落盘并绑定 share 通道', () {
     final kt = File(
-      'android/app/src/main/kotlin/com/quizbook/shijian/MainActivity.kt',
+      'android/app/src/main/kotlin/com/slipbook/app/MainActivity.kt',
     );
     expect(kt.existsSync(), isTrue, reason: '找不到 MainActivity.kt');
 
     final code = kt.readAsStringSync();
     expect(code, contains('Intent.ACTION_PROCESS_TEXT'));
     expect(code, contains('Intent.EXTRA_PROCESS_TEXT'));
-    expect(code, contains('shijian/share'));
+    expect(code, contains('slipbook/share'));
     expect(
       code,
       contains('consumePending'),
@@ -47,7 +47,7 @@ void main() {
     expect(main.existsSync(), isTrue);
 
     final code = main.readAsStringSync();
-    expect(code, contains("'shijian/share'"));
+    expect(code, contains("'slipbook/share'"));
     expect(code, contains('consumePending'));
     expect(
       code,

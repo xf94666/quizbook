@@ -31,16 +31,16 @@ function normRole(role) {
 }
 
 function adminCount(db) {
-  return Number(db.prepare(`SELECT COUNT(*) AS n FROM app_members WHERE app_id = 'quizbook' AND role_code = 'admin' AND status = 'active'`).get().n) || 0;
+  return Number(db.prepare(`SELECT COUNT(*) AS n FROM app_members WHERE app_id = 'slipbook' AND role_code = 'admin' AND status = 'active'`).get().n) || 0;
 }
 
-// 兼容旧 QuizBook 管理面板：不含 banks/sync，由 QuizBook 合并。
+// 兼容旧 SlipBook 管理面板：不含 banks/sync，由 SlipBook 合并。
 export function adminOverview(dataDir, ctx, app) {
   const db = openAuthDb(dataDir);
   requireAdmin(ctx, app);
   const rows = db.prepare('SELECT id, name, role, must_change_password, created_at FROM users ORDER BY id').all();
   const users = rows.map((r) => {
-    const member = db.prepare("SELECT role_code FROM app_members WHERE account_id = ? AND app_id = 'quizbook' AND status = 'active'").get(r.id);
+    const member = db.prepare("SELECT role_code FROM app_members WHERE account_id = ? AND app_id = 'slipbook' AND status = 'active'").get(r.id);
     const role = member ? member.role_code : (r.role === ROLE_ADMIN ? ROLE_ADMIN : ROLE_MEMBER);
     return {
       id: r.id,
@@ -65,7 +65,7 @@ export function setUserRole(dataDir, ctx, userId, role, app) {
   const next = normRole(role);
   const target = db.prepare('SELECT id, name, role FROM users WHERE id = ?').get(String(userId || ''));
   if (!target) throw httpError('没有这个账号', 404);
-  const curMember = db.prepare("SELECT role_code FROM app_members WHERE account_id = ? AND app_id = 'quizbook' AND status = 'active'").get(target.id);
+  const curMember = db.prepare("SELECT role_code FROM app_members WHERE account_id = ? AND app_id = 'slipbook' AND status = 'active'").get(target.id);
   const cur = curMember ? curMember.role_code : (target.role === ROLE_ADMIN ? ROLE_ADMIN : ROLE_MEMBER);
   if (cur === next) return { user: { id: target.id, name: target.name, role: next }, changed: false };
   if (target.id === ctx.user.id) throw httpError('不能改自己的角色；先让别人当管理员', 400);
@@ -73,7 +73,7 @@ export function setUserRole(dataDir, ctx, userId, role, app) {
   db.prepare('UPDATE users SET role = ? WHERE id = ?').run(next, target.id);
   db.prepare(`INSERT INTO app_members(account_id, app_id, role_code, status, created_at) VALUES(?,?,?,?,?)
       ON CONFLICT(account_id, app_id) DO UPDATE SET role_code = excluded.role_code, status = 'active'`)
-    .run(target.id, 'quizbook', next, 'active', new Date().toISOString());
+    .run(target.id, 'slipbook', next, 'active', new Date().toISOString());
   return { user: { id: target.id, name: target.name, role: next }, changed: true };
 }
 

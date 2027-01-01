@@ -11,7 +11,7 @@ description: 新需求、新功能、做一个东西、改造、改一下行为�
 - **角色权威**：角色职责、5–10 分钟拆片粒度、递归拆分、监督阈值与止损动作以 `.agents/skills/fast-parallel/SKILL.md` 的「角色模型」为唯一权威；本 Skill 不再重复定义数字，只规定阶段交接。
 - **推进方式**：主代理完成需求分析后交给规划者，由规划者做方案设计、拆解并派发执行子代理；无需用户再手动说“并行”，并行判断按 `fast-parallel`。
 - **阶段顺序**：阶段 0 → 6 顺序推进，前一阶段完成判据满足后再进入下一阶段；小任务可压缩阶段 2–4 的篇幅，但阶段 5 独立测试不可省略。
-- **前置规范**：涉及仓库修改前，先读仓库根目录 `AGENTS.md` 与 `.agents/skills/quizbook-dev/SKILL.md`；通用红线遵循用户级 `dev-change-workflow`。
+- **前置规范**：涉及仓库修改前，先读仓库根目录 `AGENTS.md` 与 `.agents/skills/slipbook-dev/SKILL.md`；通用红线遵循用户级 `dev-change-workflow`。
 - **范围纪律**：不顺手改无关文件；一个任务一个分支/worktree；不提交 keystore、私钥、证书、token、数据、日志、截图或构建产物。
 
 ## 角色分工（速览）
@@ -104,9 +104,9 @@ description: 新需求、新功能、做一个东西、改造、改一下行为�
    - 跑对应的 `tests/*.mjs` 回归用例，记录通过/失败数与退出码；
    - 做真实行为或接口验证：用真实请求/交互走通本次改动路径，不只看测试报告。
 3. **页面验证**：
-   - 先读 `.agents/skills/verify-quizbook/checklists.md` 与受影响 feature 文件：
+   - 先读 `.agents/skills/verify-slipbook/checklists.md` 与受影响 feature 文件：
      - **Flutter 应用（`flutter_app/**`）**：按 `flutter_app/TESTING.md` 运行 `flutter analyze`、`flutter test` 与必要的 `scripts/verify.ps1 -BuildApk/-BuildEmulator/-BuildWindows`。
-     - **旧版 Web/WebView（`web/**`、`server/**`）**：按 `.agents/skills/verify-quizbook/scripts/verify.mjs` 的 `device / start / doctor / drive / shot / cleanup` 流程执行，默认 390x844 手机视口。
+     - **旧版 Web/WebView（`web/**`、`server/**`）**：按 `.agents/skills/verify-slipbook/scripts/verify.mjs` 的 `device / start / doctor / drive / shot / cleanup` 流程执行，默认 390x844 手机视口。
 4. **文档/skill 改动特例**：只改文档或 skill 文件时，页面验证可标“不适用”，但仍需做结构校验（frontmatter、标题层级、链接格式）、路径/命令真实性核实，以及所有相关 Skill、仓库规范与用户级副本的一致性检查。
 5. **回报与复测**：测试者把结果写入自己的运行/报告文件并同时回报规划者和主代理；验收不过退回规划者安排执行子代理修复（不得由测试者改实现代码），修复后测试者重新跑受影响的完整验证并再次回报；不带着失败项进入交付。
 
@@ -134,7 +134,7 @@ description: 新需求、新功能、做一个东西、改造、改一下行为�
 - `matt-tdd`：测试接缝与测试先行思路。
 - `to-tickets`：子任务单的组织形式。
 - `verification-before-completion`：完成前必须有新鲜证据，禁止无依据宣称通过。
-- `verify-quizbook`：仓库专属页面/设备验收流程（Flutter 与旧版 Web 分流）。
+- `verify-slipbook`：仓库专属页面/设备验收流程（Flutter 与旧版 Web 分流）。
 - `create-verification-skill`：沉淀可复用验收技能。
 - `code-review`：交付前自审清单。
 - `troubleshoot`：报错与卡住时的排查定位流程。

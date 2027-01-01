@@ -19,7 +19,7 @@ if (-not (Test-Path -LiteralPath $ReleaseDir)) {
 }
 
 $requiredFiles = @(
-  'shijian.exe',
+  'slipbook.exe',
   'flutter_windows.dll',
   'dartjni.dll',
   'sqlite3.dll',

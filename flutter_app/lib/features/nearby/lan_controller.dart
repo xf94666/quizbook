@@ -76,7 +76,7 @@ class LanController extends ChangeNotifier {
   }) : _store = store ?? PairedPeerStore();
 
   static const int discoveryPort = 45873;
-  static const String appTag = 'shijian-lan-v1';
+  static const String appTag = 'slipbook-lan-v1';
   static const int maxBytes = 2 * 1024 * 1024 * 1024;
 
   final String deviceId;
@@ -308,9 +308,9 @@ class LanController extends ChangeNotifier {
         final response = await request.close();
         final text = await utf8.decoder.bind(response).join();
         final decoded = jsonDecode(text);
-        if (decoded is! Map) throw const FormatException('对方不是拾笺');
+        if (decoded is! Map) throw const FormatException('对方不是SlipBook');
         final id = '${decoded['id'] ?? ''}';
-        if (id.isEmpty) throw const FormatException('对方不是拾笺');
+        if (id.isEmpty) throw const FormatException('对方不是SlipBook');
         final peer = LanPeer(
           id: id,
           name: '${decoded['name'] ?? '未命名设备'}',

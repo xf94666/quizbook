@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/features/nearby/lan_controller.dart';
-import 'package:shijian/features/nearby/paired_peer_store.dart';
-import 'package:shijian/state/inbox_controller.dart';
+import 'package:slipbook/features/nearby/lan_controller.dart';
+import 'package:slipbook/features/nearby/paired_peer_store.dart';
+import 'package:slipbook/state/inbox_controller.dart';
 
 class _MemoryStorage implements PairingStorage {
   final Map<String, String> data = {};
@@ -37,7 +37,7 @@ Future<Map<String, dynamic>> postJson(
 
 void main() {
   test('局域网接收连接、报价校验和文件落盘', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-lan-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-lan-');
     final inbox = InboxController(root: temp);
     final lan = LanController(
       deviceId: 'device-b',
@@ -88,8 +88,8 @@ void main() {
   });
 
   test('配对过一次后重连不再弹确认框', () async {
-    final tempA = await Directory.systemTemp.createTemp('shijian-lan-a-');
-    final tempB = await Directory.systemTemp.createTemp('shijian-lan-b-');
+    final tempA = await Directory.systemTemp.createTemp('slipbook-lan-a-');
+    final tempB = await Directory.systemTemp.createTemp('slipbook-lan-b-');
     addTearDown(() => tempA.delete(recursive: true));
     addTearDown(() => tempB.delete(recursive: true));
 
@@ -151,7 +151,7 @@ void main() {
   });
 
   test('配对码是设备级持久，不随页面重建而变', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-lan-code-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-lan-code-');
     addTearDown(() => temp.delete(recursive: true));
 
     final storage = _MemoryStorage();

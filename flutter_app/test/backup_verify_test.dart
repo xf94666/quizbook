@@ -4,24 +4,24 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/data/backup/auto_backup.dart';
-import 'package:shijian/data/backup/data_exporter.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/legacy/legacy_importer.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/models/entry_template.dart';
-import 'package:shijian/data/models/library_file.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/repositories/template_repository.dart';
-import 'package:shijian/data/storage/file_store.dart';
-import 'package:shijian/state/templates_controller.dart';
+import 'package:slipbook/data/backup/auto_backup.dart';
+import 'package:slipbook/data/backup/data_exporter.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/legacy/legacy_importer.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/models/entry_template.dart';
+import 'package:slipbook/data/models/library_file.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/repositories/file_repository.dart';
+import 'package:slipbook/data/repositories/template_repository.dart';
+import 'package:slipbook/data/storage/file_store.dart';
+import 'package:slipbook/state/templates_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('导出带 manifest 且导入逐项校验通过', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-verify-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-verify-');
     final store = FileStore(root: temp);
     final stored = await store.writeBytes(
       'f1_资料.txt',
@@ -112,7 +112,7 @@ void main() {
   });
 
   test('缺少原件的资料会被明确记录为失败项', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-missing-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-missing-');
     final store = FileStore(root: temp);
     final now = DateTime(2026, 12, 26, 10);
     final file = LibraryFile(
@@ -156,7 +156,7 @@ void main() {
   });
 
   test('manifest 校验和不一致时导入会拒绝', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-corrupt-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-corrupt-');
     final payload = {
       'schema': 1,
       'exportedAt': '2026-12-26T10:00:00.000Z',
@@ -208,7 +208,7 @@ void main() {
   });
 
   test('自动备份写出带校验的 ZIP', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-auto-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-auto-');
     final backupDir = Directory('${temp.path}/backups');
     final now = DateTime(2026, 12, 26, 10);
     final result = await AutoBackupService.run(
@@ -244,7 +244,7 @@ void main() {
   });
 
   test('自动备份成功后只保留最新 1 份，旧的自动清理', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-auto-keep-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-auto-keep-');
     final backupDir = Directory('${temp.path}/backups');
     await backupDir.create(recursive: true);
     final older = File('${backupDir.path}/auto-20261220-100000.zip');

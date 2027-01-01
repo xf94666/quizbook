@@ -130,7 +130,7 @@ function bearer(req) {
 }
 
 function requestApp(req, body) {
-  return String((body && body.app) || req.headers['x-auth-app'] || 'quizbook');
+  return String((body && body.app) || req.headers['x-auth-app'] || 'slipbook');
 }
 
 export async function createAuthServer({ dataDir, host = '127.0.0.1', port = 0 } = {}) {
@@ -230,19 +230,19 @@ export async function createAuthServer({ dataDir, host = '127.0.0.1', port = 0 }
         }
       }
 
-      // verify：QuizBook 每次请求调用；无效/被撤销/禁用 401。
+      // verify：SlipBook 每次请求调用；无效/被撤销/禁用 401。
       if (pathname === '/api/v1/verify' && req.method === 'POST') {
         let body = {};
         try { body = JSON.parse(await readBody(req)) || {}; } catch (e) { return sendJson(res, 400, { ok: false, error: 'bad json' }); }
-        const app = String(body.app || 'quizbook');
+        const app = String(body.app || 'slipbook');
         const ctx = resolveAuth(dataDir, body.token, app);
         if (!ctx) return sendJson(res, 401, { ok: false, error: '请先登录' });
         return sendJson(res, 200, { ok: true, user: publicUser(db, ctx.user, app) });
       }
 
       // ---- 以下需要 Bearer token ----
-      // 已登录接口一律以 token 自身携带的 app 为准（auth 应用 token 与 quizbook 应用 token 都可用），
-      // 不再套用默认 app=quizbook，否则账号中心前端用 app='auth' 登录后访问 /auth/me、会话、管理接口都会 401。
+      // 已登录接口一律以 token 自身携带的 app 为准（auth 应用 token 与 slipbook 应用 token 都可用），
+      // 不再套用默认 app=slipbook，否则账号中心前端用 app='auth' 登录后访问 /auth/me、会话、管理接口都会 401。
       const token = bearer(req);
       const ctx = token ? resolveAuth(dataDir, token, null) : null;
       if (!ctx) return sendJson(res, 401, { ok: false, error: '请先登录' });
@@ -507,7 +507,7 @@ function serveStatic(req, res, pathname) {
 async function main() {
   const port = Number(process.env.AUTH_PORT || 18731);
   const host = String(process.env.AUTH_HOST || '127.0.0.1');
-  const dataDir = process.env.AUTH_DATA || process.env.QUIZBOOK_DATA || path.join(ROOT, 'data');
+  const dataDir = process.env.AUTH_DATA || process.env.SLIPBOOK_DATA || path.join(ROOT, 'data');
   const { url } = await createAuthServer({ dataDir, host, port });
   console.log(`Auth center: ${url}`);
   console.log(`  data: ${dataDir}`);

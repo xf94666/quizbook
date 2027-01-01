@@ -1,4 +1,4 @@
-package com.quizbook.doctester;
+package com.slipbook.doctester;
 
 import android.app.Activity;
 import android.net.Uri;
@@ -13,7 +13,7 @@ import java.util.Date;
 
 /**
  * 假的外部应用：模拟 WPS 那种「读入 → 改内容 → 整体写回原文件」的行为。
- * 用来在模拟器里验证 QuizBook 的 content:// 通路和「改完回 App 自动同步」。
+ * 用来在模拟器里验证 SlipBook 的 content:// 通路和「改完回 App 自动同步」。
  */
 public class TestActivity extends Activity {
 

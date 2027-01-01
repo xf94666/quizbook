@@ -1,4 +1,4 @@
-# 拾笺 Flutter 测试与验收方法
+# SlipBook Flutter 测试与验收方法
 
 这份文档是 `flutter_app` 的统一测试入口：记录当前功能、对应的自动化检查、焦点/键盘类问题的专门验证方法，以及发布前的固定命令。改代码前先看「按改动选测试」，修完 bug 按「修 bug 流程」先补回归测试再提交。
 
@@ -76,12 +76,12 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 | 条目关联资料 | 编辑页多选关联、详情页打开全部关联、导入导出保留 | `entry_linked_files_test.dart` | |
 | 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片/内部文档链接不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态不显示标记字符、按对应样式留空行高度并可点回编辑；连续空行/空格行逐个保留一行高度不折叠、原文不变，详情预览与编辑页规则一致；纯空白行原样保留；空任务块文字区可点进编辑；编辑页顶栏模式切换/保存为图标按钮（tooltip/Semantics/原文态选中底） | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_view_test.dart`、`markdown_tools_all_test.dart`、`markdown_editing_test.dart`、`editor_focus_test.dart`、`widget_test.dart` | 含输入连接回归；#25/#26 |
 | 编辑页滚动与手机布局 | 从预览滑到中间进编辑按正文块锚点恢复位置（纯文字/图文混排/图片异步加载/代码块表格不偏，用户手动滚动后不被拉回，旧比例兜底）；手机（最短边 `<600`）头部标题胶囊默认收起可展开、输入时隐藏统计栏只留工具栏并带撤销/重做；平板保持统计栏常驻 | `live_markdown_editor_test.dart`、`widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、按正文块锚点定位…、按块锚点恢复图文混排…、原文预览进入编辑…） | B13/B14/B16 |
-| 详情页目录、内部链接与复制全文 | 目录不再放正文顶部：无标题不显示、原文模式隐藏、手机顶栏目录按钮打开右侧抽屉（长目录抽屉内独立滚动、跳转后关闭、中段可重开）、宽屏 ≥900 常驻右侧栏；详情页/编辑页更多菜单一键复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；工具栏「插入文档」选择页搜索/分类筛选/排除当前条目，插入 `shijian-entry://<id>`，详情与编辑渲染态点击跳转并返回，失效目标提示 | `markdown_blocks_test.dart`（extractHeadings）、`markdown_editing_test.dart`、`widget_test.dart` | 覆盖 #24/#25、B17/B19 |
+| 详情页目录、内部链接与复制全文 | 目录不再放正文顶部：无标题不显示、原文模式隐藏、手机顶栏目录按钮打开右侧抽屉（长目录抽屉内独立滚动、跳转后关闭、中段可重开）、宽屏 ≥900 常驻右侧栏；详情页/编辑页更多菜单一键复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；工具栏「插入文档」选择页搜索/分类筛选/排除当前条目，插入 `slipbook-entry://<id>`，详情与编辑渲染态点击跳转并返回，失效目标提示 | `markdown_blocks_test.dart`（extractHeadings）、`markdown_editing_test.dart`、`widget_test.dart` | 覆盖 #24/#25、B17/B19 |
 | 编辑焦点/键盘 | 回车换行、切换块、表格增删行列、单元格内输入换行后焦点和键盘保持；即时渲染 Ctrl+A 切原文并全选整篇 | `editor_focus_test.dart`、`live_markdown_editor_test.dart`、`widget_test.dart` | 必测三层断言见 §3 |
 | 表格编辑 | 任意行列选择/插入/删除、删最后列移除整表、对齐、横向滚动、部分选择 | `markdown_blocks_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart` | 覆盖行号选中不取消选择 |
 | 撤销/重做 | 连续输入合并、结构操作独立成步、redo 截断、编辑页/表格/字数行按钮 | `edit_history_test.dart`、`widget_test.dart`、`live_markdown_editor_test.dart` | 含整表删除后撤销恢复 |
 | Markdown 编辑命令 | 加粗/斜体/列表/标题/代码块/链接/内部文档链接/表格等生成的 Markdown 都可解析；内部链接标题方括号转义 | `markdown_editing_test.dart`、`markdown_tools_all_test.dart`、`markdown_blocks_test.dart` | #25 |
-| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标；详情页多个分离任务块勾选后可取消且不误改其他项；预览页连续快速点多个任务不丢前一次、连续点同一任务可取消（保存未落盘时也即时生效）；顶部原文/渲染切换按钮显示当前状态；`shijian-entry://` 内部链接走 `onOpenEntry` 回调而不是外部浏览器，未知/缺失目标提示 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | #25；详情页任务勾选与顶部状态见 `widget_test.dart`（S-37） |
+| Markdown 渲染 | 标题、强调、删除线、代码块、引用、列表、任务、表格、图片占位、单换行、窄屏表格不溢出；传 `onToggleTask` 时勾选框可点并回调下标，不传时保持只读图标；详情页多个分离任务块勾选后可取消且不误改其他项；预览页连续快速点多个任务不丢前一次、连续点同一任务可取消（保存未落盘时也即时生效）；顶部原文/渲染切换按钮显示当前状态；`slipbook-entry://` 内部链接走 `onOpenEntry` 回调而不是外部浏览器，未知/缺失目标提示 | `markdown_rendering_all_test.dart`、`markdown_view_test.dart`、`widget_test.dart` | #25；详情页任务勾选与顶部状态见 `widget_test.dart`（S-37） |
 | 日历概览 | 按天统计与列表；按分类/标签筛选（本月统计与当天列表同步过滤） | `widget_test.dart`（日历概览可按分类筛选） | 2026-12-27 新增 |
 | 导出/导入 | manifest 校验、逐项校验、失败项、旧版 ZIP 导入、往返不重复 | `backup_verify_test.dart`、`data_exporter_test.dart`、`legacy_importer_test.dart` | 文件系统用临时目录 |
 | 自动备份 | 写出带校验 ZIP、本地列表读取、保留份数 | `backup_verify_test.dart` | 安卓公共目录/卸载保留属于真机边界，见 §5 |
@@ -96,17 +96,17 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 
 这些需要 Android 运行时或外部服务器，宿主测试不能假装覆盖：
 
-- **Android 公共「下载/拾笺备份」写入、卸载后保留、MediaStore 列表**：`MainActivity.kt` 已通过 release 编译；在模拟器/真机上用 `adb install -r dist/...apk` 安装后，执行一次「立即备份」，再用 `adb shell ls /sdcard/Download/拾笺备份/` 与「备份记录」页面核对。不要用单元测试的临时目录结果声称真实公共目录通过。
+- **Android 公共「下载/SlipBook备份」写入、卸载后保留、MediaStore 列表**：`MainActivity.kt` 已通过 release 编译；在模拟器/真机上用 `adb install -r dist/...apk` 安装后，执行一次「立即备份」，再用 `adb shell ls /sdcard/Download/SlipBook备份/` 与「备份记录」页面核对。不要用单元测试的临时目录结果声称真实公共目录通过。
 - **Android 分享接收 / 系统打开文件**：需要真实 `Intent` 或 `adb shell am start` 触发，当前未进入全自动回归。
 - **OEM 输入法键盘行为**：`TestTextInput` 能验证 Flutter 输入连接是否被 `clearClient/hide` 断开（本轮焦点 bug 的根因），但不同厂商键盘动画仍需模拟器/真机确认一次。
 - **真实账号登录**：按 `README.md` 的账号联调章节启动本机临时服务器后运行 `integration_test/login_smoke_test.dart`；临时账号不要写入仓库。
-- **真机/模拟器安装包**：手机用 `dist/8.7.2/QuizBook-8.7.2-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
-- **真机安装弹「允许安装」**：小米/HyperOS 上 `adb install -r` 若停下等确认，是 `adb_install_need_confirm=1`，跟「USB 调试」开关无关；判定和处理见 `docs/command-failure-playbook.md` §3.4。装完用 `adb shell dumpsys package com.quizbook.shijian | grep installerPackageName` 确认是 `null`（adb 装的）而不是文件管理器装的。
+- **真机/模拟器安装包**：手机用 `dist/8.7.2/SlipBook-8.7.2-Android-arm64.apk`，标准 Windows 模拟器用 `...-Android-x86_64.apk`；两者不能混用。安装统一走 `pwsh -NoProfile -File scripts/install_android.ps1`（自动定位 adb、检查 `adb_install_need_confirm`、校验 `installerPackageName=null`、启动并查崩溃），不要用文件管理器点 APK。
+- **真机安装弹「允许安装」**：小米/HyperOS 上 `adb install -r` 若停下等确认，是 `adb_install_need_confirm=1`，跟「USB 调试」开关无关；判定和处理见 `docs/command-failure-playbook.md` §3.4。装完用 `adb shell dumpsys package com.slipbook.app | grep installerPackageName` 确认是 `null`（adb 装的）而不是文件管理器装的。
 
 ## 6. 修 Bug 的固定流程（避免反复出现）
 
 1. 先在对应测试文件写一个会失败的用例，断言用户能观察到的结果（如文本、焦点、`testTextInput.isVisible`、日志里无 `clearClient/hide`）。
 2. 只改根因；能在模型层回归的补 `test()`，只能在页面发生的补 `testWidgets()`。
 3. 先跑目标文件，再跑 `scripts/verify.ps1` 全量门禁。
-4. 把这类问题按 `.agents/skills/verify-quizbook/checklists.md` §4 的规则写回哨兵和本矩阵；新页面流程补到 `flutter_app/TESTING.md` 与本文件的矩阵。
+4. 把这类问题按 `.agents/skills/verify-slipbook/checklists.md` §4 的规则写回哨兵和本矩阵；新页面流程补到 `flutter_app/TESTING.md` 与本文件的矩阵。
 5. 涉及 Android 发布产物时跑 `scripts/verify.ps1 -BuildApk`，把新的 arm64 APK 放到固定 `dist/` 目录后再交付。

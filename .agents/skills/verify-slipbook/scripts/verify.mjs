@@ -1,5 +1,5 @@
-// verify-quizbook helper: launch an isolated QuizBook instance, drive real UI flows, and capture proof.
-// Usage: node .agents/skills/verify-quizbook/scripts/verify.mjs <start|doctor|drive|text|shot|click|eval|cleanup> [options]
+// verify-slipbook helper: launch an isolated SlipBook instance, drive real UI flows, and capture proof.
+// Usage: node .agents/skills/verify-slipbook/scripts/verify.mjs <start|doctor|drive|text|shot|click|eval|cleanup> [options]
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..', '..', '..');
-const BASE_DIR = path.join(ROOT, '.local', 'verify-artifacts', 'quizbook');
+const BASE_DIR = path.join(ROOT, '.local', 'verify-artifacts', 'slipbook');
 const LATEST = path.join(BASE_DIR, 'latest.json');
 const DEFAULT_PORT = 18740;
 const DEFAULT_CDP_PORT = 19440;
@@ -85,7 +85,7 @@ function parseViewport(value) {
 function locateAdb(explicit) {
   const candidates = [];
   if (explicit) candidates.push(String(explicit));
-  if (process.env.QUIZBOOK_ADB) candidates.push(process.env.QUIZBOOK_ADB);
+  if (process.env.SLIPBOOK_ADB) candidates.push(process.env.SLIPBOOK_ADB);
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
   if (sdk) candidates.push(path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'));
   candidates.push(process.platform === 'win32' ? 'adb.exe' : 'adb');
@@ -161,7 +161,7 @@ function inspectAndroidDevice(options = {}) {
   const physicalKind = Math.min(physicalWidthDp, physicalHeightDp) < 600 ? 'phone' : 'tablet';
   const effectiveWidthDp = currentSize && currentDensity ? Math.round(currentSize.width / (currentDensity / 160)) : physicalWidthDp;
   const effectiveHeightDp = currentSize && currentDensity ? Math.round(currentSize.height / (currentDensity / 160)) : physicalHeightDp;
-  const packageDump = shell('dumpsys package com.quizbook.local');
+  const packageDump = shell('dumpsys package com.slipbook.app');
   const versionName = /versionName=([^\s]+)/.exec(packageDump)?.[1] || null;
   const versionCode = /versionCode=(\d+)/.exec(packageDump)?.[1] || null;
   return {
@@ -269,8 +269,8 @@ async function waitServerReady(appUrl, timeoutMs = 12000) {
       const r = await fetch(appUrl + 'api/v1/auth/status');
       const html = await fetch(appUrl);
       const text = await html.text();
-      if (r.ok && text.includes('资料与记录')) return true;
-      last = 'status=' + r.status + ' hasTitle=' + text.includes('资料与记录');
+      if (r.ok && text.includes('SlipBook')) return true;
+      last = 'status=' + r.status + ' hasTitle=' + text.includes('SlipBook');
     } catch (e) { last = e.message; }
     await sleep(150);
   }
@@ -381,7 +381,7 @@ async function withPage(state, fn, options = {}) {
   await applyViewport(send, state);
   if (!options.skipReady) {
     const ready = await waitFor(`!!document.querySelector('#view .top')`, 12000);
-    if (!ready) throw new Error('page did not reach QuizBook view');
+    if (!ready) throw new Error('page did not reach SlipBook view');
     await sleep(200);
   }
   try {
@@ -406,7 +406,7 @@ async function start() {
   if (fs.existsSync(p.statePath)) throw new Error('run already exists: ' + runId + '; choose a new --run');
   const port = Number(args.port || DEFAULT_PORT);
   const cdpPort = Number(args.cdp || args['cdp-port'] || DEFAULT_CDP_PORT);
-  const chrome = path.resolve(String(args.chrome || process.env.QUIZBOOK_VERIFY_CHROME || DEFAULT_CHROME));
+  const chrome = path.resolve(String(args.chrome || process.env.SLIPBOOK_VERIFY_CHROME || DEFAULT_CHROME));
   const viewport = parseViewport(args.viewport);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid --port');
   if (!Number.isInteger(cdpPort) || cdpPort < 1 || cdpPort > 65535 || cdpPort === port) throw new Error('invalid --cdp-port');
@@ -427,11 +427,11 @@ async function start() {
     cwd: ROOT,
     env: {
       ...process.env,
-      QUIZBOOK_DATA: p.dataDir,
-      QUIZBOOK_PORT: String(port),
-      QUIZBOOK_HOST: '127.0.0.1',
-      QUIZBOOK_INVITE: INVITE,
-      QUIZBOOK_NO_TLS: '1',
+      SLIPBOOK_DATA: p.dataDir,
+      SLIPBOOK_PORT: String(port),
+      SLIPBOOK_HOST: '127.0.0.1',
+      SLIPBOOK_INVITE: INVITE,
+      SLIPBOOK_NO_TLS: '1',
     },
     detached: true,
     stdio: ['ignore', serverOut, serverOut],
@@ -467,7 +467,7 @@ async function start() {
     await findPageTarget(state);
     await withPage(state, async (page) => {
       const ok = await page.waitFor(`!!document.querySelector('#view .top')`, 12000);
-      if (!ok) throw new Error('QuizBook page did not become usable');
+      if (!ok) throw new Error('SlipBook page did not become usable');
     });
     writeJson(p.statePath, state);
     writeJson(LATEST, { runId });
@@ -504,7 +504,7 @@ async function doctor() {
     const r = await fetch(state.appUrl + 'api/v1/auth/status');
     apiOk = r.ok;
     const html = await (await fetch(state.appUrl)).text();
-    htmlOk = html.includes('资料与记录') && html.includes('js/app.js');
+    htmlOk = html.includes('SlipBook') && html.includes('js/app.js');
   } catch (e) {}
   printCheck(results, 'server status endpoint ready', apiOk);
   printCheck(results, 'app HTML served', htmlOk);
@@ -524,7 +524,7 @@ async function doctor() {
       })`);
       pageInfo = info;
       const vp = state.viewport || DEFAULT_VIEWPORT;
-      printCheck(results, 'page reached QuizBook UI', info.hasView && info.title.includes('资料与记录'), info.title);
+      printCheck(results, 'page reached SlipBook UI', info.hasView && info.title.includes('SlipBook'), info.title);
       printCheck(results, 'page URL matches run', String(info.url || '').startsWith(state.appUrl), info.url);
       printCheck(results, 'viewport matches target', info.innerWidth === vp.width && info.innerHeight === vp.height,
         `actual=${info.innerWidth}x${info.innerHeight}@${info.dpr} target=${vp.width}x${vp.height}@${vp.dpr}`);
@@ -778,7 +778,7 @@ async function main() {
   if (command === 'cleanup') return cleanup();
   if (command === 'device') return deviceInfo();
   if (['text', 'shot', 'click', 'eval'].includes(command)) return genericPageAction();
-  console.log('Usage: node .agents/skills/verify-quizbook/scripts/verify.mjs <start|doctor|drive|device|text|shot|click|eval|cleanup> [options]');
+  console.log('Usage: node .agents/skills/verify-slipbook/scripts/verify.mjs <start|doctor|drive|device|text|shot|click|eval|cleanup> [options]');
   console.log('  start [--run <id>] [--port 18740] [--cdp-port 19440] [--viewport phone|desktop|WIDTHxHEIGHT] [--chrome <path>]');
   console.log('  doctor [--run <id>]');
   console.log('  drive server|files|records|account [--run <id>]');

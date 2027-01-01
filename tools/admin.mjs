@@ -6,14 +6,14 @@
 //   node tools/admin.mjs create-admin <账号> <初始密码>   （首次登录必须改密）
 //   node tools/admin.mjs invite-required on|off
 //   node tools/admin.mjs invite-code <新码>
-// 可选：--data <数据目录>，默认 data/ 或 QUIZBOOK_DATA
+// 可选：--data <数据目录>，默认 data/ 或 SLIPBOOK_DATA
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openAuthDb, authDbPath } from '../auth-center/lib/db.js';
 import { createAdminAccount, getInviteConfig, setInviteConfig, setRoleByName } from '../auth-center/lib/auth.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-let dataDir = process.env.QUIZBOOK_DATA ? path.resolve(process.env.QUIZBOOK_DATA) : path.join(ROOT, 'data');
+let dataDir = process.env.SLIPBOOK_DATA ? path.resolve(process.env.SLIPBOOK_DATA) : path.join(ROOT, 'data');
 const rest = [];
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {

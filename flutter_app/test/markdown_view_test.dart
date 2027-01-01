@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shijian/features/editor/markdown_blocks.dart';
-import 'package:shijian/widgets/markdown_view.dart';
+import 'package:slipbook/features/editor/markdown_blocks.dart';
+import 'package:slipbook/widgets/markdown_view.dart';
 
 void main() {
   testWidgets('Markdown 渲染保留单个换行', (tester) async {
@@ -31,7 +31,7 @@ void main() {
     late Directory temp;
     late File file;
     await tester.runAsync(() async {
-      temp = await Directory.systemTemp.createTemp('shijian-image-');
+      temp = await Directory.systemTemp.createTemp('slipbook-image-');
       file = File('${temp.path}/a.png');
       await file.writeAsBytes(
         base64Decode(
@@ -53,7 +53,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: MarkdownView(
-              data: '![示例](shijian-file://file-1)',
+              data: '![示例](slipbook-file://file-1)',
               selectable: false,
               resolveLocalImage: (id) async => id == 'file-1' ? file : null,
             ),
@@ -73,7 +73,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: MarkdownView(
-            data: '![示例](shijian-file://file-1)',
+            data: '![示例](slipbook-file://file-1)',
             selectable: false,
             resolveLocalImage: (_) async => null,
           ),
@@ -91,8 +91,8 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: MarkdownView(
-            data: '![图片 1](shijian-file://file-1)\n'
-                '![图片 2](shijian-file://file-2)',
+            data: '![图片 1](slipbook-file://file-1)\n'
+                '![图片 2](slipbook-file://file-2)',
             selectable: false,
             resolveLocalImage: (_) async => null,
           ),
@@ -198,12 +198,12 @@ void main() {
 
   group('separateImageLines 让相邻图片各自成段', () {
     test('两张相邻图片之间补空行', () {
-      const source = '开头\n![图片 1](shijian-file://a.png)\n'
-          '![图片 2](shijian-file://b.png)\n结尾';
+      const source = '开头\n![图片 1](slipbook-file://a.png)\n'
+          '![图片 2](slipbook-file://b.png)\n结尾';
       expect(
         separateImageLines(source),
-        '开头\n![图片 1](shijian-file://a.png)\n\n'
-        '![图片 2](shijian-file://b.png)\n结尾',
+        '开头\n![图片 1](slipbook-file://a.png)\n\n'
+        '![图片 2](slipbook-file://b.png)\n结尾',
       );
     });
 

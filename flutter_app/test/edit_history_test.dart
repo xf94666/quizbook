@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/features/editor/edit_history.dart';
+import 'package:slipbook/features/editor/edit_history.dart';
 
 TextEditingValue value(String text) =>
     TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));

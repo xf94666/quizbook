@@ -103,11 +103,11 @@ function inviteRow(db) {
   return db.prepare('SELECT code, required FROM invites WHERE id = ?').get(INVITE_ID);
 }
 
-// 首次启动依次用 QUIZBOOK_INVITE、旧版 data/invite.txt、随机码播种。
+// 首次启动依次用 SLIPBOOK_INVITE、旧版 data/invite.txt、随机码播种。
 function ensureInvite(dataDir, db) {
   const row = inviteRow(db);
   if (row) return row;
-  let code = String(process.env.QUIZBOOK_INVITE || '').trim();
+  let code = String(process.env.SLIPBOOK_INVITE || '').trim();
   if (!code) {
     ensureData(dataDir);
     try { code = fs.readFileSync(invitePath(dataDir), 'utf8').trim(); } catch (e) {}
@@ -156,13 +156,13 @@ export function accountStatus(dataDir) {
   };
 }
 
-// 取账号在某应用下的角色：app='auth' 返回全局角色；否则查 app_members，兜底 users.role（quizbook）。
+// 取账号在某应用下的角色：app='auth' 返回全局角色；否则查 app_members，兜底 users.role（slipbook）。
 export function appRoleFor(db, row, app) {
   if (app === 'auth') return row.global_role === 'admin' ? 'admin' : 'user';
   const m = db.prepare('SELECT role_code FROM app_members WHERE account_id = ? AND app_id = ? AND status = ?')
-    .get(row.id, app || 'quizbook', 'active');
+    .get(row.id, app || 'slipbook', 'active');
   if (m) return m.role_code;
-  if ((app || 'quizbook') === 'quizbook') return row.role === 'admin' ? 'admin' : 'member';
+  if ((app || 'slipbook') === 'slipbook') return row.role === 'admin' ? 'admin' : 'member';
   return 'member';
 }
 
@@ -212,8 +212,8 @@ export function register(dataDir, body = {}) {
     .run(id, GROUP_ID, name, lower, salt, hashSecret(password, salt), null, null,
       'member', 'user', 0, 1, 0, now);
   db.prepare('INSERT INTO app_members(account_id, app_id, role_code, status, created_at) VALUES(?,?,?,?,?)')
-    .run(id, 'quizbook', 'member', 'active', now);
-  const app = String(body.app || 'quizbook');
+    .run(id, 'slipbook', 'member', 'active', now);
+  const app = String(body.app || 'slipbook');
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   // issueToken === false：仅建账号，不创建设备会话、不签发 token（账号中心页面注册即此模式）。
   if (body.issueToken === false) {
@@ -227,7 +227,7 @@ export function register(dataDir, body = {}) {
 export function login(dataDir, body = {}, meta = {}) {
   const name = String(body.name || '').trim();
   const password = String(body.password != null ? body.password : body.pin || '');
-  const app = String(body.app || 'quizbook');
+  const app = String(body.app || 'slipbook');
   const db = openAuthDb(dataDir);
   const row = db.prepare('SELECT * FROM users WHERE name_lower = ?').get(name.toLowerCase());
   let ok = false;
@@ -326,7 +326,7 @@ export function changePassword(dataDir, user, body = {}) {
   db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ?, pin_salt = NULL, pin_hash = NULL, must_change_password = 0 WHERE id = ?')
     .run(salt, hashSecret(newPw, salt), row.id);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(row.id);
-  return { user: publicUser(db, fresh, body.app || 'quizbook') };
+  return { user: publicUser(db, fresh, body.app || 'slipbook') };
 }
 
 // 影子账号在已登录态下直接设置本地密码：不校验旧密码，重置 pin 与强制改密标记。
@@ -339,7 +339,7 @@ export function setPassword(dataDir, user, body = {}) {
   db.prepare('UPDATE users SET pass_salt = ?, pass_hash = ?, pin_salt = NULL, pin_hash = NULL, must_change_password = 0 WHERE id = ?')
     .run(salt, hashSecret(newPw, salt), row.id);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(row.id);
-  return { user: publicUser(db, fresh, body.app || 'quizbook') };
+  return { user: publicUser(db, fresh, body.app || 'slipbook') };
 }
 
 export function changeName(dataDir, user, body = {}) {
@@ -361,7 +361,7 @@ export function changeName(dataDir, user, body = {}) {
   }
   db.prepare('UPDATE users SET name = ?, name_lower = ? WHERE id = ?').run(name, lower, row.id);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(row.id);
-  return { user: publicUser(db, fresh, body.app || 'quizbook') };
+  return { user: publicUser(db, fresh, body.app || 'slipbook') };
 }
 
 // CLI 用：直接建一个初始密码的管理员账号，第一次登录必须改密。
@@ -387,11 +387,11 @@ export function createAdminAccount(dataDir, name, password) {
     .run(id, GROUP_ID, n, lower, salt, hashSecret(pw, salt), null, null,
       'admin', 'admin', 0, 1, 1, now);
   db.prepare('INSERT INTO app_members(account_id, app_id, role_code, status, created_at) VALUES(?,?,?,?,?)')
-    .run(id, 'quizbook', 'admin', 'active', now);
+    .run(id, 'slipbook', 'admin', 'active', now);
   return { id, name: n, role: 'admin', mustChangePassword: true };
 }
 
-// CLI 用：按账号名设 quizbook 应用角色，同时同步 users.role 与 app_members；找不到抛错。
+// CLI 用：按账号名设 slipbook 应用角色，同时同步 users.role 与 app_members；找不到抛错。
 export function setRoleByName(dataDir, name, role) {
   const r = String(role || '').trim().toLowerCase();
   if (r !== 'admin' && r !== 'member') {
@@ -404,7 +404,7 @@ export function setRoleByName(dataDir, name, role) {
     .run(r, r === 'admin' ? 'admin' : row.global_role, row.id);
   db.prepare(`INSERT INTO app_members(account_id, app_id, role_code, status, created_at) VALUES(?,?,?,?,?)
       ON CONFLICT(account_id, app_id) DO UPDATE SET role_code = excluded.role_code, status = 'active'`)
-    .run(row.id, 'quizbook', r, 'active', new Date().toISOString());
+    .run(row.id, 'slipbook', r, 'active', new Date().toISOString());
   return { id: row.id, role: r };
 }
 
@@ -450,7 +450,7 @@ export function revokeSession(db, sid) {
 export function isAdminForApp(db, row, app) {
   if (row.global_role === 'admin') return true;
   const m = db.prepare('SELECT role_code FROM app_members WHERE account_id = ? AND app_id = ? AND status = ?')
-    .get(row.id, app || 'quizbook', 'active');
+    .get(row.id, app || 'slipbook', 'active');
   return !!(m && m.role_code === 'admin');
 }
 

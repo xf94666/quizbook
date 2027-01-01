@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  用 adb 覆盖安装拾笺 Android 包（统一安装入口，避免走文件管理器弹出确认页）。
+  用 adb 覆盖安装SlipBook Android 包（统一安装入口，避免走文件管理器弹出确认页）。
 
 .DESCRIPTION
   做四件事：
@@ -16,7 +16,7 @@
   pwsh -NoProfile -File scripts/install_android.ps1
 
 .EXAMPLE
-  pwsh -NoProfile -File scripts/install_android.ps1 -Apk dist/8.3.3/QuizBook-8.3.3-Android-arm64.apk -Serial 6b12428
+  pwsh -NoProfile -File scripts/install_android.ps1 -Apk dist/8.3.3/SlipBook-8.3.3-Android-arm64.apk -Serial 6b12428
 #>
 param(
   [string]$Apk,
@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 
-$Package = 'com.quizbook.shijian'
+$Package = 'com.slipbook.app'
 $Activity = "$Package/.MainActivity"
 
 function Resolve-Adb {
@@ -51,7 +51,7 @@ function Resolve-Adb {
 if (-not $Apk) {
   $version = (Select-String -Path 'pubspec.yaml' -Pattern '^version:\s*(\S+)' | Select-Object -First 1).Matches.Groups[1].Value
   $version = ($version -split '\+')[0]
-  $Apk = Join-Path $root "dist/$version/QuizBook-$version-Android-arm64.apk"
+  $Apk = Join-Path $root "dist/$version/SlipBook-$version-Android-arm64.apk"
 }
 if (-not (Test-Path -LiteralPath $Apk)) { throw "APK 不存在：$Apk" }
 $apkPath = (Resolve-Path -LiteralPath $Apk).Path
@@ -112,7 +112,7 @@ if (-not $NoLaunch) {
   Start-Sleep -Seconds 3
   $focus = (& $adb @deviceArgs shell dumpsys window | Select-String 'mCurrentFocus' | Select-Object -First 1).ToString()
   Write-Host "前台：$($focus.Trim())"
-  $fatal = @(& $adb @deviceArgs logcat -d | Select-String -Pattern 'FATAL EXCEPTION|ANR in com.quizbook')
+  $fatal = @(& $adb @deviceArgs logcat -d | Select-String -Pattern 'FATAL EXCEPTION|ANR in com.slipbook')
   if ($fatal.Count -gt 0) {
     $fatal | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
     throw "启动后发现 $($fatal.Count) 条 FATAL/ANR 记录。"

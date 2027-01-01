@@ -1,10 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/data/models/library_file.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/storage/file_store.dart';
-import 'package:shijian/state/files_controller.dart';
+import 'package:slipbook/data/models/library_file.dart';
+import 'package:slipbook/data/repositories/file_repository.dart';
+import 'package:slipbook/data/storage/file_store.dart';
+import 'package:slipbook/state/files_controller.dart';
 
 class _MemoryFileRepository implements FileRepository {
   final Map<String, LibraryFile> files = {};
@@ -30,7 +30,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('资料控制器按 id 找到本机原件，缺失时返回 null', () async {
-    final temp = await Directory.systemTemp.createTemp('shijian-files-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-files-');
     addTearDown(() => temp.delete(recursive: true));
     final repository = _MemoryFileRepository();
     final store = FileStore(root: temp);

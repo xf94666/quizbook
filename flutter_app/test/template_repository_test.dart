@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/models/entry_template.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/template_repository.dart';
-import 'package:shijian/state/templates_controller.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/models/entry_template.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/repositories/template_repository.dart';
+import 'package:slipbook/state/templates_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,8 +55,8 @@ void main() {
   test('v5 旧数据库升级到 v6 保留旧数据并新增模板表', () async {
     sqfliteFfiInit();
     sqflite.databaseFactory = databaseFactoryFfi;
-    final temp = await Directory.systemTemp.createTemp('shijian-v5-');
-    final path = '${temp.path}/shijian.db';
+    final temp = await Directory.systemTemp.createTemp('slipbook-v5-');
+    final path = '${temp.path}/slipbook.db';
     final old = await sqflite.openDatabase(
       path,
       options: sqflite.OpenDatabaseOptions(

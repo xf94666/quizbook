@@ -1,8 +1,8 @@
-# 拾笺需求、遗留问题与历史归档（唯一总览）
+# SlipBook需求、遗留问题与历史归档（唯一总览）
 
 > 更新时间：2026-12-31（8.7.2 发布：P1 体验优化、阅读字号仅作用正文、自动备份只保留最新 1 份）
 > 代码基线：`v8.7.2`（`8.7.2+80702`；在 8.7.1 基础上完成 #20/#21/#22/#28/#29/#30 与字号/备份调整）
-> 本文是拾笺需求、遗留问题、历史实现与方案摘要的**唯一状态源**。原分散的反馈分析、详情、批次验收、旧方案调研文档已压缩归并到本文并从 `docs/` 删除（原文与旧截图可在合并前的 Git 历史中查看）；`docs/command-failure-playbook.md` 是执行命令/构建前必读的操作手册，独立保留。
+> 本文是SlipBook需求、遗留问题、历史实现与方案摘要的**唯一状态源**。原分散的反馈分析、详情、批次验收、旧方案调研文档已压缩归并到本文并从 `docs/` 删除（原文与旧截图可在合并前的 Git 历史中查看）；`docs/command-failure-playbook.md` 是执行命令/构建前必读的操作手册，独立保留。
 
 状态图例：✅ 已合并/发布 ｜ 🧪 已完成待合并（代码与自动化测试在分支）｜ 🚧 部分完成 ｜ ⬜ 未开始 ｜ ➖ 作废/不做
 优先级：**P0** = 高频/数据正确且改动小、当天可验收；**P1** = 明确要做的体验/功能改进（1–2 天）；**P2** = 架构改造、跨端协议/迁移或需求未定。
@@ -46,8 +46,8 @@
 | 版本 / 范围 | 包含项 | 验证 |
 | --- | --- | --- | --- |
 | 8.7.2+80702（tag `v8.7.2`） | **P1 体验优化**：#28 编辑页渲染/原文切换保留滚动位置；#29 编辑页目录（手机抽屉/宽屏常驻栏，点击跳转）；#30 底部工具栏常驻模式切换，手机去掉重做；#21 详情页/编辑页「添加资料」入口与空正文资料提示；#20 运行日志最新在上；#22 备份说明区分公共/私有目录。**阅读字号**：标准 100% / 大号 115% / 特大 130% 只缩放详情页和编辑页正文区。**备份**：自动备份无论周期只保留最新 1 份，写入/校验成功后才清理旧备份 | analyze 0；Flutter 测试 214 通过 5 跳过；模拟器实测字号只作用于正文、连续备份只剩最新 1 份；发布前构建 Android arm64 APK/Windows 安装包并按发版清单核对 |
-| 8.7.1+80701（PR #58，tag `v8.7.1`） | **Windows 启动崩溃修复**（8.7.0 包 `app.so` 缺 Dart 插件注册 → `MissingPluginException`；启动阶段插件不可用降级为内存偏好存储 + `%APPDATA%\com.quizbook\shijian` 数据目录兜底；打包脚本新增 `check_windows_bundle.ps1` 校验注册符号，S-36）；**详情页连续勾选任务丢失修复**（乐观更新 + 排队保存，连点不丢前一次、重复点可取消，S-37） | 见上表；8.7.0 崩溃时曾先退回 8.6.0 可用版本，用户数据未受影响 |
-| 8.7.0+80700（PR #55/#57） | #19 关于版本行直接进检查更新、「在浏览器查看」常驻（无最新结果时回退 `releases/latest`）；#23 列表/详情/编辑三点菜单统一；#24 目录改手机右侧抽屉 + 宽屏右侧常驻栏；#25 工具栏「插入文档」选本机文档并插 `shijian-entry://` 内部链接；#26 编辑页原文/渲染切换与保存改图标优先（保留 tooltip/Semantics/选中态/强调色）；B22 首版 Windows 最小窗口 900×600 + 顶部菜单栏（文件/编辑/视图/帮助）；清理旧 WebView 与旧前端/脚本 | analyze 0；Flutter 测试 199 通过 5 跳过；服务端 13 项通过；Android 13 x86_64 模拟器真实点验 #19/#23–#26；旧 WebView 清理后服务端回归全过 |
+| 8.7.1+80701（PR #58，tag `v8.7.1`） | **Windows 启动崩溃修复**（8.7.0 包 `app.so` 缺 Dart 插件注册 → `MissingPluginException`；启动阶段插件不可用降级为内存偏好存储 + `%APPDATA%\com.slipbook\slipbook` 数据目录兜底；打包脚本新增 `check_windows_bundle.ps1` 校验注册符号，S-36）；**详情页连续勾选任务丢失修复**（乐观更新 + 排队保存，连点不丢前一次、重复点可取消，S-37） | 见上表；8.7.0 崩溃时曾先退回 8.6.0 可用版本，用户数据未受影响 |
+| 8.7.0+80700（PR #55/#57） | #19 关于版本行直接进检查更新、「在浏览器查看」常驻（无最新结果时回退 `releases/latest`）；#23 列表/详情/编辑三点菜单统一；#24 目录改手机右侧抽屉 + 宽屏右侧常驻栏；#25 工具栏「插入文档」选本机文档并插 `slipbook-entry://` 内部链接；#26 编辑页原文/渲染切换与保存改图标优先（保留 tooltip/Semantics/选中态/强调色）；B22 首版 Windows 最小窗口 900×600 + 顶部菜单栏（文件/编辑/视图/帮助）；清理旧 WebView 与旧前端/脚本 | analyze 0；Flutter 测试 199 通过 5 跳过；服务端 13 项通过；Android 13 x86_64 模拟器真实点验 #19/#23–#26；旧 WebView 清理后服务端回归全过 |
 | 8.6.0 覆盖重发 | B7 选图逐张「原图」（默认压缩）；B8 微信式大图预览/角标选择；B10 阅读字号标准/大/特大；B12 表格块直接编辑 Markdown 源码；B15 行距调小（正文 16/1.6）；B20 传送保留编辑历史与原始更新时间；B21 手机详情页标题置顶 + 标签 chip、未选不占空位；B22 基础宽屏；B23 Windows 拖拽导入 + `.md` 建普通条目/其他格式资料 +「更多 → 在其他应用打开」；B24 日历纯圆形相对颜色热力图（无数字/嵌套块） | analyze 0；Flutter 测试 188 通过 5 跳过；服务端 9 项、UI 6 项回归通过；Windows release/安装包/zip 构建成功；真机点验欠（见复验表）。注：8.6.0 为**同版本号覆盖重发**，旧 8.6.0 包（PR #53）不含 B23 等，也不会收到应用内更新提示，需手动重下当前 Release 覆盖安装 |
 | 8.6.0（PR #53）及 8.5.1（PR #52） | B13 预览进编辑按正文块锚点恢复滚动位置（图文混排不按整页比例硬换算）；B17 详情页可折叠目录；B18 选图刷新、权限/错误兜底、系统文件选择器入口；B19 详情/编辑一键复制全文；B11 预览/编辑空格、空行、标记块规则一致（8.5.1）；B14 手机输入时隐藏统计栏、撤销/重做进工具栏；B16 手机编辑页头部默认收起可展开 | 自动化通过；analyze 0；已合并发布；真机边界见复验表 |
 | 8.5.0（PR #50） | B5 图片压缩/原图全局开关（默认压缩，长边 >1600 才缩放）；B6 批量导入顺序确认、拖动排序、单张删除；B9 自动备份周期 1/3/6/12/24 小时；#13 外部选中文字导入（`ACTION_PROCESS_TEXT`）与剪贴板导入；#18 局域网配对记忆（`paired_peers` + HMAC）、扫描请求/单播应答、多网卡广播、手动 IP/本机地址 | 自动化与构建通过；真机/双设备复验欠 |
@@ -75,26 +75,26 @@
 - 目录与模式切换按钮现状（8.7.2 已改）：详情页保留目录抽屉/右栏；编辑页也接入 `extractHeadings` 与目录抽屉/右栏，点击标题可跳转；编辑页底部工具栏常驻，手机端保留「撤销」并把原「重做」位置换成渲染/原文切换（桌面有快捷键/统计栏可重做），正文有标题时显示目录入口。
 - 阅读字号（8.7.2）：标准 100% / 大号 115% / 特大 130% 三档只缩放详情页、编辑页的正文区（原文 TextField 与渲染块），顶栏、标题、标签、工具栏不缩放；已修复 `MarkdownBody` 因 MediaQuery 重建导致任务复选框索引跳变的问题。
 - B11 的口径：编辑/预览一致靠块切分与渲染规则对齐，必须保留 Markdown 原文的空格、连续空行和标记块（纯空白行不归一成空串），不靠修改原文隐藏差异。剩余 B3 差异属嵌套混合列表边界与标题重复。
-- 内部链接：`[文字](shijian-entry://<entryId>)` 跳条目详情，`[文字](shijian-file://<fileId>)` / `![说明](shijian-file://<fileId>)` 打开资料或嵌入图片；#25 新增 `EntryLinkPickerPage`（搜索标题/正文/分类/标签 + 分类筛选 + 排除当前条目）和工具栏「插入文档」，未改数据库、未迁移旧数据、不携带目标条目随分享包发送。
-- §4 设计要点（未实施）：`entries.linked_file_ids` 列保留为遗留字段但不 `DROP COLUMN`；启动/加载后做幂等迁移——跳过 `file_<id>` 资料条目，把非空的 file id 在正文末尾追加 `引用资料：` + `- [名称](shijian-file://<id>)`（缺失文件也保留文字引用），清空该列，迁移不改 `updatedAt`/不写历史；新写入一律 `[]`；导出继续按旧格式输出 `[]` 兼容旧版，旧 ZIP/备份导入时把 `linkedFileIds` 转成正文引用；同步指纹去掉 `files` 字段并升 `version: 3→4`（一次性变化）。待确认：引用统一追加到末尾是否可接受；用稳定 ID 的 Markdown 链接还是 `[[标题]]` 写法；是否需要「返回上一来源」；删除被引用项是否提示。
+- 内部链接：`[文字](slipbook-entry://<entryId>)` 跳条目详情，`[文字](slipbook-file://<fileId>)` / `![说明](slipbook-file://<fileId>)` 打开资料或嵌入图片；#25 新增 `EntryLinkPickerPage`（搜索标题/正文/分类/标签 + 分类筛选 + 排除当前条目）和工具栏「插入文档」，未改数据库、未迁移旧数据、不携带目标条目随分享包发送。
+- §4 设计要点（未实施）：`entries.linked_file_ids` 列保留为遗留字段但不 `DROP COLUMN`；启动/加载后做幂等迁移——跳过 `file_<id>` 资料条目，把非空的 file id 在正文末尾追加 `引用资料：` + `- [名称](slipbook-file://<id>)`（缺失文件也保留文字引用），清空该列，迁移不改 `updatedAt`/不写历史；新写入一律 `[]`；导出继续按旧格式输出 `[]` 兼容旧版，旧 ZIP/备份导入时把 `linkedFileIds` 转成正文引用；同步指纹去掉 `files` 字段并升 `version: 3→4`（一次性变化）。待确认：引用统一追加到末尾是否可接受；用稳定 ID 的 Markdown 链接还是 `[[标题]]` 写法；是否需要「返回上一来源」；删除被引用项是否提示。
 - 历史踩坑：release 构建不要带 `--no-pub`；若 `GeneratedPluginRegistrant` 被 dev 依赖 `integration_test` 污染，release 不会自动重建，会启动闪退（`ClassNotFoundException`/`FindClass`），需重新生成只含 release 插件的注册文件。
 
 ### 数据、备份与分享
 
 - 数据库表：`entries / categories / tags / templates / files`；条目字段含 `id/title/body/category/tags/linkedFileIds/createdAt/updatedAt/history/pinned/trashedAt`。`linkedFileIds` 仍在用（旧导入/导出/分享/同步指纹）；不存在独立关联资料中间表。
 - 资料附件入口现状（8.7.1，`#21`）：`importDocumentsDetailed` 按扩展名分流——`.md/.markdown` 读成普通条目（body=Markdown，linkedFileIds=[]），其他格式复制原件进资料库并建 `file_<id>` 资料条目（body 空、linkedFileIds=[file.id]）；编辑器 `_buildHeader` 的「关联资料」胶囊在手机默认收起（`_headerCollapsed ?? isPhone`），需点标题右侧箭头展开；详情页只在 `linkedFileIds` 非空时显示「关联资料 N 篇」和打开按钮，空态只有「添加分类 / 添加标签」，没有「添加资料」；`FilesController.open()` 调 `OpenFilex.open` 交给系统外部应用（手机可选 WPS）。改法见 `#21`：补显眼「添加资料」入口、把所选资料挂到当前 Markdown 条目、空正文资料条目给提示；不解析 Word/PDF 正文、不改库结构。
-- 备份：Android 10+ 用 `MediaStore.Downloads` 写公共 `Download/拾笺备份/`，每次写入成功后只保留最新 1 份 `auto-*.zip`（`AutoBackupService.keepCount = 1`，Kotlin 侧 `backupKeepCount = 1`；写入/校验失败不删旧备份）；先写应用私有目录 zip 再尝试发布公共目录，失败时 `publicPath=null` 回退私有目录，界面列表也随之回退；#22 已按 `backup.location` 区分公共/私有目录说明。
-- 条目分享包 `EntrySharePayload`（`.shijian-entry` JSON）已保留 `history` 与原始 `updatedAt`（B20），但不带源条目 id、不带附件，`toEntry()` 每次生成新的 `shared_<uuid>`——这是同一篇重复分享会产生重复条目的直接根因；#27 的共享文档须改为稳定 `docId` + 接收端映射复用。
-- 旧 WebView 版（`com.quizbook.local`）已在 8.7.0 清理删除；历史过渡方案是用旧版「我的 → 导出全部数据」生成 ZIP（`data.json` + `docs/`，不含 token），新版按旧 id 去重导入；旧临时版发布要求包名/签名不变、`versionCode` 递增、Release 带 `quizbook.apk`。该链路仅作历史参考，不再维护旧版构建。
+- 备份：Android 10+ 用 `MediaStore.Downloads` 写公共 `Download/SlipBook备份/`，每次写入成功后只保留最新 1 份 `auto-*.zip`（`AutoBackupService.keepCount = 1`，Kotlin 侧 `backupKeepCount = 1`；写入/校验失败不删旧备份）；先写应用私有目录 zip 再尝试发布公共目录，失败时 `publicPath=null` 回退私有目录，界面列表也随之回退；#22 已按 `backup.location` 区分公共/私有目录说明。
+- 条目分享包 `EntrySharePayload`（`.slipbook-entry` JSON）已保留 `history` 与原始 `updatedAt`（B20），但不带源条目 id、不带附件，`toEntry()` 每次生成新的 `shared_<uuid>`——这是同一篇重复分享会产生重复条目的直接根因；#27 的共享文档须改为稳定 `docId` + 接收端映射复用。
+- 旧 WebView 版已在 8.7.0 清理删除；历史过渡方案是用旧版「我的 → 导出全部数据」生成 ZIP（`data.json` + `docs/`，不含 token），新版按旧 id 去重导入。该链路仅作历史参考，不再维护旧版构建。
 
 ### 局域网与多设备同步
 
-- 现有「附近设备」：同局域网 UDP 45873 发现（`appTag = shijian-lan-v1`）+ 本机 HTTP 临时端口 `/info` `/connect` `/offer` `/upload`，把收到文件放进 inbox 待导入，是一次性文件投送，不是数据库同步；`LanController` 仅在打开「附近设备」页时 `start()`，离开页面即停止。配对：设备级配对码 + 首次确认后下发 secret 存 SharedPreferences，重连用 HMAC-SHA256 免确认。`session.syncHash` 只是全库排序后 SHA-256 指针展示，不能当增量同步协议。
+- 现有「附近设备」：同局域网 UDP 45873 发现（`appTag = slipbook-lan-v1`）+ 本机 HTTP 临时端口 `/info` `/connect` `/offer` `/upload`，把收到文件放进 inbox 待导入，是一次性文件投送，不是数据库同步；`LanController` 仅在打开「附近设备」页时 `start()`，离开页面即停止。配对：设备级配对码 + 首次确认后下发 secret 存 SharedPreferences，重连用 HMAC-SHA256 免确认。`session.syncHash` 只是全库排序后 SHA-256 指针展示，不能当增量同步协议。
 - 多设备同步调研结论：Wi-Fi Direct 不推荐做跨平台主方案（Android↔Windows 不可靠、iOS 不支持）；偶尔传输用 LocalSend 或现有「附近设备」（同一 Wi-Fi/手机热点），首次搬迁 20MB 用 USB 最快；App 内跨网络自动同步首选 **WebDAV**（坚果云，备选 InfiniCLOUD），每篇笔记一个文件 + 附件按哈希分开存放，按 `updated_at` 与上次同步版本判断上传/下载/冲突副本，不建服务器；Syncthing/微力同步只能同步普通文件夹，应用私有目录读不到；免费云数据库不是首选；不要同步整个 SQLite 文件；修改时间以笔记 `updated_at` 为准；冲突至少留副本；坚果云免费版约 30 分钟 600 次请求，需批量列目录、只传变化。
 
 ### 局域网共享文档（#27）方案摘要
 
-- **需求**：把一篇或多篇条目放进「共享文档」集合，同一 Wi-Fi/热点内的其他拾笺设备自动发现；再次分享是幂等更新/覆盖，不新增重复条目；同步前比较版本与内容指纹，像 Git 一样标出哪些文档/内容不同；冲突不静默丢数据；附件按需同步；沿用现有配对，不引入服务器/账号/云同步/Wi-Fi Direct/Git 库。
+- **需求**：把一篇或多篇条目放进「共享文档」集合，同一 Wi-Fi/热点内的其他SlipBook设备自动发现；再次分享是幂等更新/覆盖，不新增重复条目；同步前比较版本与内容指纹，像 Git 一样标出哪些文档/内容不同；冲突不静默丢数据；附件按需同步；沿用现有配对，不引入服务器/账号/云同步/Wi-Fi Direct/Git 库。
 - **层级**：整体 **P2**（跨端协议 + 新表/迁移 + 冲突处理 + 双机联调）；基础档（单向发布 → 自动发现 → 指纹对比 → 原地更新/覆盖、不重复）可作 P2 基础档先做，仍不按 P1 承诺；双向编辑/三方合并/行级 diff/多共享源属 P2 深度档。
 - **比较模型**：`docId = 共享空间 id + 共享端设备 id + 源条目 id`，创建后稳定不变，接收端用它唯一映射并复用原条目；`contentHash = SHA-256(规范化 title/body/category/排序 tags/pinned/附件列表)`，不含 `updatedAt/history/本地 id`；`revision` 共享空间级单调递增；`baseHash` 为上次成功同步的指纹且保留正文快照供三方比较与回退。三方比较：本机无/远端有 = 远端新增；三者一致 = 相同（跳过/不刷新 `updatedAt`）；`local==base` 且 `remote!=base` = 远端更新（可原地覆盖并更新基线）；`local!=base` 且 `remote==base` = 仅本地有修改（不自动改本地）；两边都改且不同 = 冲突（展示 diff 人工选择：用共享版覆盖但先存快照 / 保留本地并另存共享版为冲突副本 / 两边都留）；共享端墓碑移除 = 不直接物理删除，确认后移回收站或解除映射。附件按 SHA-256 去重，同内容但不同 `docId` 只提示不自动删。
 - **协议与存储**：复用现有 LAN 发现/HTTP/配对，新增 `GET /shared/v1/manifest?spaceId=`（清单元数据，不含正文）、`GET /shared/v1/doc?spaceId=&docId=`、`GET /shared/v1/blob?spaceId=&hash=`，鉴权沿用 `/connect` 会话 token，只允许已配对会话；基础档采用 pull 拉取。推荐共享条目复用 `entries` 表承载，新增 `shared_spaces`（space_id/name/owner_device_id/owner_name/role/enabled/last_revision/last_seen_at/auto_update）与 `shared_doc_links`（space_id+doc_id 主键、local_entry_id 唯一、base_hash、base_snapshot、remote_hash、local_hash、synced_at、status、remote_deleted），附件记录 sha256 → files 映射并重写 `linkedFileIds`。同步写入用事务：临时文件 → 校验长度/哈希 → 更新数据库 → 记基线。
@@ -105,14 +105,14 @@
 
 ### 桌面端与 Windows 打包
 
-- B22 首版（8.7.0）：`win32_window.cpp` 处理 `WM_GETMINMAXINFO` 按 DPI 把最小拖拽尺寸限制为 900×600 逻辑像素；`app_shell.dart` 在宽屏（≥900 且桌面平台）左侧栏上方加 36px 顶部菜单栏（文件：新建条目 Ctrl+N、导入文件；编辑：查找 Ctrl+F；视图：条目/日历/我的 Ctrl+1/2/3、阅读字号标准 100%/大号 115%/特大 130%；帮助：检查更新、运行日志、关于拾笺），沿用 A1 配色。深度项（双栏/三栏、窗口位置大小记忆、右键菜单、完整键盘导航/快捷键自定义等）未做。
-- Windows 启动崩溃（8.7.0 → 8.7.1）：根因是打包后的 `app.so` 缺少 Dart 插件注册，启动即抛 `MissingPluginException`（`shared_preferences`）；修复为启动阶段插件不可用时降级为内存偏好存储，并用 `%APPDATA%\com.quizbook\shijian` 兜底数据目录，同时打包脚本增加 `check_windows_bundle.ps1` 静态校验注册符号并纳入哨兵 S-36。原则：局部插件/小组件失败应降级，不应拖垮整个应用启动。
+- B22 首版（8.7.0）：`win32_window.cpp` 处理 `WM_GETMINMAXINFO` 按 DPI 把最小拖拽尺寸限制为 900×600 逻辑像素；`app_shell.dart` 在宽屏（≥900 且桌面平台）左侧栏上方加 36px 顶部菜单栏（文件：新建条目 Ctrl+N、导入文件；编辑：查找 Ctrl+F；视图：条目/日历/我的 Ctrl+1/2/3、阅读字号标准 100%/大号 115%/特大 130%；帮助：检查更新、运行日志、关于SlipBook），沿用 A1 配色。深度项（双栏/三栏、窗口位置大小记忆、右键菜单、完整键盘导航/快捷键自定义等）未做。
+- Windows 启动崩溃（8.7.0 → 8.7.1）：根因是打包后的 `app.so` 缺少 Dart 插件注册，启动即抛 `MissingPluginException`（`shared_preferences`）；修复为启动阶段插件不可用时降级为内存偏好存储，并用 `%APPDATA%\com.slipbook\slipbook` 兜底数据目录，同时打包脚本增加 `check_windows_bundle.ps1` 静态校验注册符号并纳入哨兵 S-36。原则：局部插件/小组件失败应降级，不应拖垮整个应用启动。
 
 ### 工程流程与验证约定（摘要）
 
-- 2026-12-19 曾对仓库 Skill 工作流做过一次审计：统一了 `fast-parallel`、`agent-progress-monitor`、`quizbook-dev`、`.local/dev-local.md` 的触发词/进度字段口径（同一规则单一权威，仓库与用户级同名副本逐字节一致），新增 `troubleshoot` 与 `feature-delivery` 两个流程 Skill，结构校验 58/58 通过；旧审计原文已归并到本节。
+- 2026-12-19 曾对仓库 Skill 工作流做过一次审计：统一了 `fast-parallel`、`agent-progress-monitor`、`slipbook-dev`、`.local/dev-local.md` 的触发词/进度字段口径（同一规则单一权威，仓库与用户级同名副本逐字节一致），新增 `troubleshoot` 与 `feature-delivery` 两个流程 Skill，结构校验 58/58 通过；旧审计原文已归并到本节。
 - 现行约定：报 bug/异常先按 `troubleshoot` 只读取证定位根因；新需求按 `feature-delivery` 需求分析→方案/拆片→实现→验收→交付；改代码/测试时同一分支同一提交同步更新本总览对应状态行，纯分析只更新状态与方案摘要、不把待做标成 ✅；合并后把 🧪 改 ✅ 并移入「已完成归档」；发现冲突以 `origin/main` 代码、PR 和最新验证为准并当场修正本表。当前没有 CI 自动校验，靠收尾清单执行。
-- 验证口径：Flutter 改动跑 `flutter analyze --no-pub`（0 issues）与相关 `flutter test --no-pub`；服务端保留的 13 个 `tests/*-test.mjs` 按改动范围回归；Android 发版必须用原始 keystore 构建并核对指纹/版本/仅 arm64；Windows 打包跑 `check_windows_bundle.ps1` 并真实启动主界面；界面验收优先真机，模拟器仅作辅助证据并写明设备类型，未验证项必须明说。发版/合并需用户明确授权；PR/Release 说明只写简短「新增功能/优化」清单，不写本机路径或个人敏感信息。详细必测矩阵与哨兵见 `.agents/skills/verify-quizbook/checklists.md`。
+- 验证口径：Flutter 改动跑 `flutter analyze --no-pub`（0 issues）与相关 `flutter test --no-pub`；服务端保留的 13 个 `tests/*-test.mjs` 按改动范围回归；Android 发版必须用原始 keystore 构建并核对指纹/版本/仅 arm64；Windows 打包跑 `check_windows_bundle.ps1` 并真实启动主界面；界面验收优先真机，模拟器仅作辅助证据并写明设备类型，未验证项必须明说。发版/合并需用户明确授权；PR/Release 说明只写简短「新增功能/优化」清单，不写本机路径或个人敏感信息。详细必测矩阵与哨兵见 `.agents/skills/verify-slipbook/checklists.md`。
 
 ## 旧文档归并对照
 
@@ -140,4 +140,4 @@
 - **下一步 / 验证**：写剩余动作，或已跑过的验证证据（自动化/真机）；未验证必须明说。
 - **同一分支、同一提交/PR**：改代码/测试完成时同步改本表，不单独开 `docs` 分支；纯分析任务只更新本文件对应状态行与方案摘要，不把待做标成完成。
 - **合并后**：把 `🧪` 改为 `✅`，补版本/PR，并把不再需要跟进的项移入「已完成归档」。
-- **收尾检查**：`AGENTS.md` 与 `.agents/skills/verify-quizbook/checklists.md` 已写入本规则；改动涉及反馈项但未改本文，不算完成。当前没有 CI 自动校验，凭收尾清单执行。
+- **收尾检查**：`AGENTS.md` 与 `.agents/skills/verify-slipbook/checklists.md` 已写入本规则；改动涉及反馈项但未改本文，不算完成。当前没有 CI 自动校验，凭收尾清单执行。

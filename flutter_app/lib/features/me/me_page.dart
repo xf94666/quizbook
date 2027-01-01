@@ -405,7 +405,7 @@ class MePage extends StatelessWidget {
                       children: [
                         _InfoRow(
                           icon: Icons.auto_stories_outlined,
-                          title: '拾笺',
+                          title: 'SlipBook',
                           value: updates.hasUpdate
                               ? '${updates.currentVersion} · 有新版本'
                               : updates.currentVersion,
@@ -440,7 +440,7 @@ class MePage extends StatelessWidget {
                     const SizedBox(height: 26),
                     Center(
                       child: Text(
-                        '拾笺 · 把资料、记录和想法放在一条时间轴上',
+                        'SlipBook · 把资料、记录和想法放在一条时间轴上',
                         style: TextStyle(fontSize: 11, color: AppColors.muted),
                         textAlign: TextAlign.center,
                       ),

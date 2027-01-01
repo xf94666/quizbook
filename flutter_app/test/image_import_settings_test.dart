@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shijian/data/storage/image_processor.dart';
-import 'package:shijian/state/settings_controller.dart';
+import 'package:slipbook/data/storage/image_processor.dart';
+import 'package:slipbook/state/settings_controller.dart';
 
 /// B5 图片导入画质的设置项：默认压缩、切换后跨启动保留。
 void main() {

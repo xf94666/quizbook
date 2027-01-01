@@ -15,7 +15,7 @@ import { signToken, TOKEN_TTL } from '../auth-center/lib/auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-oauth-'));
-process.env.QUIZBOOK_INVITE = 'TEST123';
+process.env.SLIPBOOK_INVITE = 'TEST123';
 
 const checks = [];
 function check(name, ok, extra = '') {
@@ -45,7 +45,7 @@ function decodePayload(token) {
 function pkceVerifier() { return crypto.randomBytes(32).toString('base64url'); }
 function pkceChallenge(v) { return crypto.createHash('sha256').update(v).digest('base64url'); }
 
-const REDIRECT = 'quizbook://auth/callback';
+const REDIRECT = 'slipbook://auth/callback';
 let server;
 
 try {
@@ -57,7 +57,7 @@ try {
     method: 'POST', body: { name: 'alice', password: 'alice12345', invite: 'TEST123' },
   });
   const aliceQb = reg.json && reg.json.token;
-  check('注册 alice（quizbook）成功', reg.status === 200 && !!aliceQb, reg.status + ' ' + reg.text);
+  check('注册 alice（slipbook）成功', reg.status === 200 && !!aliceQb, reg.status + ' ' + reg.text);
 
   const loginAuth = await api(BASE, '/api/v1/auth/login', {
     method: 'POST', body: { name: 'alice', password: 'alice12345', app: 'auth' },
@@ -66,40 +66,40 @@ try {
   check('alice 登录 auth 应用成功', loginAuth.status === 200 && !!aliceAuth, loginAuth.status + ' ' + loginAuth.text);
 
   // ---- 收紧 token 校验 ----
-  const noSid = signToken(DATA, { uid: 'u1', name: 'alice', app: 'quizbook', exp: Date.now() + TOKEN_TTL });
+  const noSid = signToken(DATA, { uid: 'u1', name: 'alice', app: 'slipbook', exp: Date.now() + TOKEN_TTL });
   const noApp = signToken(DATA, { uid: 'u1', name: 'alice', sid: 'whatever', exp: Date.now() + TOKEN_TTL });
   const meNoSid = await api(BASE, '/api/v1/auth/me', { token: noSid });
   const meNoApp = await api(BASE, '/api/v1/auth/me', { token: noApp });
   check('无 sid token 访问 /me 401', meNoSid.status === 401, meNoSid.status + ' ' + meNoSid.text);
   check('无 app token 访问 /me 401', meNoApp.status === 401, meNoApp.status + ' ' + meNoApp.text);
-  const vNoSid = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: noSid, app: 'quizbook' } });
-  const vNoApp = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: noApp, app: 'quizbook' } });
+  const vNoSid = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: noSid, app: 'slipbook' } });
+  const vNoApp = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: noApp, app: 'slipbook' } });
   check('无 sid token verify 401', vNoSid.status === 401, vNoSid.status + ' ' + vNoSid.text);
   check('无 app token verify 401', vNoApp.status === 401, vNoApp.status + ' ' + vNoApp.text);
 
   // ---- 应用严格隔离 ----
-  const vQb = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceQb, app: 'quizbook' } });
+  const vQb = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceQb, app: 'slipbook' } });
   const vAuthByQb = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceQb, app: 'auth' } });
-  check('quizbook token 验 quizbook 通过', vQb.status === 200 && vQb.json.ok === true, vQb.status + ' ' + vQb.text);
-  check('quizbook token 验 auth 401', vAuthByQb.status === 401, vAuthByQb.status + ' ' + vAuthByQb.text);
+  check('slipbook token 验 slipbook 通过', vQb.status === 200 && vQb.json.ok === true, vQb.status + ' ' + vQb.text);
+  check('slipbook token 验 auth 401', vAuthByQb.status === 401, vAuthByQb.status + ' ' + vAuthByQb.text);
   const vAuth = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceAuth, app: 'auth' } });
-  const vQbByAuth = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceAuth, app: 'quizbook' } });
+  const vQbByAuth = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceAuth, app: 'slipbook' } });
   check('auth token 验 auth 通过', vAuth.status === 200, vAuth.status + ' ' + vAuth.text);
-  check('auth token 验 quizbook 401', vQbByAuth.status === 401, vQbByAuth.status + ' ' + vQbByAuth.text);
+  check('auth token 验 slipbook 401', vQbByAuth.status === 401, vQbByAuth.status + ' ' + vQbByAuth.text);
 
   // ---- 会话撤销后 token 失效 ----
   const logout = await api(BASE, '/api/v1/auth/logout', { method: 'POST', token: aliceQb });
   check('登出撤销会话', logout.status === 200, logout.status + ' ' + logout.text);
-  const vAfterLogout = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceQb, app: 'quizbook' } });
+  const vAfterLogout = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: aliceQb, app: 'slipbook' } });
   check('撤销会话后原 token 401', vAfterLogout.status === 401, vAfterLogout.status + ' ' + vAfterLogout.text);
 
   // ---- authorize-info ----
-  const infoOk = await api(BASE, '/api/v1/oauth/authorize-info?client_id=quizbook&redirect_uri=' + encodeURIComponent(REDIRECT));
-  check('authorize-info 正常', infoOk.status === 200 && infoOk.json.client.id === 'quizbook' &&
+  const infoOk = await api(BASE, '/api/v1/oauth/authorize-info?client_id=slipbook&redirect_uri=' + encodeURIComponent(REDIRECT));
+  check('authorize-info 正常', infoOk.status === 200 && infoOk.json.client.id === 'slipbook' &&
     infoOk.json.scope === 'profile' && infoOk.json.redirectUri === REDIRECT, JSON.stringify(infoOk.json));
   const infoUnknown = await api(BASE, '/api/v1/oauth/authorize-info?client_id=nope&redirect_uri=' + encodeURIComponent(REDIRECT));
   check('未知 client 拒绝', infoUnknown.status === 404 || infoUnknown.status === 400, infoUnknown.status + ' ' + infoUnknown.text);
-  const infoBadRedirect = await api(BASE, '/api/v1/oauth/authorize-info?client_id=quizbook&redirect_uri=https://evil.example/cb');
+  const infoBadRedirect = await api(BASE, '/api/v1/oauth/authorize-info?client_id=slipbook&redirect_uri=https://evil.example/cb');
   check('非法 redirect_uri 拒绝', infoBadRedirect.status === 400, infoBadRedirect.status + ' ' + infoBadRedirect.text);
 
   // ---- consent 鉴权与参数校验 ----
@@ -108,13 +108,13 @@ try {
 
   const badConsent = await api(BASE, '/api/v1/oauth/consent', {
     method: 'POST', token: aliceAuth,
-    body: { client_id: 'quizbook', redirect_uri: REDIRECT, state: 'x', code_challenge: 'short', code_challenge_method: 'S256' },
+    body: { client_id: 'slipbook', redirect_uri: REDIRECT, state: 'x', code_challenge: 'short', code_challenge_method: 'S256' },
   });
   check('consent 参数非法 400', badConsent.status === 400, badConsent.status + ' ' + badConsent.text);
 
-  // 先删掉 alice 的 quizbook 成员记录，验证 consent 自动补 member
+  // 先删掉 alice 的 slipbook 成员记录，验证 consent 自动补 member
   const db = openAuthDb(DATA);
-  db.prepare("DELETE FROM app_members WHERE account_id = 'u1' AND app_id = 'quizbook'").run();
+  db.prepare("DELETE FROM app_members WHERE account_id = 'u1' AND app_id = 'slipbook'").run();
 
   // ---- 首次 consent 成功 ----
   const verifier1 = pkceVerifier();
@@ -122,7 +122,7 @@ try {
   const consent1 = await api(BASE, '/api/v1/oauth/consent', {
     method: 'POST', token: aliceAuth,
     body: {
-      client_id: 'quizbook', redirect_uri: REDIRECT, state: state1,
+      client_id: 'slipbook', redirect_uri: REDIRECT, state: state1,
       code_challenge: pkceChallenge(verifier1), code_challenge_method: 'S256',
       scope: 'profile', deviceName: 'test-device',
     },
@@ -132,32 +132,32 @@ try {
   const qs = new URL(redirectUrl, 'http://x').searchParams;
   const code1 = qs.get('code');
   check('redirect_url 含 code+state', !!code1 && qs.get('state') === state1, redirectUrl);
-  const memberRow = db.prepare("SELECT role_code, status FROM app_members WHERE account_id='u1' AND app_id='quizbook'").get();
-  check('consent 自动补 quizbook member', !!memberRow && memberRow.role_code === 'member' && memberRow.status === 'active', JSON.stringify(memberRow));
+  const memberRow = db.prepare("SELECT role_code, status FROM app_members WHERE account_id='u1' AND app_id='slipbook'").get();
+  check('consent 自动补 slipbook member', !!memberRow && memberRow.role_code === 'member' && memberRow.status === 'active', JSON.stringify(memberRow));
 
   // ---- status：首次已授权 ----
-  const st1 = await api(BASE, '/api/v1/oauth/status?client_id=quizbook', { token: aliceAuth });
+  const st1 = await api(BASE, '/api/v1/oauth/status?client_id=slipbook', { token: aliceAuth });
   check('consent 后 status.authorized=true', st1.status === 200 && st1.json.authorized === true && st1.json.user.id === 'u1', JSON.stringify(st1.json));
 
   // ---- token 交换 ----
   const exchanged = await api(BASE, '/api/v1/oauth/token', {
     method: 'POST',
-    body: { grant_type: 'authorization_code', code: code1, client_id: 'quizbook', redirect_uri: REDIRECT, code_verifier: verifier1 },
+    body: { grant_type: 'authorization_code', code: code1, client_id: 'slipbook', redirect_uri: REDIRECT, code_verifier: verifier1 },
   });
   check('token 交换成功', exchanged.status === 200 && exchanged.json.ok === true && !!exchanged.json.token, exchanged.status + ' ' + exchanged.text);
   const qbToken = exchanged.json.token;
-  check('交换 token 的 app=quizbook', exchanged.json.app === 'quizbook' && exchanged.json.user.id === 'u1', JSON.stringify(exchanged.json && exchanged.json.user));
-  const vQbNew = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: qbToken, app: 'quizbook' } });
-  check('新 token 可验 quizbook', vQbNew.status === 200, vQbNew.status + ' ' + vQbNew.text);
+  check('交换 token 的 app=slipbook', exchanged.json.app === 'slipbook' && exchanged.json.user.id === 'u1', JSON.stringify(exchanged.json && exchanged.json.user));
+  const vQbNew = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: qbToken, app: 'slipbook' } });
+  check('新 token 可验 slipbook', vQbNew.status === 200, vQbNew.status + ' ' + vQbNew.text);
   const vAuthNew = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: qbToken, app: 'auth' } });
   check('新 token 验 auth 401', vAuthNew.status === 401, vAuthNew.status + ' ' + vAuthNew.text);
   const adminByQb = await api(BASE, '/api/v1/admin/state', { token: qbToken });
-  check('quizbook token 访问 auth 管理被拒', adminByQb.status === 401 || adminByQb.status === 403, adminByQb.status + ' ' + adminByQb.text);
+  check('slipbook token 访问 auth 管理被拒', adminByQb.status === 401 || adminByQb.status === 403, adminByQb.status + ' ' + adminByQb.text);
 
   // 重放同一 code
   const replay = await api(BASE, '/api/v1/oauth/token', {
     method: 'POST',
-    body: { grant_type: 'authorization_code', code: code1, client_id: 'quizbook', redirect_uri: REDIRECT, code_verifier: verifier1 },
+    body: { grant_type: 'authorization_code', code: code1, client_id: 'slipbook', redirect_uri: REDIRECT, code_verifier: verifier1 },
   });
   check('同一 code 重放失败', replay.status === 400, replay.status + ' ' + replay.text);
 
@@ -166,20 +166,20 @@ try {
   const consent2 = await api(BASE, '/api/v1/oauth/consent', {
     method: 'POST', token: aliceAuth,
     body: {
-      client_id: 'quizbook', redirect_uri: REDIRECT, state: 'state-two',
+      client_id: 'slipbook', redirect_uri: REDIRECT, state: 'state-two',
       code_challenge: pkceChallenge(verifier2), code_challenge_method: 'S256',
     },
   });
   const code2 = new URL(consent2.json.redirect_url, 'http://x').searchParams.get('code');
   const badVerifier = await api(BASE, '/api/v1/oauth/token', {
     method: 'POST',
-    body: { grant_type: 'authorization_code', code: code2, client_id: 'quizbook', redirect_uri: REDIRECT, code_verifier: 'wrong-verifier-00000000000000000000000000000000000000' },
+    body: { grant_type: 'authorization_code', code: code2, client_id: 'slipbook', redirect_uri: REDIRECT, code_verifier: 'wrong-verifier-00000000000000000000000000000000000000' },
   });
   check('错误 verifier 失败', badVerifier.status === 400, badVerifier.status + ' ' + badVerifier.text);
 
   const badRedirect = await api(BASE, '/api/v1/oauth/token', {
     method: 'POST',
-    body: { grant_type: 'authorization_code', code: code2, client_id: 'quizbook', redirect_uri: 'quizbook://evil/cb', code_verifier: verifier2 },
+    body: { grant_type: 'authorization_code', code: code2, client_id: 'slipbook', redirect_uri: 'slipbook://evil/cb', code_verifier: verifier2 },
   });
   check('错误 redirect_uri 失败', badRedirect.status === 400, badRedirect.status + ' ' + badRedirect.text);
 
@@ -194,22 +194,22 @@ try {
   db.prepare(`INSERT INTO oauth_codes(code, account_id, app_id, redirect_uri, code_challenge, code_challenge_method,
       scope, device_name, ip, user_agent, created_at, expires_at, used_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)`)
-    .run(expiredCode, 'u1', 'quizbook', REDIRECT, pkceChallenge(verifier2), 'S256', 'profile', 't', '127.0.0.1', 'test',
+    .run(expiredCode, 'u1', 'slipbook', REDIRECT, pkceChallenge(verifier2), 'S256', 'profile', 't', '127.0.0.1', 'test',
       new Date(Date.now() - 60 * 1000).toISOString(), new Date(Date.now() - 1000).toISOString());
   const expired = await api(BASE, '/api/v1/oauth/token', {
     method: 'POST',
-    body: { grant_type: 'authorization_code', code: expiredCode, client_id: 'quizbook', redirect_uri: REDIRECT, code_verifier: verifier2 },
+    body: { grant_type: 'authorization_code', code: expiredCode, client_id: 'slipbook', redirect_uri: REDIRECT, code_verifier: verifier2 },
   });
   check('过期 code 失败', expired.status === 400, expired.status + ' ' + expired.text);
 
   // ---- 撤销授权后重新 consent 可重新激活 ----
-  const revoke = await api(BASE, '/api/v1/oauth/authorizations/quizbook/revoke', { method: 'POST', token: aliceAuth });
+  const revoke = await api(BASE, '/api/v1/oauth/authorizations/slipbook/revoke', { method: 'POST', token: aliceAuth });
   check('撤销授权成功', revoke.status === 200, revoke.status + ' ' + revoke.text);
-  const st2 = await api(BASE, '/api/v1/oauth/status?client_id=quizbook', { token: aliceAuth });
+  const st2 = await api(BASE, '/api/v1/oauth/status?client_id=slipbook', { token: aliceAuth });
   check('撤销后 status.authorized=false', st2.status === 200 && st2.json.authorized === false, JSON.stringify(st2.json));
 
   // 撤销授权后：OAuth 换出的 token 立即失效；账号中心会话与密码登录会话不受影响。
-  const vQbRevoked = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: qbToken, app: 'quizbook' } });
+  const vQbRevoked = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: qbToken, app: 'slipbook' } });
   const meQbRevoked = await api(BASE, '/api/v1/auth/me', { token: qbToken });
   check('撤销授权后 OAuth token verify 401', vQbRevoked.status === 401, vQbRevoked.status + ' ' + vQbRevoked.text);
   check('撤销授权后 OAuth token me 401', meQbRevoked.status === 401, meQbRevoked.status + ' ' + meQbRevoked.text);
@@ -217,34 +217,34 @@ try {
   check('撤销授权后账号中心 token 仍有效', meAuthStill.status === 200 && meAuthStill.json.user.id === 'u1', meAuthStill.status + ' ' + meAuthStill.text);
   const loginPw = await api(BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'alice', password: 'alice12345', deviceName: 'pw-device' } });
   const pwToken = loginPw.json && loginPw.json.token;
-  check('同账号密码登录 QuizBook 成功', loginPw.status === 200 && !!pwToken, loginPw.status + ' ' + loginPw.text);
-  const vPw = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: pwToken, app: 'quizbook' } });
-  check('密码登录产生的 QuizBook token 仍有效', vPw.status === 200, vPw.status + ' ' + vPw.text);
+  check('同账号密码登录 SlipBook 成功', loginPw.status === 200 && !!pwToken, loginPw.status + ' ' + loginPw.text);
+  const vPw = await api(BASE, '/api/v1/verify', { method: 'POST', body: { token: pwToken, app: 'slipbook' } });
+  check('密码登录产生的 SlipBook token 仍有效', vPw.status === 200, vPw.status + ' ' + vPw.text);
 
   const verifier3 = pkceVerifier();
   const consent3 = await api(BASE, '/api/v1/oauth/consent', {
     method: 'POST', token: aliceAuth,
     body: {
-      client_id: 'quizbook', redirect_uri: REDIRECT, state: 'state-three',
+      client_id: 'slipbook', redirect_uri: REDIRECT, state: 'state-three',
       code_challenge: pkceChallenge(verifier3), code_challenge_method: 'S256',
     },
   });
   check('再次 consent 成功', consent3.status === 200, consent3.status + ' ' + consent3.text);
-  const st3 = await api(BASE, '/api/v1/oauth/status?client_id=quizbook', { token: aliceAuth });
+  const st3 = await api(BASE, '/api/v1/oauth/status?client_id=slipbook', { token: aliceAuth });
   check('重新 consent 后授权恢复', st3.status === 200 && st3.json.authorized === true, JSON.stringify(st3.json));
 
   const authzList = await api(BASE, '/api/v1/oauth/authorizations', { token: aliceAuth });
-  check('授权列表含 quizbook', authzList.status === 200 &&
-    authzList.json.authorizations.some((a) => a.app === 'quizbook' && a.appName), JSON.stringify(authzList.json));
+  check('授权列表含 slipbook', authzList.status === 200 &&
+    authzList.json.authorizations.some((a) => a.app === 'slipbook' && a.appName), JSON.stringify(authzList.json));
 
   // ---- 交换不影响已有 auth 会话 ----
   const meAuth = await api(BASE, '/api/v1/auth/me', { token: aliceAuth });
   check('旧 auth token 仍有效', meAuth.status === 200 && meAuth.json.user.id === 'u1', meAuth.status + ' ' + meAuth.text);
   const sessions = await api(BASE, '/api/v1/sessions', { token: aliceAuth });
   const authSess = sessions.json.sessions.find((s) => s.app === 'auth');
-  const qbSess = sessions.json.sessions.find((s) => s.app === 'quizbook');
+  const qbSess = sessions.json.sessions.find((s) => s.app === 'slipbook');
   check('会话列表仍含 auth 会话', !!authSess, JSON.stringify(sessions.json.sessions));
-  check('交换产生新 quizbook 会话', !!qbSess, JSON.stringify(sessions.json.sessions));
+  check('交换产生新 slipbook 会话', !!qbSess, JSON.stringify(sessions.json.sessions));
   const authPayload = decodePayload(aliceAuth);
   const qbPayload = decodePayload(qbToken);
   check('新 token 会话与旧 auth 会话不同', authPayload.sid !== qbPayload.sid, authPayload.sid + ' / ' + qbPayload.sid);

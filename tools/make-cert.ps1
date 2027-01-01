@@ -18,7 +18,7 @@ if (-not [System.Net.IPAddress]::TryParse($Ip, [ref]$ipObj)) { throw "不是合�
 $rsa = [System.Security.Cryptography.RSA]::Create(2048)
 try {
   $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
-    'CN=QuizBook',
+    'CN=SlipBook',
     $rsa,
     [System.Security.Cryptography.HashAlgorithmName]::SHA256,
     [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)

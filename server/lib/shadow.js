@@ -1,7 +1,7 @@
-// 影子账号：统一账号（auth-center）在本机 quizbook.db 里的映射。
+// 影子账号：统一账号（auth-center）在本机 slipbook.db 里的映射。
 // 统一账号首次接入时，在本地 users 表插一行无本地密码的影子用户，并记录
 // auth_uid ↔ local_uid 映射；之后同一统一账号复用同一映射，不再重复加后缀。
-// 只操作 quizbook.db，不写 auth.db。
+// 只操作 slipbook.db，不写 auth.db。
 import { openDb } from './db.js';
 
 const MAX_NAME_LEN = 20;

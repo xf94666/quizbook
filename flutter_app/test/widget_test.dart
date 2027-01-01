@@ -8,25 +8,25 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shijian/core/theme/app_theme.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/models/library_file.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/storage/file_store.dart';
-import 'package:shijian/features/editor/entry_editor_page.dart';
-import 'package:shijian/features/editor/markdown_toolbar.dart';
-import 'package:shijian/features/entries/entries_page.dart';
-import 'package:shijian/features/editor/live_markdown_editor.dart';
-import 'package:shijian/main.dart';
-import 'package:shijian/state/draft_store.dart';
-import 'package:shijian/state/entries_controller.dart';
-import 'package:shijian/state/files_controller.dart';
-import 'package:shijian/state/session_controller.dart';
-import 'package:shijian/state/settings_controller.dart';
-import 'package:shijian/state/update_controller.dart';
-import 'package:shijian/widgets/entry_more_menu.dart';
-import 'package:shijian/widgets/markdown_view.dart';
+import 'package:slipbook/core/theme/app_theme.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/models/library_file.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/repositories/file_repository.dart';
+import 'package:slipbook/data/storage/file_store.dart';
+import 'package:slipbook/features/editor/entry_editor_page.dart';
+import 'package:slipbook/features/editor/markdown_toolbar.dart';
+import 'package:slipbook/features/entries/entries_page.dart';
+import 'package:slipbook/features/editor/live_markdown_editor.dart';
+import 'package:slipbook/main.dart';
+import 'package:slipbook/state/draft_store.dart';
+import 'package:slipbook/state/entries_controller.dart';
+import 'package:slipbook/state/files_controller.dart';
+import 'package:slipbook/state/session_controller.dart';
+import 'package:slipbook/state/settings_controller.dart';
+import 'package:slipbook/state/update_controller.dart';
+import 'package:slipbook/widgets/entry_more_menu.dart';
+import 'package:slipbook/widgets/markdown_view.dart';
 
 class _FakeRepository implements EntryRepository {
   final List<Entry> entries = [];
@@ -239,7 +239,7 @@ void useViewport(WidgetTester tester, Size size) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Future<void> _pumpShijianApp(
+Future<void> _pumpSlipBookApp(
   WidgetTester tester,
   _FakeRepository repository, {
   FilesController? files,
@@ -264,7 +264,7 @@ Future<void> _pumpShijianApp(
     updates.dispose();
   });
   await tester.pumpWidget(
-    ShijianApp(
+    SlipBookApp(
       session: session,
       settings: settings,
       drafts: drafts,
@@ -294,7 +294,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -361,7 +361,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -465,7 +465,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -549,7 +549,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -623,7 +623,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -684,7 +684,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -755,7 +755,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -835,7 +835,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -897,7 +897,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -977,7 +977,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -1056,7 +1056,7 @@ void main() {
     final updates = UpdateController.forTest();
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -1129,7 +1129,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('目录测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1207,7 +1207,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('无标题目录测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1236,7 +1236,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('复制详情测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1286,7 +1286,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('空正文复制测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1334,7 +1334,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('复制编辑测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1377,7 +1377,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final repository = _FakeRepository();
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.byTooltip('新建条目'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1445,7 +1445,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('长目录测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1521,7 +1521,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('宽屏目录测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1577,7 +1577,7 @@ void main() {
     );
     final updates = UpdateController.forTest();
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -1643,7 +1643,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('复杂正文复制测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1691,7 +1691,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('空白正文复制测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1738,7 +1738,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('分离任务块测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1776,7 +1776,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('快速勾选测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1818,7 +1818,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('快速取消测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1857,7 +1857,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('模式状态测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1902,7 +1902,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('AAA'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -1926,7 +1926,7 @@ void main() {
   testWidgets('B22 桌面宽屏显示左侧导航栏和顶部菜单栏，手机窄屏保持底部导航', (tester) async {
     useViewport(tester, const Size(1280, 800));
     final repository = _FakeRepository();
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     expect(find.byKey(const ValueKey('desktop-menu-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-menu-file')), findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-menu-edit')), findsOneWidget);
@@ -1949,7 +1949,7 @@ void main() {
   testWidgets('B22 桌面顶部菜单栏：新建、搜索、切页、字号与帮助页可用', (tester) async {
     useViewport(tester, const Size(1280, 800));
     final repository = _FakeRepository();
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
 
     // 文件 → 新建条目
     await tester.tap(find.byKey(const ValueKey('desktop-menu-file')));
@@ -2021,7 +2021,7 @@ void main() {
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
 
-    // 帮助 → 关于拾笺（切到我的页）
+    // 帮助 → 关于SlipBook（切到我的页）
     await tester.tap(find.byKey(const ValueKey('desktop-menu-help')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('desktop-menu-about')));
@@ -2033,7 +2033,7 @@ void main() {
   testWidgets('B22 手机窄屏不出现桌面侧栏和顶部菜单栏', (tester) async {
     useViewport(tester, const Size(390, 844));
     final repository = _FakeRepository();
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     expect(find.byKey(const ValueKey('desktop-menu-bar')), findsNothing);
     expect(find.byKey(const ValueKey('shell-nav-0')), findsNothing);
     expect(find.text('Ctrl+N 新建'), findsNothing);
@@ -2043,7 +2043,7 @@ void main() {
 
   testWidgets('B23 导入文档：Markdown 生成条目保留正文与历史时间，异常文件计入失败', (tester) async {
     final temp = await tester.runAsync(
-      () => Directory.systemTemp.createTemp('shijian-doc-import-'),
+      () => Directory.systemTemp.createTemp('slipbook-doc-import-'),
     );
     addTearDown(() async {
       if (temp != null && await temp.exists()) {
@@ -2100,7 +2100,7 @@ void main() {
 
   testWidgets('B23 桌面拖入 Markdown：接收拖放事件后生成普通条目并提示', (tester) async {
     final temp = await tester.runAsync(
-      () => Directory.systemTemp.createTemp('shijian-doc-drop-'),
+      () => Directory.systemTemp.createTemp('slipbook-doc-drop-'),
     );
     final dir = temp!;
     addTearDown(() async {
@@ -2110,7 +2110,7 @@ void main() {
     await tester.runAsync(() => md.writeAsString('# 拖入内容\n\n- 第一项\n- 第二项'));
 
     final repository = _FakeRepository();
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     expect(find.byType(EntriesPage), findsOneWidget);
 
     const codec = StandardMethodCodec();
@@ -2161,11 +2161,11 @@ void main() {
       make(
         'e-link-source',
         '源文档',
-        '前文\n\n[目标链接](shijian-entry://e-link-target)\n\n'
-            '[坏链接](shijian-entry://missing)',
+        '前文\n\n[目标链接](slipbook-entry://e-link-target)\n\n'
+            '[坏链接](slipbook-entry://missing)',
       ),
     ]);
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('源文档'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2209,7 +2209,7 @@ void main() {
       make('e-pick-other', '生活记录', '其他正文', category: '生活'),
     ]);
     repository.categories.addAll(['学习', '生活']);
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('插入源文档'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2268,7 +2268,7 @@ void main() {
         .widget<EditableText>(find.byType(EditableText).last)
         .controller
         .text;
-    expect(body, contains('[目标资料](shijian-entry://e-pick-target)'));
+    expect(body, contains('[目标资料](slipbook-entry://e-pick-target)'));
     expect(tester.takeException(), isNull);
   });
 
@@ -2292,7 +2292,7 @@ void main() {
       Entry(
         id: 'e-edit-link-source',
         title: '编辑链接来源',
-        body: '[编辑器内链接](shijian-entry://e-edit-link-target)',
+        body: '[编辑器内链接](slipbook-entry://e-edit-link-target)',
         category: '',
         tags: const [],
         linkedFileIds: const [],
@@ -2301,7 +2301,7 @@ void main() {
         history: const [],
       ),
     ]);
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('编辑链接来源'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2346,7 +2346,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(
+    await _pumpSlipBookApp(
       tester,
       repository,
       initialPrefs: const {'body_font_scale.v1': 1.3},
@@ -2412,7 +2412,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('长文滚动测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2491,7 +2491,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('目录与底栏测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2580,7 +2580,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('宽屏目录测试'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2616,7 +2616,7 @@ void main() {
         history: const [],
       ),
     );
-    await _pumpShijianApp(tester, repository);
+    await _pumpSlipBookApp(tester, repository);
     await tester.tap(find.text('导入的 PDF 资料'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2660,9 +2660,9 @@ void main() {
         history: const [],
       ),
     );
-    final tempRoot = Directory.systemTemp.createTempSync('quizbook-p1-files-');
+    final tempRoot = Directory.systemTemp.createTempSync('slipbook-p1-files-');
     addTearDown(() => tempRoot.deleteSync(recursive: true));
-    final sourceDir = Directory.systemTemp.createTempSync('quizbook-p1-pick-');
+    final sourceDir = Directory.systemTemp.createTempSync('slipbook-p1-pick-');
     addTearDown(() => sourceDir.deleteSync(recursive: true));
     final sourcePdf = File(p.join(sourceDir.path, '讲义.pdf'))
       ..writeAsBytesSync(const [37, 80, 68, 70]);
@@ -2679,7 +2679,7 @@ void main() {
     ]);
     addTearDown(() => FilePickerPlatform.instance = originalPicker);
 
-    await _pumpShijianApp(tester, repository, files: files);
+    await _pumpSlipBookApp(tester, repository, files: files);
     await tester.tap(find.text('待补资料条目'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

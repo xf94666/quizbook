@@ -36,14 +36,14 @@ if (-not $SkipBuild) {
 Write-Host '== check Windows bundle =='
 & (Join-Path $PSScriptRoot 'check_windows_bundle.ps1')
 
-$iss = Join-Path $root 'windows\installer\quizbook.iss'
+$iss = Join-Path $root 'windows\installer\slipbook.iss'
 Write-Host '== Inno Setup compile =='
 & $iscc $iss
 if ($LASTEXITCODE -ne 0) {
   throw "Installer compile failed (exit $LASTEXITCODE)"
 }
 
-$setup = Join-Path $root 'dist\8.7.2\QuizBook-8.7.2-Windows-Setup.exe'
+$setup = Join-Path $root 'dist\8.7.2\SlipBook-8.7.2-Windows-Setup.exe'
 if (-not (Test-Path -LiteralPath $setup)) {
   throw "Installer not found: $setup"
 }

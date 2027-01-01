@@ -14,17 +14,17 @@ Files lets a user create a new text material from the 资料 page, save it to th
 - Open the `资料` tab and choose the bottom-right `＋` (`新建资料`) button, or `新建第一份资料` in the empty state.
 - In the editor choose `写文本`, fill `名称` and the body, then choose `保存`.
 
-## Driving it with verify-quizbook
+## Driving it with verify-slipbook
 
 Preconditions:
 
 - A fresh run is launched and `doctor --run <id>` passes.
 - The data directory is empty, so the 资料 page shows the empty state.
 
-- **Open editor.** Choose `资料`, then `新建资料`. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs click '[data-act="new-paper"]' --run <id>`. The editor shows `#paperName` and the two kind cards.
-- **Switch to text.** Choose `写文本`. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs click '[data-act="paper-kind"][data-kind="text"]' --run <id>`. The `#paperText` textarea becomes visible.
-- **Enter content.** Fill the name and body. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs eval '(document.querySelector("#paperName").value="验证资料", true)' --run <id>` and the equivalent fill for `#paperText` through CDP, or run the one-step recipe below. The counter shows the entered length.
-- **Save.** Choose `保存`. Run `node .agents/skills/verify-quizbook/scripts/verify.mjs drive files --run <id>`. The modal closes and the 资料 list contains `验证资料 <run-id>` with the saved text size.
+- **Open editor.** Choose `资料`, then `新建资料`. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs click '[data-act="new-paper"]' --run <id>`. The editor shows `#paperName` and the two kind cards.
+- **Switch to text.** Choose `写文本`. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs click '[data-act="paper-kind"][data-kind="text"]' --run <id>`. The `#paperText` textarea becomes visible.
+- **Enter content.** Fill the name and body. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs eval '(document.querySelector("#paperName").value="验证资料", true)' --run <id>` and the equivalent fill for `#paperText` through CDP, or run the one-step recipe below. The counter shows the entered length.
+- **Save.** Choose `保存`. Run `node .agents/skills/verify-slipbook/scripts/verify.mjs drive files --run <id>`. The modal closes and the 资料 list contains `验证资料 <run-id>` with the saved text size.
 - **Confirm persistence.** Reload the page and read the 资料 list again. The saved card is still present and `localStorage['qb.local.v1']` contains the material name in `filesCache`.
 - **Capture proof.** The recipe writes `artifacts/files-before.png`, `artifacts/files-after.png`, `artifacts/files.json`, and `artifacts/files.txt`; `files.json` reports `ok: true`.
 

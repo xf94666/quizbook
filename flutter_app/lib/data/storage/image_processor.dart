@@ -100,7 +100,7 @@ class ImageProcessor {
 
     final dir = Directory(
       p.join(temporaryRoot ?? (await getTemporaryDirectory()).path,
-          'shijian_image_in'),
+          'slipbook_image_in'),
     );
     if (!await dir.exists()) await dir.create(recursive: true);
     final file = File(p.join(dir.path, '${const Uuid().v4()}${result.ext}'));

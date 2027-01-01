@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/state/entries_controller.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/state/entries_controller.dart';
 
 Entry entry(
   String id, {

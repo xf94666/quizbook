@@ -1,5 +1,5 @@
 // 账号中心独立 SQLite：data/auth.db，内置 node:sqlite，零第三方依赖。
-// 首次打开时从同目录旧版 quizbook.db 迁移 users/groups/invites（只迁一次）。
+// 首次打开时从同目录旧版 slipbook.db 迁移 users/groups/invites（只迁一次）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -129,14 +129,14 @@ export function setMeta(db, key, value) {
     .run(key, String(value));
 }
 
-// 种子应用：quizbook（admin/member；quizbook:use / quizbook:manage），auth（admin/user）。
+// 种子应用：slipbook（admin/member；slipbook:use / slipbook:manage），auth（admin/user）。
 function seedApps(db) {
   const now = new Date().toISOString();
   const apps = [
-    { id: 'quizbook', name: 'QuizBook', redirectUris: 'quizbook://auth/callback',
+    { id: 'slipbook', name: 'SlipBook', redirectUris: 'slipbook://auth/callback',
       roles: [['admin', '管理员'], ['member', '成员']],
-      permissions: [['quizbook:use', '使用题库'], ['quizbook:manage', '管理题库']],
-      rolePerms: { admin: ['quizbook:use', 'quizbook:manage'], member: ['quizbook:use'] } },
+      permissions: [['slipbook:use', '使用 SlipBook'], ['slipbook:manage', '管理 SlipBook']],
+      rolePerms: { admin: ['slipbook:use', 'slipbook:manage'], member: ['slipbook:use'] } },
     { id: 'auth', name: '账号中心', redirectUris: '',
       roles: [['admin', '全局管理员'], ['user', '用户']],
       permissions: [], rolePerms: {} },
@@ -167,11 +167,11 @@ function tableExists(db, name) {
   return !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
 }
 
-// 从旧版 quizbook.db 迁移 users/groups/invites；保留原字符串 ID（u1…）。
-// users.role='admin' 同时写 global_role='admin' 与 app_members(quizbook,'admin')，其余写 member。
+// 从旧版 slipbook.db 迁移 users/groups/invites；保留原字符串 ID（u1…）。
+// users.role='admin' 同时写 global_role='admin' 与 app_members(slipbook,'admin')，其余写 member。
 function migrateFromLegacy(db, dataDir) {
-  if (getMeta(db, 'migrated_from_quizbook') === '1') return { users: 0, skipped: true };
-  const legacy = path.join(dataDir, 'quizbook.db');
+  if (getMeta(db, 'migrated_from_slipbook') === '1') return { users: 0, skipped: true };
+  const legacy = path.join(dataDir, 'slipbook.db');
   if (!fs.existsSync(legacy)) return { users: 0, skipped: true };
   let old;
   try {
@@ -204,9 +204,9 @@ function migrateFromLegacy(db, dataDir) {
           u.pin_salt || null, u.pin_hash || null, isAdmin ? 'admin' : 'member',
           isAdmin ? 'admin' : 'user', 0, 1, u.must_change_password ? 1 : 0, u.created_at || now);
       db.prepare('INSERT INTO app_members(account_id, app_id, role_code, status, created_at) VALUES(?,?,?,?,?)')
-        .run(u.id, 'quizbook', isAdmin ? 'admin' : 'member', 'active', now);
+        .run(u.id, 'slipbook', isAdmin ? 'admin' : 'member', 'active', now);
     }
-    setMeta(db, 'migrated_from_quizbook', '1');
+    setMeta(db, 'migrated_from_slipbook', '1');
     return { users: count, skipped: false };
   } finally {
     try { old.close(); } catch (e) {}

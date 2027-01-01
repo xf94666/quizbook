@@ -161,7 +161,7 @@
 
 ### 3.1 探针/无匹配/管道/非零退出（32 次）
 
-典型命令：`grep ... | head`、`ls ... 2>/dev/null`、`ps | grep shijian`、`sed -n ...` 读取不存在的路径、`yes | sdkmanager ... | tail`。
+典型命令：`grep ... | head`、`ls ... 2>/dev/null`、`ps | grep slipbook`、`sed -n ...` 读取不存在的路径、`yes | sdkmanager ... | tail`。
 
 **根因**：把“探测”写成了最后一条命令，Git Bash 的退出码代表最后一段；`grep` 无匹配返回 1、路径不存在返回 2、`tail` 提前退出导致上游 SIGPIPE 返回 141。这些被历史面板标记为失败，但实际没有故障。
 
@@ -235,7 +235,7 @@
 - 用户点一次「允许」只放行当次，**不会把开关改成永久**；要长期静默得改 `adb_install_need_confirm`（adb shell 有写权限），或者干脆别用文件管理器点 APK。
 - 判断这次到底是 adb 装还是文件管理器装：
   ```powershell
-  & "$env:ANDROID_HOME\platform-tools\adb.exe" shell dumpsys package com.quizbook.shijian | Select-String installerPackageName
+  & "$env:ANDROID_HOME\platform-tools\adb.exe" shell dumpsys package com.slipbook.app | Select-String installerPackageName
   ```
   `null` = adb/shell 直接安装；带包名（如 `com.miui.packageinstaller`、`com.android.documentsui`）= 从文件管理器或商店点开的，那一定会走系统安装页。
 
@@ -300,15 +300,15 @@
   - Flutter 的文字在 `content-desc` 里（`text` 常为空），换行是 `&#10;`；取 `bounds="[x1,y1][x2,y2]"` 的中心点再做 tap。
 - 判断方法：点完 dump 一次，若节点树没出现弹窗/新页面节点，就是没点中，别重复盲点同一个坐标。
 
-### 3.8.3 Windows 发布包启动即「拾笺启动失败 / MissingPluginException(shared_preferences)」（2026-12-30）
+### 3.8.3 Windows 发布包启动即「SlipBook启动失败 / MissingPluginException(shared_preferences)」（2026-12-30）
 
-- 现象：更新到 8.7.0 Windows 版后启动只显示「拾笺启动失败」，
+- 现象：更新到 8.7.0 Windows 版后启动只显示「SlipBook启动失败」，
   `MissingPluginException(No implementation found for method getAll on channel plugins.flutter.io/shared_preferences)`；8.6.0 及更早版本正常。
 - 根因：8.7.0 的 Windows 发布包里 `data/app.so` 缺少 Dart 插件注册（生成的 `dart_plugin_registrant.dart` 没有编进 AOT 产物），`shared_preferences_windows` 等 Dart-only 插件未调用 `registerWith()`；在干净 worktree 重新 `flutter pub get` + `flutter build windows --release` 产物正常（`app.so` 可检索到 `SharedPreferencesWindows` / `FileSelectorWindows` / `registerWith`）。另外 `lib/main.dart` 原本把 `SharedPreferences.getInstance()` 的异常直接抛给整屏启动失败页，没有降级。
 - 处理：
   1. 发布 Windows 包前跑 `flutter_app/scripts/check_windows_bundle.ps1`（`build_windows_installer.ps1` 已自动调用）：校验必需文件与 `app.so` 中 Dart 插件注册符号，缺失直接失败；不要复用旧 `build/` 或 `.dart_tool/flutter_build` 产物。
-  2. 构建后必须真正启动一次 `build\windows\x64\runner\Release\shijian.exe` 冒烟，确认进入主界面而不是启动失败页（仅「构建成功」不代表能启动）。
-  3. 启动阶段单个插件/组件失败要降级：`main.dart` 的 `loadAppPreferences()` 在平台存储不可用时改用内存存储继续启动；数据目录走 `core/app_paths.dart` 的 `appSupportDirectory()`，`path_provider` 不可用时在 Windows 退回 `%APPDATA%\com.quizbook\shijian`。
+  2. 构建后必须真正启动一次 `build\windows\x64\runner\Release\slipbook.exe` 冒烟，确认进入主界面而不是启动失败页（仅「构建成功」不代表能启动）。
+  3. 启动阶段单个插件/组件失败要降级：`main.dart` 的 `loadAppPreferences()` 在平台存储不可用时改用内存存储继续启动；数据目录走 `core/app_paths.dart` 的 `appSupportDirectory()`，`path_provider` 不可用时在 Windows 退回 `%APPDATA%\com.slipbook\slipbook`。
 - 判断方法：`[System.Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes('data\app.so')).Contains('SharedPreferencesWindows')` 为 False 即缺注册；正常发布包为 True。
 
 ### 3.9 脚本/数据/校验杂项（4 次）

@@ -123,7 +123,7 @@ class _SharePageState extends State<SharePage> {
                 _ShareTarget(
                   icon: Icons.wifi_tethering,
                   title: '发送到附近设备',
-                  subtitle: '同一 Wi-Fi 下另一台装了拾笺的设备',
+                  subtitle: '同一 Wi-Fi 下另一台装了SlipBook的设备',
                   onTap: () => Navigator.of(context).pop('nearby'),
                 ),
               ],
@@ -138,7 +138,7 @@ class _SharePageState extends State<SharePage> {
         final text = SystemShare.entriesToMarkdown(picked);
         final ok = await SystemShare.text(
           text,
-          subject: picked.length == 1 ? picked.first.displayTitle : '拾笺 ${picked.length} 条',
+          subject: picked.length == 1 ? picked.first.displayTitle : 'SlipBook ${picked.length} 条',
         );
         if (!mounted) return;
         if (!ok) {

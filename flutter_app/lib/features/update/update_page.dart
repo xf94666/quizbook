@@ -105,7 +105,7 @@ class _UpdatePageState extends State<UpdatePage> {
                         : Icons.desktop_windows_outlined,
                     text: Platform.isAndroid
                         ? 'Android 会下载 APK，并交给系统安装器。首次安装需要在系统设置里允许“安装未知应用”。'
-                        : 'Windows 会下载 x64 压缩包并打开所在文件夹；退出拾笺后解压覆盖原目录即可。',
+                        : 'Windows 会下载 x64 压缩包并打开所在文件夹；退出SlipBook后解压覆盖原目录即可。',
                   ),
                 ],
               );
@@ -151,7 +151,7 @@ class _VersionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '拾笺',
+                  'SlipBook',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,

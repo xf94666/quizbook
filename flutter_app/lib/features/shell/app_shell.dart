@@ -443,7 +443,7 @@ class _DesktopMenuBar extends StatelessWidget {
                     ),
                     _item(
                       key: const ValueKey('desktop-menu-about'),
-                      label: '关于拾笺',
+                      label: '关于SlipBook',
                       leadingIcon: Icons.info_outline,
                       onPressed: () => onSelect(2),
                     ),
@@ -501,7 +501,7 @@ class _SideRail extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '拾笺',
+              'SlipBook',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,

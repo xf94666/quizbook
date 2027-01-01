@@ -1,4 +1,4 @@
-package com.quizbook.shijian
+package com.slipbook.app
 
 import android.Manifest
 import android.content.ContentUris
@@ -23,7 +23,7 @@ class MainActivity : FlutterActivity() {
     private var backupChannel: MethodChannel? = null
     // Dart 侧还没接线时收到的分享/选中文字，先攒着，等它主动来取。
     private val pendingSharedPaths = mutableListOf<String>()
-    private val backupFolderName = "拾笺备份"
+    private val backupFolderName = "SlipBook备份"
     private val backupRelativePath = "${Environment.DIRECTORY_DOWNLOADS}/$backupFolderName/"
     private val backupKeepCount = 1
 
@@ -42,7 +42,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         shareChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "shijian/share",
+            "slipbook/share",
         )
         // 冷启动时 Dart 还没接线，先把这次带来的内容交回去，避免丢。
         shareChannel?.setMethodCallHandler { call, result ->
@@ -57,12 +57,12 @@ class MainActivity : FlutterActivity() {
         }
         backupChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "shijian/backup",
+            "slipbook/backup",
         )
         // 把条目文本发到系统分享面板（飞书、微信、邮件等）
         shareOutChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "shijian/share_out",
+            "slipbook/share_out",
         )
         shareOutChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -276,7 +276,7 @@ class MainActivity : FlutterActivity() {
 
     private fun handleShareIntent(intent: Intent?) {
         if (intent == null) return
-        // 在别的应用里选中文字 → 系统菜单点「拾笺」，直接把这段文字存进待导入。
+        // 在别的应用里选中文字 → 系统菜单点「SlipBook」，直接把这段文字存进待导入。
         if (intent.action == Intent.ACTION_PROCESS_TEXT) {
             handleProcessText(intent)
             return

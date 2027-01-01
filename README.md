@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="flutter_app/assets/icon.png" width="96" alt="拾笺" />
+  <img src="flutter_app/assets/icon.png" width="96" alt="SlipBook" />
 </p>
 
-<h1 align="center">拾笺</h1>
+<h1 align="center">SlipBook</h1>
 
 <p align="center">本地优先的 Markdown 笔记与资料管理应用，支持 Android 和 Windows。</p>
 
 <p align="center">
-  <a href="https://github.com/xf94666/quizbook/releases/latest"><img src="https://img.shields.io/github/v/release/xf94666/quizbook" alt="最新版本"></a>
+  <a href="https://github.com/xf94666/slipbook/releases/latest"><img src="https://img.shields.io/github/v/release/xf94666/slipbook" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/平台-Android%20%7C%20Windows-blue" alt="平台">
 </p>
 
-拾笺（仓库名 QuizBook）把笔记、试卷、记录和 PDF / Word 等资料收进同一条时间轴：用 Markdown 写正文，用分类和标签整理，用日历回看每天的改动。数据默认全部保存在本机，不登录、不联网也能用；想多账号或多设备使用时，可以接上自建服务器。
+SlipBook 把笔记、试卷、记录和 PDF / Word 等资料收进同一条时间轴：用 Markdown 写正文，用分类和标签整理，用日历回看每天的改动。数据默认全部保存在本机，不登录、不联网也能用；想多账号或多设备使用时，可以接上自建服务器。
 
 ## 功能
 
@@ -55,7 +55,7 @@
 
 **分享与多设备**
 
-- 从浏览器、文件管理器、微信等应用分享文件或文字到拾笺；也可从剪贴板、外部选中的文字导入
+- 从浏览器、文件管理器、微信等应用分享文件或文字到SlipBook；也可从剪贴板、外部选中的文字导入
 - 分享条目时保留编辑历史与原修改时间
 - 附近设备：同一 Wi-Fi 下自动发现、配对后免确认，双方确认后多选发送，接收方确认再入库
 - 账号：连接自建服务器登录或注册，多账号各自独立存储
@@ -70,7 +70,7 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/xf94666/quizbook/releases/latest) 下载最新版本：
+从 [GitHub Releases](https://github.com/xf94666/slipbook/releases/latest) 下载最新版本：
 
 - Android：arm64 安装包
 - Windows：安装包（Setup.exe）
@@ -84,7 +84,7 @@
 
 ## 开发
 
-- `flutter_app/`：拾笺 Flutter 客户端（Android + Windows），版本号见 `flutter_app/pubspec.yaml`
+- `flutter_app/`：SlipBook Flutter 客户端（Android + Windows），版本号见 `flutter_app/pubspec.yaml`
 - `server/`、`auth-center/`：账号、同步指针与账号中心服务（Node.js）
 - `tools/`、`deploy/`：辅助脚本与反向代理配置
 - `tests/`：服务端回归测试

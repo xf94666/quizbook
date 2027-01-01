@@ -61,7 +61,7 @@ Future<void> main() async {
       );
     }
 
-    const shareChannel = MethodChannel('shijian/share');
+    const shareChannel = MethodChannel('slipbook/share');
     shareChannel.setMethodCallHandler((call) async {
       if (call.method == 'incoming') {
         await handleIncoming();
@@ -79,7 +79,7 @@ Future<void> main() async {
     final updates = UpdateController(preferences);
     await updates.init();
     runApp(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,
@@ -107,8 +107,8 @@ class _AppScrollBehavior extends MaterialScrollBehavior {
   };
 }
 
-class ShijianApp extends StatefulWidget {
-  const ShijianApp({
+class SlipBookApp extends StatefulWidget {
+  const SlipBookApp({
     super.key,
     required this.session,
     required this.settings,
@@ -122,10 +122,10 @@ class ShijianApp extends StatefulWidget {
   final UpdateController updates;
 
   @override
-  State<ShijianApp> createState() => _ShijianAppState();
+  State<SlipBookApp> createState() => _SlipBookAppState();
 }
 
-class _ShijianAppState extends State<ShijianApp> with WidgetsBindingObserver {
+class _SlipBookAppState extends State<SlipBookApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -169,7 +169,7 @@ class _ShijianAppState extends State<ShijianApp> with WidgetsBindingObserver {
           drafts: widget.drafts,
           updates: widget.updates,
           child: MaterialApp(
-            title: '拾笺',
+            title: 'SlipBook',
             debugShowCheckedModeBanner: false,
             navigatorKey: rootNavigatorKey,
             scaffoldMessengerKey: rootScaffoldMessengerKey,
@@ -204,7 +204,7 @@ class _StartupErrorApp extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '拾笺启动失败',
+                  'SlipBook启动失败',
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w700,

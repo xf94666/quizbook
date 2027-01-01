@@ -144,7 +144,7 @@ class FilesController extends ChangeNotifier {
     }
   }
 
-  /// 按资料 id 找到本机原件，供 Markdown 的 `shijian-file://` 图片引用使用。
+  /// 按资料 id 找到本机原件，供 Markdown 的 `slipbook-file://` 图片引用使用。
   Future<File?> localFile(String id) async {
     LibraryFile? match;
     for (final file in _files) {

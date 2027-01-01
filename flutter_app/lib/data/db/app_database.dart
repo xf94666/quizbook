@@ -23,8 +23,8 @@ class AppDatabase {
         .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '');
     final fileName = safeOwner.isEmpty
-        ? 'shijian.db'
-        : 'shijian_${safeOwner.substring(0, safeOwner.length > 40 ? 40 : safeOwner.length)}.db';
+        ? 'slipbook.db'
+        : 'slipbook_${safeOwner.substring(0, safeOwner.length > 40 ? 40 : safeOwner.length)}.db';
     final path = p.join(dir.path, fileName);
     return openAt(path);
   }

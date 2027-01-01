@@ -1,12 +1,12 @@
-# QuizBook verification map
+# SlipBook verification map
 
-This directory is the maintained source for verifying the user-facing behavior of QuizBook. Read this index before driving the app, then use the matching feature file as the recipe. Task types, mandatory checks per task type, regression sentinels, and the write-back rules for newly found issues are in [../checklists.md](../checklists.md) — read it first on any QuizBook task.
+This directory is the maintained source for verifying the user-facing behavior of SlipBook. Read this index before driving the app, then use the matching feature file as the recipe. Task types, mandatory checks per task type, regression sentinels, and the write-back rules for newly found issues are in [../checklists.md](../checklists.md) — read it first on any SlipBook task.
 
 ## Baseline preconditions
 
 - The repository is checked out and `node --version` reports Node 22.
-- Chrome is available at the default path (or pass `--chrome` / set `QUIZBOOK_VERIFY_CHROME`).
-- Start a disposable web instance with `node .agents/skills/verify-quizbook/scripts/verify.mjs start --run <id>`. It uses an isolated data directory under `.local/verify-artifacts/quizbook/<id>/scratch/data`, `QUIZBOOK_INVITE=VERIFY123`, ports `18740` (app) and `19440` (CDP), and a **390x844 phone viewport** by default.
+- Chrome is available at the default path (or pass `--chrome` / set `SLIPBOOK_VERIFY_CHROME`).
+- Start a disposable web instance with `node .agents/skills/verify-slipbook/scripts/verify.mjs start --run <id>`. It uses an isolated data directory under `.local/verify-artifacts/slipbook/<id>/scratch/data`, `SLIPBOOK_INVITE=VERIFY123`, ports `18740` (app) and `19440` (CDP), and a **390x844 phone viewport** by default.
 - Run `doctor --run <id>` and require every check to pass (including viewport/breakpoint checks) before driving.
 - For any UI or Android task, run `device` first. A connected phone is preferred for APK checks; a connected tablet is only a tablet check and must not be reported as phone layout proof. See [android.md](./android.md).
 - Never drive an instance that was not started by this verification run; never use the real `data/` directory or the user's real browser profile.

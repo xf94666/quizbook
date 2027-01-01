@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/features/editor/markdown_blocks.dart';
+import 'package:slipbook/features/editor/markdown_blocks.dart';
 
 void main() {
   test('连续引用合并、列表项拆分并保留任务状态', () {
@@ -213,7 +213,7 @@ void main() {
     const source =
         '# C# 入门\n\n'
         '## F# 与 .NET ##\n\n'
-        '### ![图标](shijian-file://icon) **同名标题**\n\n'
+        '### ![图标](slipbook-file://icon) **同名标题**\n\n'
         '## 同名标题\n\n'
         '#### 没有闭合井号###\n\n'
         '~~~\n# 波浪线代码块里的井号\n~~~';

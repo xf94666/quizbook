@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:shijian/data/api/api_client.dart';
+import 'package:slipbook/data/api/api_client.dart';
 
 void main() {
   test('服务器地址补协议、去掉末尾斜杠和 /api/v1', () {
@@ -12,8 +12,8 @@ void main() {
       'http://127.0.0.1:8730',
     );
     expect(
-      ApiClient.normalizeServer('https://example.com/quizbook/api/v1'),
-      'https://example.com/quizbook',
+      ApiClient.normalizeServer('https://example.com/slipbook/api/v1'),
+      'https://example.com/slipbook',
     );
   });
 

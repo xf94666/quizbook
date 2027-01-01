@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:shijian/core/app_paths.dart';
-import 'package:shijian/main.dart' as app;
+import 'package:slipbook/core/app_paths.dart';
+import 'package:slipbook/main.dart' as app;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -21,12 +21,12 @@ void main() {
     expect(preferences.getString('theme_mode'), 'dark');
   });
 
-  test('数据目录插件不可用时 Windows 退回 %APPDATA%\\com.quizbook\\shijian', () async {
+  test('数据目录插件不可用时 Windows 退回 %APPDATA%\\com.slipbook\\slipbook', () async {
     final dir = await appSupportDirectory();
     final appData = Platform.environment['APPDATA'];
     expect(appData, isNotNull);
     expect(
-      p.equals(dir.path, p.join(appData!, 'com.quizbook', 'shijian')),
+      p.equals(dir.path, p.join(appData!, 'com.slipbook', 'slipbook')),
       isTrue,
       reason: '实际目录：${dir.path}',
     );

@@ -3,19 +3,19 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/models/library_file.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/storage/file_store.dart';
-import 'package:shijian/main.dart';
-import 'package:shijian/state/draft_store.dart';
-import 'package:shijian/state/entries_controller.dart';
-import 'package:shijian/state/files_controller.dart';
-import 'package:shijian/state/session_controller.dart';
-import 'package:shijian/state/settings_controller.dart';
-import 'package:shijian/state/update_controller.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/models/library_file.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/repositories/file_repository.dart';
+import 'package:slipbook/data/storage/file_store.dart';
+import 'package:slipbook/main.dart';
+import 'package:slipbook/state/draft_store.dart';
+import 'package:slipbook/state/entries_controller.dart';
+import 'package:slipbook/state/files_controller.dart';
+import 'package:slipbook/state/session_controller.dart';
+import 'package:slipbook/state/settings_controller.dart';
+import 'package:slipbook/state/update_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,7 +34,7 @@ void main() {
     late UpdateController updates;
 
     await tester.runAsync(() async {
-      temp = await Directory.systemTemp.createTemp('shijian-linked-');
+      temp = await Directory.systemTemp.createTemp('slipbook-linked-');
       database = await AppDatabase.openInMemory();
       entryRepository = SqliteEntryRepository(database);
       fileRepository = SqliteFileRepository(database);
@@ -98,7 +98,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      ShijianApp(
+      SlipBookApp(
         session: session,
         settings: settings,
         drafts: drafts,

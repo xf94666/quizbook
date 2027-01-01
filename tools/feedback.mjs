@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// QuizBook 反馈 CLI（联网读取服务器上的用户反馈）
+// SlipBook 反馈 CLI（联网读取服务器上的用户反馈）
 //
 // 用法：
-//   node tools/feedback.mjs login <账号> [密码] --server <服务器地址>   （首次登录必填，或用 QUIZBOOK_SERVER）
+//   node tools/feedback.mjs login <账号> [密码] --server <服务器地址>   （首次登录必填，或用 SLIPBOOK_SERVER）
 //   node tools/feedback.mjs list
 //   node tools/feedback.mjs show <反馈ID>
 //   node tools/feedback.mjs status <反馈ID> new|processing|done [--root-cause ... --fix ... --verification ... --version ...]
@@ -12,7 +12,7 @@
 //   node tools/feedback.mjs logout
 //   node tools/feedback.mjs whoami
 //
-// 登录 token 独立保存在 %APPDATA%\QuizBook\cli.json（Windows）或 ~/.config/quizbook/cli.json，
+// 登录 token 独立保存在 %APPDATA%\SlipBook\cli.json（Windows）或 ~/.config/slipbook/cli.json，
 // 不与浏览器/Windows 版共享，也不读取服务器数据库文件。
 
 import fs from 'node:fs';
@@ -25,9 +25,9 @@ import readline from 'node:readline';
 const DEFAULT_SERVER = '';
 
 function configPath() {
-  const base = process.env.QUIZBOOK_CLI_HOME || process.env.APPDATA ||
+  const base = process.env.SLIPBOOK_CLI_HOME || process.env.APPDATA ||
     (process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : path.join(os.homedir(), '.config'));
-  return path.join(base, 'QuizBook', 'cli.json');
+  return path.join(base, 'SlipBook', 'cli.json');
 }
 
 function readConfig() {
@@ -174,7 +174,7 @@ function renderList(r, historyOnly) {
 }
 
 function requireLogin(cfg) {
-  if (!cfg.token) fail('还没有登录。先运行：quizbook-feedback login <管理员账号>');
+  if (!cfg.token) fail('还没有登录。先运行：slipbook-feedback login <管理员账号>');
   return cfg.token;
 }
 
@@ -184,7 +184,7 @@ async function apiCall(cfg, method, apiPath, body, flags) {
   let res;
   try { res = await request(server, method, apiPath, token, body); }
   catch (e) { fail(e.message); }
-  if (res.status === 401) fail('登录已失效或未登录，请重新运行：quizbook-feedback login <管理员账号>');
+  if (res.status === 401) fail('登录已失效或未登录，请重新运行：slipbook-feedback login <管理员账号>');
   if (res.status === 403) fail((res.json && res.json.error) || '没有权限：这个账号不是管理员');
   if (res.status >= 400 || !res.json || res.json.ok === false) {
     fail((res.json && res.json.error) || ('请求失败：HTTP ' + res.status));
@@ -194,7 +194,7 @@ async function apiCall(cfg, method, apiPath, body, flags) {
 
 function printHelp() {
   console.log([
-    'QuizBook 反馈 CLI',
+    'SlipBook 反馈 CLI',
     '',
     '  login <账号> [密码] [--server 地址]   登录管理员账号并保存 token（首次用 --server 指定服务器地址）',
     '  whoami                               查看当前登录账号和服务器',
@@ -220,13 +220,13 @@ async function main() {
   if (flags.help || !cmd || cmd === 'help') { printHelp(); return; }
 
   if (cmd === 'login') {
-    const server = (flags.server || process.env.QUIZBOOK_SERVER || readConfig().server || DEFAULT_SERVER || '').replace(/\/+$/, '');
-    if (!server) fail('首次登录请用 --server 指定服务器地址，例如：quizbook-feedback login admin --server https://你的地址/quizbook');
+    const server = (flags.server || process.env.SLIPBOOK_SERVER || readConfig().server || DEFAULT_SERVER || '').replace(/\/+$/, '');
+    if (!server) fail('首次登录请用 --server 指定服务器地址，例如：slipbook-feedback login admin --server https://你的地址/slipbook');
     let name = rest[1];
     let password = rest[2];
     if (!name) name = (await promptLine('管理员账号：')).trim();
     if (!name) fail('缺少账号');
-    if (!password) password = process.env.QUIZBOOK_PASSWORD || await promptLine('密码：');
+    if (!password) password = process.env.SLIPBOOK_PASSWORD || await promptLine('密码：');
     if (!password) fail('缺少密码');
     let res;
     try { res = await request(server, 'POST', '/auth/login', null, { name, password }); }
@@ -283,7 +283,7 @@ async function main() {
 
   if (cmd === 'show') {
     const id = rest[1];
-    if (!id) fail('用法：quizbook-feedback show <反馈ID>');
+    if (!id) fail('用法：slipbook-feedback show <反馈ID>');
     const r = await apiCall(cfg, 'GET', '/admin/feedback/' + encodeURIComponent(id), null, flags);
     const f = r.feedback || {};
     if (flags.json) { console.log(JSON.stringify(f, null, 2)); return; }
@@ -318,7 +318,7 @@ async function main() {
   if (cmd === 'status') {
     const id = rest[1];
     const status = rest[2];
-    if (!id || ['new', 'processing', 'done', 'read'].indexOf(status) < 0) fail('用法：quizbook-feedback status <反馈ID> new|processing|done');
+    if (!id || ['new', 'processing', 'done', 'read'].indexOf(status) < 0) fail('用法：slipbook-feedback status <反馈ID> new|processing|done');
     const body = statusBody(flags, status);
     const r = await apiCall(cfg, 'POST', '/admin/feedback/' + encodeURIComponent(id) + '/status', body, flags);
     if (flags.json) { console.log(JSON.stringify(r.feedback || {}, null, 2)); return; }
@@ -328,7 +328,7 @@ async function main() {
 
   if (cmd === 'resolve') {
     const id = rest[1];
-    if (!id) fail('用法：quizbook-feedback resolve <反馈ID> --root-cause <原因> --fix <修改内容> [--verification <验证>] [--version <版本>]');
+    if (!id) fail('用法：slipbook-feedback resolve <反馈ID> --root-cause <原因> --fix <修改内容> [--verification <验证>] [--version <版本>]');
     const body = statusBody(flags, 'done');
     const r = await apiCall(cfg, 'POST', '/admin/feedback/' + encodeURIComponent(id) + '/status', body, flags);
     if (flags.json) { console.log(JSON.stringify(r.feedback || {}, null, 2)); return; }
@@ -342,7 +342,7 @@ async function main() {
     const items = list.items || [];
     fs.mkdirSync(outDir, { recursive: true });
     const lines = [];
-    lines.push('# QuizBook 用户反馈导出', '');
+    lines.push('# SlipBook 用户反馈导出', '');
     lines.push('导出时间：' + fmtTime(new Date().toISOString()) + '  共 ' + items.length + ' 条，待受理 ' + (list.unread || 0) + ' 条', '');
     for (const it of items) {
       const r = await apiCall(cfg, 'GET', '/admin/feedback/' + encodeURIComponent(it.id), null, flags);
@@ -379,7 +379,7 @@ async function main() {
     return;
   }
 
-  fail('未知命令：' + cmd + '\n运行 quizbook-feedback --help 查看用法');
+  fail('未知命令：' + cmd + '\n运行 slipbook-feedback --help 查看用法');
 }
 
 main().catch((e) => fail(String(e && e.message || e)));

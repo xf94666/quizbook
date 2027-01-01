@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:shijian/state/update_controller.dart';
+import 'package:slipbook/state/update_controller.dart';
 
 void main() {
   test('版本号按段比较，并去掉 v 前缀', () {
@@ -16,7 +16,7 @@ void main() {
   test('从 Release JSON 里选出 Android APK、Windows 安装器和 ZIP', () {
     final release = AppRelease.fromJson({
       'tag_name': 'v8.1.0',
-      'name': '拾笺 8.1.0',
+      'name': 'SlipBook 8.1.0',
       'body': '更新说明',
       'html_url': 'https://example.com/release',
       'assets': [
@@ -26,17 +26,17 @@ void main() {
           'size': 10,
         },
         {
-          'name': 'QuizBook-8.1.0-Android.apk',
+          'name': 'SlipBook-8.1.0-Android.apk',
           'browser_download_url': 'https://example.com/app.apk',
           'size': 100,
         },
         {
-          'name': 'QuizBook-8.1.0-Windows-x64.zip',
+          'name': 'SlipBook-8.1.0-Windows-x64.zip',
           'browser_download_url': 'https://example.com/app.zip',
           'size': 200,
         },
         {
-          'name': 'QuizBook-8.1.0-Windows-Setup.exe',
+          'name': 'SlipBook-8.1.0-Windows-Setup.exe',
           'browser_download_url': 'https://example.com/setup.exe',
           'size': 300,
         },
@@ -55,12 +55,12 @@ void main() {
     expect(updates.releasePageUrl, UpdateController.fallbackReleasePageUrl);
     updates.latest = AppRelease.fromJson({
       'tag_name': 'v8.2.0',
-      'html_url': 'https://github.com/xf94666/quizbook/releases/tag/v8.2.0',
+      'html_url': 'https://github.com/xf94666/slipbook/releases/tag/v8.2.0',
       'assets': const [],
     });
     expect(
       updates.releasePageUrl,
-      'https://github.com/xf94666/quizbook/releases/tag/v8.2.0',
+      'https://github.com/xf94666/slipbook/releases/tag/v8.2.0',
     );
     updates.dispose();
   });
@@ -71,12 +71,12 @@ void main() {
       'tag_name': 'v8.2.0',
       'assets': [
         {
-          'name': 'QuizBook-8.2.0-Windows-x64.zip',
+          'name': 'SlipBook-8.2.0-Windows-x64.zip',
           'browser_download_url': 'https://example.com/app.zip',
           'size': 200,
         },
         {
-          'name': 'QuizBook-8.2.0-Windows-Setup.exe',
+          'name': 'SlipBook-8.2.0-Windows-Setup.exe',
           'browser_download_url': 'https://example.com/setup.exe',
           'size': 300,
         },
@@ -90,7 +90,7 @@ void main() {
       'tag_name': 'v8.1.0',
       'assets': [
         {
-          'name': 'QuizBook-8.1.0-Windows-x64.zip',
+          'name': 'SlipBook-8.1.0-Windows-x64.zip',
           'browser_download_url': 'https://example.com/app.zip',
           'size': 200,
         },
@@ -106,17 +106,17 @@ void main() {
       return http.Response(
         jsonEncode({
           'tag_name': 'v8.1.0',
-          'name': '拾笺 8.1.0',
+          'name': 'SlipBook 8.1.0',
           'body': '- 新增日历\n- 修复筛选',
           'html_url': 'https://example.com/release',
           'assets': [
             {
-              'name': 'QuizBook-8.1.0-Android.apk',
+              'name': 'SlipBook-8.1.0-Android.apk',
               'browser_download_url': 'https://example.com/app.apk',
               'size': 100,
             },
             {
-              'name': 'QuizBook-8.1.0-Windows-x64.zip',
+              'name': 'SlipBook-8.1.0-Windows-x64.zip',
               'browser_download_url': 'https://example.com/app.zip',
               'size': 200,
             },

@@ -72,7 +72,7 @@ class MarkdownView extends StatelessWidget {
   /// 为空时保持只读的静态图标。
   final void Function(int index, bool checked)? onToggleTask;
 
-  /// 点击 `shijian-entry://` 内部文档链接时回调目标条目 id（#25）。
+  /// 点击 `slipbook-entry://` 内部文档链接时回调目标条目 id（#25）。
   final void Function(String entryId)? onOpenEntry;
 
   /// 按块下标绑定的 GlobalKey：供详情页拿到每个块的 RenderBox 做锚点定位
@@ -114,7 +114,7 @@ class MarkdownView extends StatelessWidget {
                 );
               },
         imageBuilder: (uri, title, alt) {
-          if (uri.scheme == 'shijian-file') {
+          if (uri.scheme == 'slipbook-file') {
             final id = uri.host.isNotEmpty
                 ? uri.host
                 : uri.path.replaceFirst(RegExp(r'^/+'), '');
@@ -234,7 +234,7 @@ class MarkdownView extends StatelessWidget {
         onTapLink: (text, href, title) async {
           final uri = href == null ? null : Uri.tryParse(href);
           if (uri == null) return;
-          if (uri.scheme == 'shijian-entry') {
+          if (uri.scheme == 'slipbook-entry') {
             final id = uri.host.isNotEmpty
                 ? uri.host
                 : uri.path.replaceFirst(RegExp(r'^/+'), '');
@@ -322,7 +322,7 @@ class MarkdownView extends StatelessWidget {
     final uri = Uri.tryParse(match.group(2)!);
     if (uri == null) return null;
     Widget child;
-    if (uri.scheme == 'shijian-file') {
+    if (uri.scheme == 'slipbook-file') {
       final id = uri.host.isNotEmpty
           ? uri.host
           : uri.path.replaceFirst(RegExp(r'^/+'), '');

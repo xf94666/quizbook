@@ -7,7 +7,7 @@ import '../models/entry.dart';
 /// 桌面端没有统一的系统分享面板，调用会返回 false，
 /// 调用方应降级成「复制为 Markdown」或「导出文件」。
 class SystemShare {
-  static const MethodChannel _channel = MethodChannel('shijian/share_out');
+  static const MethodChannel _channel = MethodChannel('slipbook/share_out');
 
   static Future<bool> text(String text, {String? subject}) async {
     if (text.trim().isEmpty) return false;

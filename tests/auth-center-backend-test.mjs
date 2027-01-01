@@ -39,7 +39,7 @@ async function api(p, opt = {}) {
 
 let server;
 try {
-  process.env.QUIZBOOK_INVITE = 'TEST123';
+  process.env.SLIPBOOK_INVITE = 'TEST123';
   server = await createAuthServer({ dataDir: DATA, host: '127.0.0.1', port: PORT });
 
   // ---- 状态与注册/登录 ----
@@ -72,20 +72,20 @@ try {
 
   const sess = await api('/api/v1/sessions', { token: alice });
   check('会话列表含两个设备', sess.status === 200 && sess.json.sessions.length === 2, JSON.stringify(sess.json && sess.json.sessions));
-  check('当前会话标记', sess.json.sessions.some((s) => s.current && s.app === 'quizbook'), JSON.stringify(sess.json && sess.json.sessions));
+  check('当前会话标记', sess.json.sessions.some((s) => s.current && s.app === 'slipbook'), JSON.stringify(sess.json && sess.json.sessions));
 
   // ---- 应用隔离 ----
   const vAuth = await api('/api/v1/verify', { method: 'POST', body: { token: alice, app: 'auth' } });
-  check('quizbook token 不能验 auth 应用', vAuth.status === 401, vAuth.status + ' ' + vAuth.text);
-  const vQb = await api('/api/v1/verify', { method: 'POST', body: { token: alice, app: 'quizbook' } });
-  check('quizbook token 验 quizbook 应用通过', vQb.status === 200 && vQb.json.ok === true, JSON.stringify(vQb.json));
+  check('slipbook token 不能验 auth 应用', vAuth.status === 401, vAuth.status + ' ' + vAuth.text);
+  const vQb = await api('/api/v1/verify', { method: 'POST', body: { token: alice, app: 'slipbook' } });
+  check('slipbook token 验 slipbook 应用通过', vQb.status === 200 && vQb.json.ok === true, JSON.stringify(vQb.json));
 
   const loginAuth = await api('/api/v1/auth/login', { method: 'POST', body: { name: 'alice', password: 'alice12345', app: 'auth' } });
   const aliceAuth = loginAuth.json && loginAuth.json.token;
   check('auth 应用登录成功', loginAuth.status === 200 && !!aliceAuth, loginAuth.status + ' ' + loginAuth.text);
   check('auth 登录 role 返回 globalRole', loginAuth.json.user.role === 'user', JSON.stringify(loginAuth.json && loginAuth.json.user));
   const vAuthOk = await api('/api/v1/verify', { method: 'POST', body: { token: aliceAuth, app: 'auth' } });
-  const vQb2 = await api('/api/v1/verify', { method: 'POST', body: { token: aliceAuth, app: 'quizbook' } });
+  const vQb2 = await api('/api/v1/verify', { method: 'POST', body: { token: aliceAuth, app: 'slipbook' } });
   check('auth token 只能验 auth', vAuthOk.status === 200 && vQb2.status === 401, vAuthOk.status + ' ' + vQb2.status);
   const authMe = await api('/api/v1/auth/me', { token: aliceAuth });
   check('auth 应用 token 可访问 /auth/me', authMe.status === 200 && authMe.json && authMe.json.user && authMe.json.user.id === 'u1', authMe.status + ' ' + authMe.text.slice(0, 120));
@@ -143,11 +143,11 @@ try {
 
   // ---- 会话 revoke 后 token 失效；双设备互踢 ----
   const sessionsA = await api('/api/v1/sessions', { token: alice });
-  const other = sessionsA.json.sessions.find((s) => s.deviceName === 'phone' && s.app === 'quizbook') ||
+  const other = sessionsA.json.sessions.find((s) => s.deviceName === 'phone' && s.app === 'slipbook') ||
     sessionsA.json.sessions.find((s) => !s.current);
   const revoke = await api('/api/v1/sessions/' + other.id + '/revoke', { token: alice, method: 'POST' });
   check('撤销第二设备会话', revoke.status === 200, revoke.status + ' ' + revoke.text);
-  const v2 = await api('/api/v1/verify', { method: 'POST', body: { token: alice2, app: 'quizbook' } });
+  const v2 = await api('/api/v1/verify', { method: 'POST', body: { token: alice2, app: 'slipbook' } });
   check('被撤销会话 token 失效', v2.status === 401, v2.status + ' ' + v2.text);
 
   // ---- global admin：账号 / 应用 / 成员 ----
@@ -155,9 +155,9 @@ try {
   check('accounts 列全部账号含 globalRole', accounts.status === 200 && accounts.json.accounts.length === 2, JSON.stringify(accounts.json));
   check('账号含各 app 角色', accounts.json.accounts.every((a) => Array.isArray(a.apps) && a.apps.length > 0), JSON.stringify(accounts.json));
   const apps = await api('/api/v1/admin/apps', { token: alice });
-  check('apps 含 quizbook/auth', apps.status === 200 && apps.json.apps.some((a) => a.id === 'quizbook') && apps.json.apps.some((a) => a.id === 'auth'), JSON.stringify(apps.json));
-  const members = await api('/api/v1/admin/apps/quizbook/members', { token: alice });
-  check('quizbook 成员列表', members.status === 200 && members.json.members.length === 2, JSON.stringify(members.json));
+  check('apps 含 slipbook/auth', apps.status === 200 && apps.json.apps.some((a) => a.id === 'slipbook') && apps.json.apps.some((a) => a.id === 'auth'), JSON.stringify(apps.json));
+  const members = await api('/api/v1/admin/apps/slipbook/members', { token: alice });
+  check('slipbook 成员列表', members.status === 200 && members.json.members.length === 2, JSON.stringify(members.json));
   const addMember = await api('/api/v1/admin/apps/auth/members', { token: alice, method: 'POST', body: { accountId: 'u2', role: 'admin' } });
   check('给应用添加成员', addMember.status === 200 && addMember.json.role === 'admin', addMember.status + ' ' + addMember.text);
 
@@ -174,10 +174,10 @@ try {
   const noPersonSess = db0.prepare('SELECT COUNT(*) AS n FROM sessions WHERE account_id = ?').get(noPersonId);
   check('issueToken:false 注册后会话数为 0', Number(noPersonSess.n) === 0, JSON.stringify(noPersonSess));
 
-  // 带 deviceName 的 QuizBook 注册：会话设备名非空。
+  // 带 deviceName 的 SlipBook 注册：会话设备名非空。
   const regDev = await api('/api/v1/auth/register', {
     method: 'POST',
-    body: { name: 'deviceperson', password: 'device123456', invite: inviteNow, deviceName: 'QuizBook 手机' },
+    body: { name: 'deviceperson', password: 'device123456', invite: inviteNow, deviceName: 'SlipBook 手机' },
   });
   check('带设备名注册成功', regDev.status === 200 && !!regDev.json.token, regDev.status + ' ' + regDev.text);
   const devRow = db0.prepare('SELECT device_name, grant_source FROM sessions WHERE account_id = ?').get(regDev.json.user.id);
@@ -189,7 +189,7 @@ try {
   const laterIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   db0.prepare(`INSERT INTO sessions(id, account_id, app_id, device_name, grant_source, created_at, last_seen_at, expires_at)
       VALUES(?,?,?,?,?,?,?,?)`)
-    .run('legacy-empty-dev', 'u1', 'quizbook', '', 'password', nowIso, nowIso, laterIso);
+    .run('legacy-empty-dev', 'u1', 'slipbook', '', 'password', nowIso, nowIso, laterIso);
   const legacyView = listSessions(db0, 'u1').find((s) => s.id === 'legacy-empty-dev');
   check('历史空设备名会话兜底为未知设备', !!legacyView && legacyView.deviceName === '未知设备', JSON.stringify(legacyView));
 
@@ -206,7 +206,7 @@ try {
   const loginAuthBob = await api('/api/v1/auth/login', { method: 'POST', body: { name: 'robert', password: 'bob678901', app: 'auth' } });
   check('web_login_enabled=0 拒绝 auth 登录', loginAuthBob.status === 403, loginAuthBob.status + ' ' + loginAuthBob.text);
   const loginQbBob = await api('/api/v1/auth/login', { method: 'POST', body: { name: 'robert', password: 'bob678901' } });
-  check('同账号 quizbook 登录允许', loginQbBob.status === 200, loginQbBob.status + ' ' + loginQbBob.text);
+  check('同账号 slipbook 登录允许', loginQbBob.status === 200, loginQbBob.status + ' ' + loginQbBob.text);
 
   // ---- must_change_password 守卫 ----
   createAdminAccount(DATA, 'tempadmin', '12345678');
@@ -228,7 +228,7 @@ try {
   // ---- 登出 ----
   const logout = await api('/api/v1/auth/logout', { token: alice, method: 'POST' });
   check('登出成功', logout.status === 200, logout.status + ' ' + logout.text);
-  const vAfterLogout = await api('/api/v1/verify', { method: 'POST', body: { token: alice, app: 'quizbook' } });
+  const vAfterLogout = await api('/api/v1/verify', { method: 'POST', body: { token: alice, app: 'slipbook' } });
   check('登出后 token 失效', vAfterLogout.status === 401, vAfterLogout.status + ' ' + vAfterLogout.text);
 } catch (e) {
   check('测试过程未抛异常', false, e && e.stack || String(e));
@@ -236,11 +236,11 @@ try {
   try { if (server) await server.close(); } catch (e) {}
 }
 
-// ---- 迁移：旧 quizbook.db 保留 id / 角色 ----
+// ---- 迁移：旧 slipbook.db 保留 id / 角色 ----
 async function runMigrationTest() {
   const mdir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-center-mig-'));
   try {
-    const legacy = new DatabaseSync(path.join(mdir, 'quizbook.db'));
+    const legacy = new DatabaseSync(path.join(mdir, 'slipbook.db'));
     legacy.exec(`
       CREATE TABLE groups(id TEXT PRIMARY KEY, name TEXT);
       CREATE TABLE users(id TEXT PRIMARY KEY, group_id TEXT, name TEXT, name_lower TEXT,
@@ -263,9 +263,9 @@ async function runMigrationTest() {
     const u2 = mdb.prepare('SELECT * FROM users WHERE id = ?').get('u2');
     check('迁移保留原 id', !!u1 && !!u2, u1 && u1.id + ',' + u2.id);
     check('迁移 admin 全局角色与应用角色', u1.global_role === 'admin' && u1.role === 'admin' &&
-      mdb.prepare("SELECT role_code FROM app_members WHERE account_id='u1' AND app_id='quizbook'").get().role_code === 'admin', JSON.stringify(u1));
+      mdb.prepare("SELECT role_code FROM app_members WHERE account_id='u1' AND app_id='slipbook'").get().role_code === 'admin', JSON.stringify(u1));
     check('迁移 member 应用角色', u2.role === 'member' &&
-      mdb.prepare("SELECT role_code FROM app_members WHERE account_id='u2' AND app_id='quizbook'").get().role_code === 'member', JSON.stringify(u2));
+      mdb.prepare("SELECT role_code FROM app_members WHERE account_id='u2' AND app_id='slipbook'").get().role_code === 'member', JSON.stringify(u2));
     const invite = mdb.prepare('SELECT code FROM invites WHERE id = ?').get('default');
     check('迁移邀请码保留', invite && invite.code === 'OLDCODE', JSON.stringify(invite));
 

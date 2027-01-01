@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/features/entries/entry_card.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/features/entries/entry_card.dart';
 
 Entry _entry({required String category}) {
   final now = DateTime(2026, 12, 26, 9);

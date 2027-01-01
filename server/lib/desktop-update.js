@@ -1,5 +1,5 @@
 // Windows 桌面版应用内更新：读取 GitHub Releases，下载 Windows zip，调用 PowerShell 脚本覆盖安装目录并重启。
-// 只有 QUIZBOOK_DESKTOP=1 时才启用；接口仅允许本机回环访问。
+// 只有 SLIPBOOK_DESKTOP=1 时才启用；接口仅允许本机回环访问。
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const OWNER = 'xf94666';
-const REPO = 'quizbook';
+const REPO = 'slipbook';
 const API_URL = 'https://api.github.com/repos/' + OWNER + '/' + REPO + '/releases/latest';
 const DOWNLOAD_PREFIX = 'https://github.com/' + OWNER + '/' + REPO + '/releases/download/';
 
@@ -27,7 +27,7 @@ export function compareVersions(a, b) {
 
 export function pickWindowsAsset(assets) {
   const list = Array.isArray(assets) ? assets : [];
-  const exact = list.find((a) => /^quizbook-windows\.zip$/i.test(String(a && a.name || '')));
+  const exact = list.find((a) => /^slipbook-windows\.zip$/i.test(String(a && a.name || '')));
   if (exact) return exact;
   return list.find((a) => /\.zip$/i.test(String(a && a.name || '')) && /windows/i.test(String(a && a.name || ''))) || null;
 }
@@ -43,21 +43,21 @@ export function createDesktopUpdater(options = {}) {
   const isWindows = options.isWindows !== undefined ? !!options.isWindows : process.platform === 'win32';
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const spawnImpl = options.spawnImpl || spawn;
-  const apiUrl = options.apiUrl || process.env.QUIZBOOK_UPDATE_API || API_URL;
+  const apiUrl = options.apiUrl || process.env.SLIPBOOK_UPDATE_API || API_URL;
   const downloadPrefix = options.downloadPrefix || DOWNLOAD_PREFIX;
   const timeoutMs = options.timeoutMs || 10000;
   const downloadTimeoutMs = options.downloadTimeoutMs || 10 * 60 * 1000;
 
-  let version = normalizeVersion(options.version || process.env.QUIZBOOK_VERSION || '');
+  let version = normalizeVersion(options.version || process.env.SLIPBOOK_VERSION || '');
   if (!version) {
     try { version = normalizeVersion(fs.readFileSync(path.join(root, 'version.txt'), 'utf8')); } catch (e) {}
   }
   if (!version) version = '0.0.0';
 
-  const profileDir = options.profileDir || process.env.QUIZBOOK_PROFILE_DIR
-    || path.join(process.env.LOCALAPPDATA || os.homedir(), 'QuizBook', 'browser-profile');
+  const profileDir = options.profileDir || process.env.SLIPBOOK_PROFILE_DIR
+    || path.join(process.env.LOCALAPPDATA || os.homedir(), 'SlipBook', 'browser-profile');
   const updatesDir = options.updatesDir
-    || path.join(process.env.LOCALAPPDATA || os.homedir(), 'QuizBook', 'updates');
+    || path.join(process.env.LOCALAPPDATA || os.homedir(), 'SlipBook', 'updates');
   let scriptPath = options.scriptPath || '';
   if (!scriptPath) {
     const candidates = [
@@ -66,7 +66,7 @@ export function createDesktopUpdater(options = {}) {
     ];
     scriptPath = candidates.find((p) => fs.existsSync(p)) || candidates[0];
   }
-  const exePath = options.exePath || path.join(root, 'QuizBook.exe');
+  const exePath = options.exePath || path.join(root, 'SlipBook.exe');
 
   let lastCheck = null;
   let lastCheckAt = 0;
@@ -78,7 +78,7 @@ export function createDesktopUpdater(options = {}) {
 
   async function fetchRelease() {
     const res = await fetchImpl(apiUrl, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'QuizBook-Desktop-Updater' },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'SlipBook-Desktop-Updater' },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 404) throw new Error('还没有发布版本');
@@ -145,13 +145,13 @@ export function createDesktopUpdater(options = {}) {
 
   async function runDownload(rel) {
     fs.mkdirSync(updatesDir, { recursive: true });
-    const safeAsset = path.basename(rel.assetName || ('QuizBook-Windows-' + normalizeVersion(rel.tag).replace(/[^0-9A-Za-z._-]/g, '_') + '.zip'))
+    const safeAsset = path.basename(rel.assetName || ('SlipBook-Windows-' + normalizeVersion(rel.tag).replace(/[^0-9A-Za-z._-]/g, '_') + '.zip'))
       .replace(/[^0-9A-Za-z._-]/g, '_');
     const zipPath = path.join(updatesDir, safeAsset);
     const tmpPath = zipPath + '.part';
 
     const res = await fetchImpl(rel.url, {
-      headers: { 'User-Agent': 'QuizBook-Desktop-Updater' },
+      headers: { 'User-Agent': 'SlipBook-Desktop-Updater' },
       redirect: 'follow',
       signal: AbortSignal.timeout(downloadTimeoutMs),
     });

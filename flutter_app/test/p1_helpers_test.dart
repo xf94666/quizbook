@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/core/logging/run_log.dart';
-import 'package:shijian/data/backup/backup_bridge.dart';
+import 'package:slipbook/core/logging/run_log.dart';
+import 'package:slipbook/data/backup/backup_bridge.dart';
 
 void main() {
   group('#20 运行日志倒序展示', () {
@@ -44,17 +44,17 @@ void main() {
   group('#22 备份位置说明区分公共目录和私有目录', () {
     test('MediaStore 相对路径和旧系统绝对路径都识别为公共下载目录', () {
       expect(
-        BackupBridge.isPublicBackupLocation('Download/拾笺备份/auto-1.zip'),
+        BackupBridge.isPublicBackupLocation('Download/SlipBook备份/auto-1.zip'),
         isTrue,
       );
       expect(
         BackupBridge.isPublicBackupLocation(
-          '/storage/emulated/0/Download/拾笺备份/auto-1.zip',
+          '/storage/emulated/0/Download/SlipBook备份/auto-1.zip',
         ),
         isTrue,
       );
       final publicHint = BackupBridge.backupLocationHint(
-        'Download/拾笺备份/auto-1.zip',
+        'Download/SlipBook备份/auto-1.zip',
       );
       expect(publicHint, contains('公共下载目录'));
       expect(publicHint, contains('手动删除'));
@@ -64,7 +64,7 @@ void main() {
 
     test('应用私有目录提示卸载或清除数据会丢失，不再误写卸载仍保留', () {
       const privateLocation =
-          '/data/user/0/com.quizbook.shijian/app_flutter/backups/auto-1.zip';
+          '/data/user/0/com.slipbook.app/app_flutter/backups/auto-1.zip';
       expect(BackupBridge.isPublicBackupLocation(privateLocation), isFalse);
       final privateHint = BackupBridge.backupLocationHint(privateLocation);
       expect(privateHint, contains('应用私有目录'));

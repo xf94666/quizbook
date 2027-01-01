@@ -4,9 +4,9 @@ import 'app_palette.dart';
 
 export 'app_palette.dart';
 
-/// 拾笺的语义色入口。
+/// SlipBook的语义色入口。
 ///
-/// 页面里统一写 `AppColors.xxx`；具体色值来自 [palette]，由 `ShijianApp`
+/// 页面里统一写 `AppColors.xxx`；具体色值来自 [palette]，由 `SlipBookApp`
 /// 按当前主题（跟随系统 / 浅色 / 深色）在构建整棵树之前切换。
 class AppColors {
   const AppColors._();

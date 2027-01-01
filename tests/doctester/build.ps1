@@ -57,13 +57,13 @@ $zip.Dispose()
 & $zipalign -f 4 $apkPath (Join-Path $build 'aligned.apk')
 if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 
-$ks = Join-Path (Split-Path $root -Parent | Split-Path -Parent) 'android\.build\quizbook.keystore'
+$ks = Join-Path (Split-Path $root -Parent | Split-Path -Parent) 'android\.build\slipbook.keystore'
 if (-not (Test-Path $ks)) {
-  & keytool -genkeypair -keystore $ks -alias quizbook -keyalg RSA -keysize 2048 -validity 10950 `
-    -storepass quizbook -keypass quizbook -dname "CN=QuizBook, O=Local, C=CN"
+  & keytool -genkeypair -keystore $ks -alias slipbook -keyalg RSA -keysize 2048 -validity 10950 `
+    -storepass slipbook -keypass slipbook -dname "CN=SlipBook, O=Local, C=CN"
 }
 $apk = Join-Path $out 'doctester.apk'
-& cmd /c "`"$apksigner`" sign --ks `"$ks`" --ks-key-alias quizbook --ks-pass pass:quizbook --key-pass pass:quizbook --out `"$apk`" `"$(Join-Path $build 'aligned.apk')`""
+& cmd /c "`"$apksigner`" sign --ks `"$ks`" --ks-key-alias slipbook --ks-pass pass:slipbook --key-pass pass:slipbook --out `"$apk`" `"$(Join-Path $build 'aligned.apk')`""
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
 
 Write-Host "完成：$apk（$([math]::Round((Get-Item $apk).Length/1KB)) KB）"

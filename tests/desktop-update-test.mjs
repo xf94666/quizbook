@@ -12,7 +12,7 @@ function check(name, ok, extra = '') {
 }
 
 check('版本号按数字比较', compareVersions('v0.5.5', '0.5.4') > 0 && compareVersions('0.5.4', 'v0.5.4') === 0 && compareVersions('1.0.0', '0.9.9') > 0);
-check('优先选择 Windows zip', pickWindowsAsset([{ name: 'quizbook.apk' }, { name: 'QuizBook-Windows.zip' }]).name === 'QuizBook-Windows.zip');
+check('优先选择 Windows zip', pickWindowsAsset([{ name: 'slipbook.apk' }, { name: 'SlipBook-Windows.zip' }]).name === 'SlipBook-Windows.zip');
 check('忽略非 Windows 压缩包', pickWindowsAsset([{ name: 'source.zip' }]) === null);
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-desktop-update-'));
@@ -25,15 +25,15 @@ const release = {
   tag_name: 'v0.5.5',
   body: '修复更新问题',
   assets: [
-    { name: 'quizbook-0.5.5.apk', browser_download_url: 'https://example.invalid/app.apk', size: 100 },
-    { name: 'QuizBook-Windows.zip', browser_download_url: 'https://github.com/xf94666/quizbook/releases/download/v0.5.5/QuizBook-Windows.zip', size: payload.length, digest: 'sha256:' + sha },
+    { name: 'slipbook-0.5.5.apk', browser_download_url: 'https://example.invalid/app.apk', size: 100 },
+    { name: 'SlipBook-Windows.zip', browser_download_url: 'https://github.com/xf94666/slipbook/releases/download/v0.5.5/SlipBook-Windows.zip', size: payload.length, digest: 'sha256:' + sha },
   ],
 };
 const fetchImpl = async (url) => {
   if (String(url).includes('/releases/latest')) {
     return new Response(JSON.stringify(release), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
-  if (String(url).includes('QuizBook-Windows.zip')) {
+  if (String(url).includes('SlipBook-Windows.zip')) {
     return new Response(payload, { status: 200, headers: { 'Content-Length': String(payload.length) } });
   }
   return new Response('not found', { status: 404 });
@@ -52,7 +52,7 @@ const updater = createDesktopUpdater({
 });
 
 const info = await updater.check();
-check('检查到新版本并选中 Windows 包', info.ok && info.hasUpdate && info.tag === 'v0.5.5' && info.assetName === 'QuizBook-Windows.zip', JSON.stringify(info));
+check('检查到新版本并选中 Windows 包', info.ok && info.hasUpdate && info.tag === 'v0.5.5' && info.assetName === 'SlipBook-Windows.zip', JSON.stringify(info));
 
 const started = await updater.start('v0.5.5');
 check('开始下载', started.ok && started.status === 'downloading', JSON.stringify(started));

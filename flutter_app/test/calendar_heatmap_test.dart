@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/features/calendar/calendar_page.dart';
+import 'package:slipbook/features/calendar/calendar_page.dart';
 
 void main() {
   test('日历热度按相对最大值分 0–4 档，不显示具体条数', () {

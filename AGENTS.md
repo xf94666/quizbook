@@ -1,14 +1,14 @@
 # AGENTS.md
 
-本仓库包含两个代际的产品：**主力客户端 `flutter_app/`（拾笺，当前版本见 `flutter_app/pubspec.yaml`）**，以及进入维护态的 **旧版 Web/WebView（`web/`、`server/`、`android/`）**。
+本仓库是 **SlipBook**：客户端在 `flutter_app/`（Flutter，Android + Windows，版本见 `flutter_app/pubspec.yaml`），配套有账号服务 `server/`、账号中心 `auth-center/`、回归测试 `tests/` 与脚本 `tools/`。
 
 ## 按任务按需阅读（不要全量盲读）
 
 | 任务类型 | 先读 |
 | --- | --- |
-| 日常开发、构建、分支、发版 | `.agents/skills/quizbook-dev/SKILL.md` |
+| 日常开发、构建、分支、发版 | `.agents/skills/slipbook-dev/SKILL.md` |
 | 本机路径、keystore、证书指纹、GitHub 鉴权 | `.local/dev-local.md`（不提交 Git） |
-| 改动验证与回归矩阵 | `.agents/skills/verify-quizbook/checklists.md`（Flutter 见 `flutter_app/TESTING.md`） |
+| 改动验证与回归矩阵 | `.agents/skills/verify-slipbook/checklists.md`（Flutter 见 `flutter_app/TESTING.md`） |
 | 复杂新需求 / 跨模块大改造 | `.agents/skills/feature-delivery/SKILL.md` |
 | Bug、报错、异常排查 | `.agents/skills/troubleshoot/SKILL.md` |
 | 用户明确要求并行 / 多模块无依赖拆分 | `.agents/skills/fast-parallel/SKILL.md`（配合 `agent-progress-monitor`） |

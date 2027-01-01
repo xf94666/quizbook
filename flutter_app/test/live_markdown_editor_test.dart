@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shijian/features/editor/live_markdown_editor.dart';
-import 'package:shijian/features/editor/markdown_blocks.dart';
-import 'package:shijian/widgets/markdown_view.dart';
+import 'package:slipbook/features/editor/live_markdown_editor.dart';
+import 'package:slipbook/features/editor/markdown_blocks.dart';
+import 'package:slipbook/widgets/markdown_view.dart';
 
 void main() {
   testWidgets('即时编辑器：未激活渲染、点击进入源码、任务可勾选、回车拆块', (tester) async {
@@ -515,14 +515,14 @@ void main() {
       '```dart\nvoid main() {\n  print("hi");\n}\n```',
       '| 名称 | 数量 |\n| --- | --- |\n| 苹果 | 3 |',
       '- 列表一\n- 列表二',
-      '![图 A](shijian-file://img-a)',
-      '![图 B](shijian-file://img-b)',
+      '![图 A](slipbook-file://img-a)',
+      '![图 B](slipbook-file://img-b)',
       '目标段落',
       for (var i = 0; i < 28; i++) '结尾段落 $i',
     ];
     final body = parts.join('\n\n');
     final blocks = splitMarkdownBlocks(body);
-    final targetRaw = '![图 B](shijian-file://img-b)';
+    final targetRaw = '![图 B](slipbook-file://img-b)';
     final targetIndex = blocks.indexWhere((block) => block.raw == targetRaw);
     expect(targetIndex, greaterThan(0));
     final controller = TextEditingController(text: body);

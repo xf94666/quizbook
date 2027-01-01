@@ -340,7 +340,7 @@ class _InboxTile extends StatelessWidget {
     final title = isEntry
         ? item.name
               .replaceFirst(
-                RegExp(r'\.shijian-entry$', caseSensitive: false),
+                RegExp(r'\.slipbook-entry$', caseSensitive: false),
                 '',
               )
               .replaceFirst(RegExp(r'-\d{10,}$'), '')

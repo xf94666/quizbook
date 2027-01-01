@@ -59,7 +59,7 @@ import javax.net.ssl.X509TrustManager;
 
 /**
  * 统一账号中心 WebView 壳：多服务器配置（原生页面）+ 远端 /auth/，仅信任内置服务器证书。
- * 深链：authcenter://authorize?...&server=<urlencoded https://host/auth/> ；回跳：quizbook://auth/callback?...
+ * 深链：authcenter://authorize?...&server=<urlencoded https://host/auth/> ；回跳：slipbook://auth/callback?...
  *
  * 存储（SharedPreferences "authcenter"，键 "servers"）：
  * {"servers":[{"id","name","url"}],"currentId":"..."}
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
 
     private static final String PREFS = "authcenter";
     private static final String KEY_DATA = "servers";
-    private static final String QUIZBOOK_PACKAGE = "com.quizbook.local";
+    private static final String SLIPBOOK_PACKAGE = "com.slipbook.app";
     private static final String HEALTH_PATH = "api/v1/health";
 
     private WebView web;
@@ -733,20 +733,20 @@ public class MainActivity extends Activity {
         return auth;
     }
 
-    /** WebView 内的 URL 拦截：回跳 QuizBook、内部 authcenter 深链转 https，其余放行。 */
+    /** WebView 内的 URL 拦截：回跳 SlipBook、内部 authcenter 深链转 https，其余放行。 */
     private boolean handleUri(Uri uri) {
         if (uri == null) return false;
         String scheme = uri.getScheme();
         if (scheme == null) return false;
 
-        if ("quizbook".equals(scheme)) {
+        if ("slipbook".equals(scheme)) {
             Intent i = new Intent(Intent.ACTION_VIEW, uri);
-            i.setPackage(QUIZBOOK_PACKAGE);
+            i.setPackage(SLIPBOOK_PACKAGE);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             try {
                 startActivity(i);
             } catch (Exception e) {
-                Toast.makeText(this, "未安装资料与记录 App", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "未安装SlipBook App", Toast.LENGTH_LONG).show();
             }
             return true;
         }

@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/share/entry_share.dart';
-import 'package:shijian/state/entries_controller.dart';
-import 'package:shijian/state/session_controller.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/models/entry.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/share/entry_share.dart';
+import 'package:slipbook/state/entries_controller.dart';
+import 'package:slipbook/state/session_controller.dart';
 
 Entry _entry() {
   final now = DateTime(2026, 12, 26, 10);
@@ -106,8 +106,8 @@ void main() {
       entries: entries,
       repository: repository,
     );
-    final dir = await Directory.systemTemp.createTemp('shijian-entry-');
-    final file = File('${dir.path}/分享标题.shijian-entry');
+    final dir = await Directory.systemTemp.createTemp('slipbook-entry-');
+    final file = File('${dir.path}/分享标题.slipbook-entry');
     await file.writeAsString(
       jsonEncode(EntrySharePayload.fromEntry(_entry()).toJson()),
     );

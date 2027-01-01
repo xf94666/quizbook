@@ -61,4 +61,4 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 - 收工前读回自己的 JSON 自检：`status` 与步骤状态一致、所有节点更新已落盘；写盘失败要重试并在回复里说明，不能静默忽略。
 - 所有步骤都为 `done` 且 2 分钟未更新，窗口才自动按已收尾显示；仍有 `pending` / `blocked` / `doing` 时不会误判完成，但超过 30 分钟无更新会显示为“已中断”，之后再有写入会自动恢复为进行中。**这 30 分钟只是面板兜底，不能替代监督者**：运行中的任务须靠 `runs/` 心跳与监督者巡检更早发现失联、无进展和重复错误。
 - 独立测试未通过、监督者有未处理阻塞时，任何步骤不得标 `done`；主代理最终收尾前必须读回测试者报告与监督者记录。
-- 文件小样：`{"title":"…","project":"QuizBook","conversation":"…","status":"running","summary":"…","steps":[{"id":"s1","title":"…","agent":"主代理","status":"doing","tags":["browser"],"files":1,"lines":80,"note":"…"}],"history":[{"text":"开始处理"}]}`（不写任何时间字段与 estimateMin；时间由 monitor 台账记录，估时由 tags+规模自动公式生成）
+- 文件小样：`{"title":"…","project":"SlipBook","conversation":"…","status":"running","summary":"…","steps":[{"id":"s1","title":"…","agent":"主代理","status":"doing","tags":["browser"],"files":1,"lines":80,"note":"…"}],"history":[{"text":"开始处理"}]}`（不写任何时间字段与 estimateMin；时间由 monitor 台账记录，估时由 tags+规模自动公式生成）

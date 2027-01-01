@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/features/editor/markdown_blocks.dart';
-import 'package:shijian/features/editor/markdown_editing.dart';
+import 'package:slipbook/features/editor/markdown_blocks.dart';
+import 'package:slipbook/features/editor/markdown_editing.dart';
 
 String apply(void Function(TextEditingController controller) tool) {
   final controller = TextEditingController();
@@ -66,12 +66,12 @@ void main() {
   test('本地图片语法作为独立图片块插入并能被解析', () {
     final controller = TextEditingController(text: '开头');
     controller.selection = const TextSelection.collapsed(offset: 2);
-    MarkdownEditing.block(controller, '![参考图](shijian-file://file-1)');
+    MarkdownEditing.block(controller, '![参考图](slipbook-file://file-1)');
     final blocks = splitMarkdownBlocks(controller.text)
         .where((block) => block.raw.isNotEmpty)
         .toList();
     expect(blocks.map((b) => b.type).toList(), ['paragraph', 'image']);
-    expect(blocks.last.raw, '![参考图](shijian-file://file-1)');
+    expect(blocks.last.raw, '![参考图](slipbook-file://file-1)');
     controller.dispose();
   });
 

@@ -22,9 +22,9 @@ class EntrySharePayload {
     this.history = const [],
   });
 
-  static const String format = 'shijian.entry';
+  static const String format = 'slipbook.entry';
   static const int version = 1;
-  static const String extension = '.shijian-entry';
+  static const String extension = '.slipbook-entry';
 
   final String title;
   final String body;

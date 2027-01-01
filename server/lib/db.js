@@ -1,4 +1,4 @@
-// SQLite 存储：单文件 data/quizbook.db，用 Node 内置 node:sqlite，零第三方依赖。
+// SQLite 存储：单文件 data/slipbook.db，用 Node 内置 node:sqlite，零第三方依赖。
 // 只存结构化数据；资料原件、证书、邀请码仍然留在各自文件里。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ const SCHEMA_VERSION = 5;
 const cache = new Map();
 
 function dbFile(dataDir) {
-  return path.join(dataDir, 'quizbook.db');
+  return path.join(dataDir, 'slipbook.db');
 }
 
 const SCHEMA = `

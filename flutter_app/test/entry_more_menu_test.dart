@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shijian/widgets/entry_more_menu.dart';
+import 'package:slipbook/widgets/entry_more_menu.dart';
 
 void main() {
   test('列表与详情共用同一动作顺序，编辑页按已有/新建区分', () {

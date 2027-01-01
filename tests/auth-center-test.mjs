@@ -1,5 +1,5 @@
-// 独立账号中心回归：独立 auth-center 启动/注册/登录、QuizBook 旧接口兼容、
-// 两个应用隔离、会话列表 + 撤销后原 token 失效、旧 quizbook.db 迁移、双设备互踢。
+// 独立账号中心回归：独立 auth-center 启动/注册/登录、SlipBook 旧接口兼容、
+// 两个应用隔离、会话列表 + 撤销后原 token 失效、旧 slipbook.db 迁移、双设备互踢。
 // 跑法：node tests/auth-center-test.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -59,7 +59,7 @@ let saLog = '', qb1Log = '', qb2Log = '';
 try {
   // ---- 独立 auth-center（18792，独立数据目录 SA）----
   const sa = spawn(process.execPath, [path.join(ROOT, 'auth-center', 'server.mjs')], {
-    env: { ...process.env, AUTH_PORT: String(AUTH_PORT), AUTH_DATA: SA, QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
+    env: { ...process.env, AUTH_PORT: String(AUTH_PORT), AUTH_DATA: SA, SLIPBOOK_INVITE: 'TEST123', SLIPBOOK_NO_TLS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   children.push(sa);
@@ -70,16 +70,16 @@ try {
   const health = await api(AUTH_BASE, '/api/v1/health');
   check('独立 auth-center 健康检查', health.status === 200 && health.json && health.json.ok === true && health.json.service === 'auth-center', JSON.stringify(health.json));
 
-  // ---- QB1：QuizBook 接入外部 auth-center（QUIZBOOK_AUTH_URL 指向 SA）----
+  // ---- QB1：SlipBook 接入外部 auth-center（SLIPBOOK_AUTH_URL 指向 SA）----
   const qb1 = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
     env: {
       ...process.env,
-      QUIZBOOK_DATA: QB1,
-      QUIZBOOK_PORT: String(QB_PORT),
-      QUIZBOOK_HOST: '127.0.0.1',
-      QUIZBOOK_AUTH_URL: AUTH_BASE,
-      QUIZBOOK_INVITE: 'TEST123',
-      QUIZBOOK_NO_TLS: '1',
+      SLIPBOOK_DATA: QB1,
+      SLIPBOOK_PORT: String(QB_PORT),
+      SLIPBOOK_HOST: '127.0.0.1',
+      SLIPBOOK_AUTH_URL: AUTH_BASE,
+      SLIPBOOK_INVITE: 'TEST123',
+      SLIPBOOK_NO_TLS: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -95,16 +95,16 @@ try {
   const loginA = await api(AUTH_BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'alice', password: 'Alice12345', deviceName: '设备A' } });
   check('独立账号中心登录 alice', loginA.status === 200 && loginA.json && loginA.json.user && loginA.json.user.role === 'member', JSON.stringify(loginA.json && loginA.json.user));
 
-  // 2) QuizBook 旧接口兼容
+  // 2) SlipBook 旧接口兼容
   const st = await api(BASE, '/api/v1/auth/status');
   check('/auth/status 无需登录且返回邀请配置', st.status === 200 && st.json && st.json.inviteRequired === true, JSON.stringify(st.json));
 
   const regBoss = await api(BASE, '/api/v1/auth/register', { method: 'POST', body: { name: 'boss', password: 'Boss12345', invite: 'TEST123' } });
-  check('QuizBook 注册 boss', regBoss.status === 200 && regBoss.json && regBoss.json.user && regBoss.json.user.role === 'member', JSON.stringify(regBoss.json && regBoss.json.user));
+  check('SlipBook 注册 boss', regBoss.status === 200 && regBoss.json && regBoss.json.user && regBoss.json.user.role === 'member', JSON.stringify(regBoss.json && regBoss.json.user));
   const bossToken = regBoss.json && regBoss.json.token;
 
   const loginBoss = await api(BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'boss', password: 'Boss12345' } });
-  check('QuizBook 登录 boss', loginBoss.status === 200 && !!loginBoss.json.token, loginBoss.status + ' ' + loginBoss.text.slice(0, 120));
+  check('SlipBook 登录 boss', loginBoss.status === 200 && !!loginBoss.json.token, loginBoss.status + ' ' + loginBoss.text.slice(0, 120));
 
   let me = await api(BASE, '/api/v1/auth/me', { token: bossToken });
   check('/auth/me 返回当前用户', me.status === 200 && me.json && me.json.user && me.json.user.name === 'boss', JSON.stringify(me.json && me.json.user));
@@ -136,7 +136,7 @@ try {
   const inviteOn = await api(BASE, '/api/v1/admin/invite', { token: bossToken, method: 'POST', body: { required: true, code: 'NEWCODE7' } });
   check('/admin/invite 改码并重新打开', inviteOn.status === 200 && inviteOn.json.invite.code === 'NEWCODE7' && inviteOn.json.invite.required === true, inviteOn.status + ' ' + inviteOn.text.slice(0, 120));
 
-  // 3) 两个应用隔离：global admin 在 auth 应用是 admin；普通成员在 auth 应用是 user；quizbook 角色互不串
+  // 3) 两个应用隔离：global admin 在 auth 应用是 admin；普通成员在 auth 应用是 user；slipbook 角色互不串
   const rootCli = cli(['create-admin', 'root', 'Root12345'], SA);
   check('CLI 创建全局管理员 root', rootCli.status === 0, (rootCli.stdout || rootCli.stderr).slice(0, 160));
   const rootAuthLogin = await api(AUTH_BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'root', password: 'Root12345', app: 'auth' } });
@@ -144,9 +144,9 @@ try {
   const carolAuthLogin = await api(AUTH_BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'carol', password: 'Carol12345', app: 'auth' } });
   check('普通成员在 auth 应用角色为 user', carolAuthLogin.status === 200 && carolAuthLogin.json.user.role === 'user', JSON.stringify(carolAuthLogin.json && carolAuthLogin.json.user));
   const bossQb = await api(BASE, '/api/v1/auth/me', { token: bossToken });
-  check('boss 在 quizbook 应用角色为 admin', bossQb.json && bossQb.json.user.role === 'admin', JSON.stringify(bossQb.json && bossQb.json.user));
+  check('boss 在 slipbook 应用角色为 admin', bossQb.json && bossQb.json.user.role === 'admin', JSON.stringify(bossQb.json && bossQb.json.user));
 
-  // 4) 会话列表 + 撤销后原 token 对 QuizBook /auth/me 401；另一设备仍有效
+  // 4) 会话列表 + 撤销后原 token 对 SlipBook /auth/me 401；另一设备仍有效
   await api(AUTH_BASE, '/api/v1/auth/register', { method: 'POST', body: { name: 'dave', password: 'Dave12345', invite: 'NEWCODE7' } });
   const devA = await api(AUTH_BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'dave', password: 'Dave12345', deviceName: 'A' } });
   const devB = await api(AUTH_BASE, '/api/v1/auth/login', { method: 'POST', body: { name: 'dave', password: 'Dave12345', deviceName: 'B' } });
@@ -159,11 +159,11 @@ try {
   const revokeA = await api(AUTH_BASE, `/api/v1/sessions/${sessA.id}/revoke`, { method: 'POST', token: tokenA });
   check('撤销 A 设备会话', revokeA.status === 200, revokeA.status + ' ' + revokeA.text.slice(0, 120));
   const afterRevokeA = await api(BASE, '/api/v1/auth/me', { token: tokenA });
-  check('被撤销的 token 访问 QuizBook /auth/me 返回 401', afterRevokeA.status === 401, afterRevokeA.status + ' ' + afterRevokeA.text.slice(0, 120));
+  check('被撤销的 token 访问 SlipBook /auth/me 返回 401', afterRevokeA.status === 401, afterRevokeA.status + ' ' + afterRevokeA.text.slice(0, 120));
   const afterRevokeB = await api(BASE, '/api/v1/auth/me', { token: tokenB });
   check('另一设备 token 仍然有效', afterRevokeB.status === 200 && afterRevokeB.json.user.name === 'dave', afterRevokeB.status + ' ' + afterRevokeB.text.slice(0, 120));
 
-  // 5) 迁移旧 quizbook.db：先造一个含 u1 admin / u2 member / invites / groups 的旧库
+  // 5) 迁移旧 slipbook.db：先造一个含 u1 admin / u2 member / invites / groups 的旧库
   const { openDb } = await import(pathToFileURL(path.join(ROOT, 'server', 'lib', 'db.js')).href);
   const oldDb = openDb(QB2);
   oldDb.prepare("INSERT INTO groups(id, name) VALUES('g1','我的圈子') ON CONFLICT(id) DO NOTHING").run();
@@ -178,7 +178,7 @@ try {
   oldDb.close();
 
   const qb2 = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-    env: { ...process.env, QUIZBOOK_DATA: QB2, QUIZBOOK_PORT: String(QB2_PORT), QUIZBOOK_HOST: '127.0.0.1', QUIZBOOK_NO_TLS: '1' },
+    env: { ...process.env, SLIPBOOK_DATA: QB2, SLIPBOOK_PORT: String(QB2_PORT), SLIPBOOK_HOST: '127.0.0.1', SLIPBOOK_NO_TLS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   children.push(qb2);

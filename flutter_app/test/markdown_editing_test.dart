@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/features/editor/markdown_editing.dart';
+import 'package:slipbook/features/editor/markdown_editing.dart';
 
 void main() {
   test('加粗包住选区并保留选区', () {
@@ -42,12 +42,12 @@ void main() {
   });
 
   test('链接使用选中的文字', () {
-    final controller = TextEditingController(text: '拾笺');
-    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
+    final controller = TextEditingController(text: 'SlipBook');
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 8);
 
     MarkdownEditing.link(controller);
 
-    expect(controller.text, '[拾笺](https://)');
+    expect(controller.text, '[SlipBook](https://)');
   });
 
   test('插入本设备文档链接时使用条目标题并转义方括号（#25）', () {
@@ -60,7 +60,7 @@ void main() {
       entryId: 'entry-1',
     );
 
-    expect(controller.text, '开头[目标 \\[文档\\]](shijian-entry://entry-1)');
+    expect(controller.text, '开头[目标 \\[文档\\]](slipbook-entry://entry-1)');
     controller.dispose();
   });
 }

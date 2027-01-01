@@ -19,7 +19,7 @@ function check(name, ok, extra = '') {
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' :: ' + extra : ''));
 }
 const server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
-  env: { ...process.env, QUIZBOOK_DATA: DATA, QUIZBOOK_PORT: String(PORT), QUIZBOOK_HOST: '127.0.0.1', QUIZBOOK_INVITE: 'TEST123', QUIZBOOK_NO_TLS: '1' },
+  env: { ...process.env, SLIPBOOK_DATA: DATA, SLIPBOOK_PORT: String(PORT), SLIPBOOK_HOST: '127.0.0.1', SLIPBOOK_INVITE: 'TEST123', SLIPBOOK_NO_TLS: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let log = '';
@@ -42,7 +42,7 @@ async function api(p, opt = {}) {
 function cli(args) {
   return spawnSync(process.execPath, [path.join(ROOT, 'tools', 'feedback.mjs')].concat(args), {
     encoding: 'utf8',
-    env: { ...process.env, QUIZBOOK_CLI_HOME: CLI_HOME },
+    env: { ...process.env, SLIPBOOK_CLI_HOME: CLI_HOME },
   });
 }
 try {
@@ -58,10 +58,10 @@ try {
 
   const memberLogin = cli(['login', 'mem', 'mem12345', '--server', BASE]);
   check('普通成员不能登录反馈 CLI', memberLogin.status !== 0 && memberLogin.stderr.includes('不是管理员'), memberLogin.stderr.trim());
-  check('普通成员失败时不保存登录状态', !fs.existsSync(path.join(CLI_HOME, 'QuizBook', 'cli.json')));
+  check('普通成员失败时不保存登录状态', !fs.existsSync(path.join(CLI_HOME, 'SlipBook', 'cli.json')));
 
   const bossLogin = cli(['login', 'boss', 'boss12345', '--server', BASE]);
-  check('管理员登录成功并保存独立配置', bossLogin.status === 0 && fs.existsSync(path.join(CLI_HOME, 'QuizBook', 'cli.json')), bossLogin.stderr.trim() || bossLogin.stdout.trim());
+  check('管理员登录成功并保存独立配置', bossLogin.status === 0 && fs.existsSync(path.join(CLI_HOME, 'SlipBook', 'cli.json')), bossLogin.stderr.trim() || bossLogin.stdout.trim());
 
   const list = cli(['list']);
   check('CLI 能联网列出反馈', list.status === 0 && list.stdout.includes('按钮发出去了') && list.stdout.includes('待受理 2'), list.stderr.trim() || list.stdout.trim());
@@ -111,7 +111,7 @@ try {
     JSON.stringify(pulledJson));
 
   const logout = cli(['logout']);
-  check('CLI 能退出登录清掉配置', logout.status === 0 && !fs.existsSync(path.join(CLI_HOME, 'QuizBook', 'cli.json')));
+  check('CLI 能退出登录清掉配置', logout.status === 0 && !fs.existsSync(path.join(CLI_HOME, 'SlipBook', 'cli.json')));
 } catch (e) {
   check('测试运行没有异常', false, String(e && e.stack || e));
   console.error(log);

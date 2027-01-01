@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openDb } from './db.js';
 
-// 应用角色：role=admin 即管理员（quizbook 应用角色，由 auth-center 判定）。
+// 应用角色：role=admin 即管理员（slipbook 应用角色，由 auth-center 判定）。
 function isAdmin(user) {
   return !!(user && user.role === 'admin');
 }

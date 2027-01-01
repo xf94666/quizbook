@@ -181,7 +181,7 @@ class _PickCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '建议先在旧版里导出，文件名类似 QuizBook-export-20261225-201702.zip。',
+            '建议先在旧版里导出，文件名类似 SlipBook-export-20261225-201702.zip。',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),

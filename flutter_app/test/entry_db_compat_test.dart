@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shijian/data/db/app_database.dart';
-import 'package:shijian/data/repositories/entry_repository.dart';
+import 'package:slipbook/data/db/app_database.dart';
+import 'package:slipbook/data/repositories/entry_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -10,7 +10,7 @@ void main() {
 
   test('旧数据库保留 kind 列时仍能升级读取并写入新条目', () async {
     sqfliteFfiInit();
-    final temp = await Directory.systemTemp.createTemp('shijian-db-v6-');
+    final temp = await Directory.systemTemp.createTemp('slipbook-db-v6-');
     final path = '${temp.path}/old.db';
     final oldDb = await databaseFactoryFfi.openDatabase(
       path,

@@ -1,5 +1,5 @@
-name: shijian
-description: "A new Flutter project."
+name: slipbook
+description: "SlipBook：本地优先的 Markdown 笔记与资料管理应用（Android + Windows）。"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
