@@ -4,8 +4,11 @@ import '../../app_scope.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
+import '../../state/entries_controller.dart';
+import 'entry_filter_bar.dart';
+import 'filter_sheet.dart';
 
-/// 编辑页工具栏「插入文档」使用的选择器：类似分享页，支持搜索与分类筛选，
+/// 编辑页工具栏「插入文档」使用的选择器：与主页/分享页同一套搜索与筛选，
 /// 单选后把条目作为本设备内部链接插入正文。
 class EntryLinkPickerPage extends StatefulWidget {
   const EntryLinkPickerPage({super.key, this.excludeEntryId});
@@ -18,37 +21,39 @@ class EntryLinkPickerPage extends StatefulWidget {
 
 class _EntryLinkPickerPageState extends State<EntryLinkPickerPage> {
   final TextEditingController _query = TextEditingController();
-  String _category = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _query.addListener(_onQueryChanged);
-  }
+  EntryFilter _filter = const EntryFilter();
 
   @override
   void dispose() {
-    _query
-      ..removeListener(_onQueryChanged)
-      ..dispose();
+    _query.dispose();
     super.dispose();
   }
 
-  void _onQueryChanged() {
-    if (mounted) setState(() {});
+  /// 与主页同一套筛选状态：只影响本页列表，不改主页的筛选。
+  void _applyFilter(EntryFilter next) {
+    if (_query.text != next.query) _query.text = next.query;
+    setState(() => _filter = next);
+  }
+
+  void _openFilter(EntriesController entries) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FilterSheet(
+        filter: _filter,
+        onChanged: _applyFilter,
+        categories: entries.categories,
+        tags: entries.tags,
+      ),
+    );
   }
 
   List<Entry> _filtered(List<Entry> all) {
-    final query = _query.text.trim().toLowerCase();
-    return all.where((entry) {
-      if (entry.id == widget.excludeEntryId) return false;
-      if (_category.isNotEmpty && entry.category != _category) return false;
-      if (query.isEmpty) return true;
-      final haystack =
-          '${entry.title}\n${entry.body}\n${entry.category}\n${entry.tags.join(' ')}'
-              .toLowerCase();
-      return haystack.contains(query);
-    }).toList();
+    final candidates = all
+        .where((entry) => entry.id != widget.excludeEntryId)
+        .toList(growable: false);
+    return filterEntries(candidates, _filter);
   }
 
   @override
@@ -57,7 +62,6 @@ class _EntryLinkPickerPageState extends State<EntryLinkPickerPage> {
     final all = entries.all;
     final visible = _filtered(all);
     final hasOther = all.any((entry) => entry.id != widget.excludeEntryId);
-    final categories = entries.categories;
 
     return Scaffold(
       backgroundColor: AppColors.paper,
@@ -75,56 +79,24 @@ class _EntryLinkPickerPageState extends State<EntryLinkPickerPage> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: TextField(
-                key: const ValueKey('doc-link-search'),
+              child: EntrySearchField(
+                fieldKey: const ValueKey('doc-link-search'),
                 controller: _query,
-                decoration: InputDecoration(
-                  hintText: '搜索标题、正文、分类、标签',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  suffixIcon: _query.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清空搜索',
-                          onPressed: _query.clear,
-                          icon: const Icon(Icons.close, size: 18),
-                        ),
-                  isDense: true,
-                  filled: true,
-                  fillColor: AppColors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.line),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.line),
-                  ),
-                ),
+                onChanged: (value) =>
+                    _applyFilter(_filter.copyWith(query: value)),
               ),
             ),
-            if (categories.isNotEmpty)
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    _CategoryChip(
-                      key: const ValueKey('doc-link-category:'),
-                      label: '全部',
-                      selected: _category.isEmpty,
-                      onTap: () => setState(() => _category = ''),
-                    ),
-                    for (final category in categories)
-                      _CategoryChip(
-                        key: ValueKey('doc-link-category:$category'),
-                        label: category,
-                        selected: _category == category,
-                        onTap: () => setState(() => _category = category),
-                      ),
-                  ],
-                ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: EntryFilterBar(
+                filter: _filter,
+                quickCategories: entries.quickCategories,
+                allTags: entries.tags,
+                horizontalPadding: 16,
+                onChanged: _applyFilter,
+                onMore: () => _openFilter(entries),
               ),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 6, 18, 2),
               child: Align(
@@ -247,47 +219,6 @@ class _EntryPickerRow extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: selected ? AppColors.accentSoft : AppColors.card,
-        shape: StadiumBorder(
-          side: BorderSide(color: selected ? AppColors.accent : AppColors.line),
-        ),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: selected ? AppColors.accentDeep : AppColors.ink2,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
           ),
         ),
       ),

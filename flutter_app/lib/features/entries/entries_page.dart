@@ -16,6 +16,7 @@ import '../editor/entry_editor_page.dart';
 import '../share/share_page.dart';
 import 'entry_card.dart';
 import 'entry_detail_page.dart';
+import 'entry_filter_bar.dart';
 import 'filter_sheet.dart';
 
 class EntriesPage extends StatefulWidget {
@@ -151,9 +152,8 @@ class _EntriesPageState extends State<EntriesPage> {
     }
     if (file == null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('关联资料已丢失，无法用其他应用打开')));
       }
       return;
     }
@@ -161,9 +161,8 @@ class _EntriesPageState extends State<EntriesPage> {
       await scope.files.open(file);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
       }
     }
   }
@@ -187,14 +186,12 @@ class _EntriesPageState extends State<EntriesPage> {
   Future<void> _importPaths(List<String> paths) async {
     if (paths.isEmpty || !mounted) return;
     try {
-      final result = await AppScope.of(
-        context,
-      ).session.importDocumentsDetailed(paths);
+      final result = await AppScope.of(context).session
+          .importDocumentsDetailed(paths);
       if (!mounted) return;
       final extra = result.errors.isEmpty ? '' : '（${result.errors.first}）';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('${result.label}$extra')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('${result.label}$extra')));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -211,11 +208,12 @@ class _EntriesPageState extends State<EntriesPage> {
   }
 
   void _openFilter() {
+    final controller = AppScope.of(context).entries;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => const FilterSheet(),
+      builder: (_) => FilterSheet(controller: controller),
     );
   }
 
@@ -315,55 +313,55 @@ class _EntriesPageState extends State<EntriesPage> {
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: contentMaxWidth),
               child: ListenableBuilder(
-              listenable: controller,
-              builder: (context, _) {
-                final visible = controller.visible;
-                return RefreshIndicator(
-                  color: AppColors.accent,
-                  onRefresh: controller.load,
-                  child: CustomScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: _buildHeader(controller, visible),
-                      ),
-                      SliverToBoxAdapter(child: _buildFilterBar(controller)),
-                      if (controller.loading)
-                        const SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      else if (controller.error != null)
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: _ErrorState(
-                            message: controller.error!,
-                            onRetry: controller.load,
-                          ),
-                        )
-                      else if (visible.isEmpty)
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: _EmptyState(
-                            filtered: controller.filter.isActive,
-                            hasEntries: controller.all.isNotEmpty,
-                            onNew: () => _openEditor(),
-                            onClear: controller.clearFilters,
-                          ),
-                        )
-                      else
-                        ..._buildGroups(controller, visible),
-                      const SliverToBoxAdapter(child: SizedBox(height: 96)),
-                    ],
-                  ),
-                );
-              },
+                listenable: controller,
+                builder: (context, _) {
+                  final visible = controller.visible;
+                  return RefreshIndicator(
+                    color: AppColors.accent,
+                    onRefresh: controller.load,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: _buildHeader(controller, visible),
+                        ),
+                        SliverToBoxAdapter(child: _buildFilterBar(controller)),
+                        if (controller.loading)
+                          const SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        else if (controller.error != null)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: _ErrorState(
+                              message: controller.error!,
+                              onRetry: controller.load,
+                            ),
+                          )
+                        else if (visible.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: _EmptyState(
+                              filtered: controller.filter.isActive,
+                              hasEntries: controller.all.isNotEmpty,
+                              onNew: () => _openEditor(),
+                              onClear: controller.clearFilters,
+                            ),
+                          )
+                        else
+                          ..._buildGroups(controller, visible),
+                        const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -414,31 +412,22 @@ class _EntriesPageState extends State<EntriesPage> {
           ),
           if (_searchOpen) ...[
             const SizedBox(height: 14),
-            TextField(
+            EntrySearchField(
               controller: _searchController,
               autofocus: true,
               onChanged: controller.setQuery,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: '搜索标题、正文、分类或标签',
-                prefixIcon: const Icon(Icons.search, size: 20),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: '清空',
-                        onPressed: () {
-                          _searchController.clear();
-                          controller.clearQuery();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close, size: 18),
-                      ),
-              ),
             ),
           ],
         ],
       ),
     );
+  }
+
+  void _applyFilter(EntriesController controller, EntryFilter next) {
+    if (_searchController.text != next.query) {
+      _searchController.text = next.query;
+    }
+    controller.setFilter(next);
   }
 
   Widget _buildFilterBar(EntriesController controller) {
@@ -453,41 +442,12 @@ class _EntriesPageState extends State<EntriesPage> {
     }
     return Padding(
       padding: const EdgeInsets.only(top: 14, bottom: 2),
-      child: SizedBox(
-        height: 38,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          children: [
-            _CategoryPill(
-              label: '全部',
-              selected: !controller.filter.isActive,
-              onTap: controller.clearFilters,
-            ),
-            for (final category in shown) ...[
-              const SizedBox(width: 7),
-              _CategoryPill(
-                label: category,
-                selected: selected.contains(category),
-                onTap: () => controller.toggleCategory(category),
-              ),
-            ],
-            for (final tag in controller.filter.tags) ...[
-              const SizedBox(width: 7),
-              _CategoryPill(
-                label: '#$tag',
-                selected: true,
-                onTap: () => controller.toggleTag(tag),
-              ),
-            ],
-            const SizedBox(width: 7),
-            _MoreFilterButton(
-              active: controller.filter.tags.isNotEmpty,
-              count: controller.filter.tags.length,
-              onTap: _openFilter,
-            ),
-          ],
-        ),
+      child: EntryFilterBar(
+        filter: controller.filter,
+        quickCategories: controller.quickCategories,
+        allTags: controller.tags,
+        onChanged: (next) => _applyFilter(controller, next),
+        onMore: _openFilter,
       ),
     );
   }
@@ -579,119 +539,6 @@ class _FilterButton extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _MoreFilterButton extends StatelessWidget {
-  const _MoreFilterButton({
-    required this.active,
-    required this.count,
-    required this.onTap,
-  });
-
-  final bool active;
-  final int count;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Tooltip(
-        message: '更多筛选',
-        child: Material(
-          color: active ? AppColors.blueFill2 : AppColors.card,
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: active ? AppColors.blueBorder : AppColors.line,
-            ),
-          ),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
-            child: SizedBox(
-              width: 34,
-              height: 34,
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(
-                    Icons.tune,
-                    size: 17,
-                    color: active ? AppColors.accentDeep : AppColors.ink2,
-                  ),
-                  if (active)
-                    Positioned(
-                      right: 2,
-                      top: 2,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.accentDeep,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '$count',
-                          style: TextStyle(
-                            fontSize: 8,
-                            height: 1.2,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.paper,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryPill extends StatelessWidget {
-  const _CategoryPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Material(
-        color: selected ? AppColors.blueFill2 : AppColors.card,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: selected ? AppColors.blueBorder : AppColors.line,
-          ),
-        ),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.accentDeep : AppColors.ink2,
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

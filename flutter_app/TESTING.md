@@ -73,10 +73,10 @@ pwsh -NoProfile -File scripts/build_windows_installer.ps1
 | 模板 | 新建/编辑/删除、JSON 往返、分类标签联动 | `template_repository_test.dart` | 模板入口页面级流程用于后续继续补 widget 用例 |
 | 旧数据库兼容 | 旧 `kind` 列保留、v5 升级 v6 | `entry_db_compat_test.dart`、`template_repository_test.dart` | 使用真实 SQLite 迁移 |
 | 本地资料文件 | 文件元数据、缺失回退 | `files_controller_test.dart`、`entry_linked_files_test.dart` | |
-| 条目关联资料 | 编辑页多选关联、详情页打开全部关联、导入导出保留 | `entry_linked_files_test.dart` | |
+| 条目关联资料（入口已移除） | 旧 `linkedFileIds` 数据原样保留（导出/同步指纹依赖）；详情页/编辑页不再显示关联资料列表与添加资料入口；资料条目空正文提示用其他应用打开 | `entry_linked_files_test.dart` | 2027-01-01 删除 #21 添加入口，只保留正文内「插入文档」 |
 | 编辑页与即时渲染 | 点击进入源码、回车拆块、工具栏插入代码/表格/图片/内部文档链接不拆碎；只有标记的块（`# `、`## `、`- `、`1. `、`> `）在渲染态不显示标记字符、按对应样式留空行高度并可点回编辑；连续空行/空格行逐个保留一行高度不折叠、原文不变，详情预览与编辑页规则一致；纯空白行原样保留；空任务块文字区可点进编辑；编辑页顶栏模式切换/保存为图标按钮（tooltip/Semantics/原文态选中底） | `live_markdown_editor_test.dart`、`markdown_blocks_test.dart`、`markdown_view_test.dart`、`markdown_tools_all_test.dart`、`markdown_editing_test.dart`、`editor_focus_test.dart`、`widget_test.dart` | 含输入连接回归；#25/#26 |
 | 编辑页滚动与手机布局 | 从预览滑到中间进编辑按正文块锚点恢复位置（纯文字/图文混排/图片异步加载/代码块表格不偏，用户手动滚动后不被拉回，旧比例兜底）；手机（最短边 `<600`）头部标题胶囊默认收起可展开、输入时隐藏统计栏只留工具栏并带撤销/重做；平板保持统计栏常驻 | `live_markdown_editor_test.dart`、`widget_test.dart`（手机编辑页…、从预览滑到中间进入编辑…、按正文块锚点定位…、按块锚点恢复图文混排…、原文预览进入编辑…） | B13/B14/B16 |
-| 详情页目录、内部链接与复制全文 | 目录不再放正文顶部：无标题不显示、原文模式隐藏、手机顶栏目录按钮打开右侧抽屉（长目录抽屉内独立滚动、跳转后关闭、中段可重开）、宽屏 ≥900 常驻右侧栏；详情页/编辑页更多菜单一键复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；工具栏「插入文档」选择页搜索/分类筛选/排除当前条目，插入 `shijian-entry://<id>`，详情与编辑渲染态点击跳转并返回，失效目标提示 | `markdown_blocks_test.dart`（extractHeadings）、`markdown_editing_test.dart`、`widget_test.dart` | 覆盖 #24/#25、B17/B19 |
+| 详情页目录、内部链接与复制全文 | 目录不再放正文顶部：无标题不显示、原文模式隐藏、手机顶栏目录按钮打开右侧抽屉（长目录抽屉内独立滚动、跳转后关闭、中段可重开）、宽屏 ≥900 常驻右侧栏；详情页/编辑页更多菜单一键复制正文原文（保留代码/表格/任务/空白，编辑页取实时内容），空正文或纯空白给提示不写剪贴板；工具栏「插入文档」选择页与分享页复用主页同款搜索与筛选（常用分类最多 4 个 + 更多筛选含标签、不提供新建）、排除当前条目，插入 `shijian-entry://<id>`，详情与编辑渲染态点击跳转并返回，失效目标提示 | `markdown_blocks_test.dart`（extractHeadings）、`markdown_editing_test.dart`、`widget_test.dart` | 覆盖 #24/#25、B17/B19 |
 | 编辑焦点/键盘 | 回车换行、切换块、表格增删行列、单元格内输入换行后焦点和键盘保持；即时渲染 Ctrl+A 切原文并全选整篇 | `editor_focus_test.dart`、`live_markdown_editor_test.dart`、`widget_test.dart` | 必测三层断言见 §3 |
 | 表格编辑 | 任意行列选择/插入/删除、删最后列移除整表、对齐、横向滚动、部分选择 | `markdown_blocks_test.dart`、`live_markdown_editor_test.dart`、`editor_focus_test.dart` | 覆盖行号选中不取消选择 |
 | 撤销/重做 | 连续输入合并、结构操作独立成步、redo 截断、编辑页/表格/字数行按钮 | `edit_history_test.dart`、`widget_test.dart`、`live_markdown_editor_test.dart` | 含整表删除后撤销恢复 |

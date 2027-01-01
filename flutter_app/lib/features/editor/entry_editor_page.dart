@@ -815,176 +815,11 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     );
   }
 
-  Future<void> _pickLinkedFiles() async {
-    final scope = AppScope.of(context);
-    final files = scope.files;
-    final selected = await showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final current = <String>{..._linkedFileIds};
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            Future<void> addLocal() async {
-              try {
-                final picked = await FilePicker.pickFiles();
-                final paths = picked
-                    .map((file) => file.path)
-                    .whereType<String>()
-                    .toList();
-                if (paths.isEmpty) return;
-                final imported = await scope.session.importFilesDetailed(paths);
-                if (imported.isEmpty) return;
-                current.addAll(imported.map((file) => file.id));
-                if (sheetContext.mounted) setSheetState(() {});
-              } catch (error) {
-                if (sheetContext.mounted) {
-                  ScaffoldMessenger.of(sheetContext)
-                      .showSnackBar(SnackBar(content: Text('$error')));
-                }
-              }
-            }
-
-            final height = MediaQuery.sizeOf(sheetContext).height * 0.7;
-            return SafeArea(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: height),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '关联资料',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: addLocal,
-                            child: const Text('从本机添加'),
-                          ),
-                        ],
-                      ),
-                      Flexible(
-                        child: ListenableBuilder(
-                          listenable: files,
-                          builder: (context, _) {
-                            final all = files.files;
-                            final knownIds = {for (final file in all) file.id};
-                            final missing = current
-                                .where((id) => !knownIds.contains(id))
-                                .toList();
-                            if (all.isEmpty && missing.isEmpty) {
-                              return Padding(
-                                padding: EdgeInsets.symmetric(vertical: 14),
-                                child: Text(
-                                  '还没有资料，可以点「从本机添加」。',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              );
-                            }
-                            return ListView(
-                              shrinkWrap: true,
-                              children: [
-                                for (final file in all)
-                                  CheckboxListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    controlAffinity:
-                                        ListTileControlAffinity.leading,
-                                    value: current.contains(file.id),
-                                    title: Text(
-                                      file.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                    subtitle: file.category.trim().isEmpty
-                                        ? null
-                                        : Text(
-                                            file.category,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.muted,
-                                            ),
-                                          ),
-                                    onChanged: (checked) {
-                                      setSheetState(() {
-                                        if (checked == true) {
-                                          current.add(file.id);
-                                        } else {
-                                          current.remove(file.id);
-                                        }
-                                      });
-                                    },
-                                  ),
-                                if (missing.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Text(
-                                      '另有 ${missing.length} 份关联资料已不在文件库中',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.muted,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.of(sheetContext).pop(),
-                            child: const Text('取消'),
-                          ),
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.of(sheetContext).pop(current),
-                            child: const Text('完成'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-    if (selected == null || !mounted) return;
-    setState(() {
-      _linkedFileIds = selected.toList();
-      _dirty = true;
-    });
-  }
-
-  bool get _hasHeaderMeta =>
-      _category.isNotEmpty || _tags.isNotEmpty || _linkedFileIds.isNotEmpty;
+  bool get _hasHeaderMeta => _category.isNotEmpty || _tags.isNotEmpty;
 
   String get _headerSummary {
     final category = _category.isEmpty ? '未分类' : _category;
-    return '$category · 标签 ${_tags.length} · 资料 ${_linkedFileIds.length}';
+    return '$category · 标签 ${_tags.length}';
   }
 
   Widget _buildHeader(bool isPhone) {
@@ -1016,16 +851,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
-              ),
-              IconButton(
-                key: const ValueKey('editor-add-material'),
-                tooltip: '添加资料',
-                onPressed: _pickLinkedFiles,
-                icon: const Icon(Icons.attach_file, size: 19),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                visualDensity: VisualDensity.compact,
-                color: AppColors.accentDeep,
               ),
               IconButton(
                 key: const ValueKey('header-toggle'),
@@ -1061,14 +886,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     selected: _tags.isNotEmpty,
                     icon: Icons.local_offer_outlined,
                     onTap: _pickTags,
-                  ),
-                  _EditorPill(
-                    label: _linkedFileIds.isEmpty
-                        ? '关联资料'
-                        : '资料 ${_linkedFileIds.length}',
-                    selected: _linkedFileIds.isNotEmpty,
-                    icon: Icons.attach_file,
-                    onTap: _pickLinkedFiles,
                   ),
                 ],
               ),

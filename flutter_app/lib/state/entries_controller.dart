@@ -30,6 +30,32 @@ class EntryFilter {
   }
 }
 
+/// 按筛选条件过滤条目：主页与条目选择页（分享、插入文档）共用。
+List<Entry> filterEntries(List<Entry> entries, EntryFilter filter) {
+  final query = filter.query.trim().toLowerCase();
+  return entries
+      .where((entry) {
+        if (filter.categories.isNotEmpty &&
+            !filter.categories.contains(entry.category)) {
+          return false;
+        }
+        if (filter.tags.isNotEmpty && !filter.tags.every(entry.tags.contains)) {
+          return false;
+        }
+        if (query.isNotEmpty) {
+          final haystack = [
+            entry.title,
+            entry.body,
+            entry.category,
+            ...entry.tags,
+          ].join(' ').toLowerCase();
+          if (!haystack.contains(query)) return false;
+        }
+        return true;
+      })
+      .toList(growable: false);
+}
+
 class EntriesController extends ChangeNotifier {
   EntriesController(this._repository);
 
@@ -76,31 +102,7 @@ class EntriesController extends ChangeNotifier {
     return sorted;
   }
 
-  List<Entry> get visible {
-    final query = _filter.query.trim().toLowerCase();
-    return _entries
-        .where((entry) {
-          if (_filter.categories.isNotEmpty &&
-              !_filter.categories.contains(entry.category)) {
-            return false;
-          }
-          if (_filter.tags.isNotEmpty &&
-              !_filter.tags.every(entry.tags.contains)) {
-            return false;
-          }
-          if (query.isNotEmpty) {
-            final haystack = [
-              entry.title,
-              entry.body,
-              entry.category,
-              ...entry.tags,
-            ].join(' ').toLowerCase();
-            if (!haystack.contains(query)) return false;
-          }
-          return true;
-        })
-        .toList(growable: false);
-  }
+  List<Entry> get visible => filterEntries(_entries, _filter);
 
   Future<void> load() async {
     _loading = true;
@@ -214,6 +216,12 @@ class EntriesController extends ChangeNotifier {
   void setQuery(String value) {
     if (_filter.query == value) return;
     _filter = _filter.copyWith(query: value);
+    notifyListeners();
+  }
+
+  /// 整体替换筛选条件（主页筛选条/筛选面板共用同一条路径）。
+  void setFilter(EntryFilter value) {
+    _filter = value;
     notifyListeners();
   }
 

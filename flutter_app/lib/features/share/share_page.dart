@@ -6,6 +6,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/entry.dart';
 import '../../data/share/system_share.dart';
+import '../../state/entries_controller.dart';
+import '../entries/entry_filter_bar.dart';
+import '../entries/filter_sheet.dart';
 import '../nearby/nearby_page.dart';
 
 /// 分享选择页：先在应用内挑内容（多选 + 搜索 + 分类筛选），再选去向。
@@ -24,14 +27,13 @@ class SharePage extends StatefulWidget {
 class _SharePageState extends State<SharePage> {
   final TextEditingController _query = TextEditingController();
   final Set<String> _selected = <String>{};
-  String _category = '';
+  EntryFilter _filter = const EntryFilter();
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initialEntryId;
     if (initial != null && initial.isNotEmpty) _selected.add(initial);
-    _query.addListener(() => setState(() {}));
   }
 
   @override
@@ -40,17 +42,27 @@ class _SharePageState extends State<SharePage> {
     super.dispose();
   }
 
-  List<Entry> _filtered(List<Entry> all) {
-    final query = _query.text.trim().toLowerCase();
-    return all.where((entry) {
-      if (_category.isNotEmpty && entry.category != _category) return false;
-      if (query.isEmpty) return true;
-      final haystack =
-          '${entry.title}\n${entry.body}\n${entry.category}\n${entry.tags.join(' ')}'
-              .toLowerCase();
-      return haystack.contains(query);
-    }).toList();
+  /// 与主页同一套筛选状态：只影响本页列表，不改主页的筛选。
+  void _applyFilter(EntryFilter next) {
+    if (_query.text != next.query) _query.text = next.query;
+    setState(() => _filter = next);
   }
+
+  void _openFilter(EntriesController entries) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FilterSheet(
+        filter: _filter,
+        onChanged: _applyFilter,
+        categories: entries.categories,
+        tags: entries.tags,
+      ),
+    );
+  }
+
+  List<Entry> _filtered(List<Entry> all) => filterEntries(all, _filter);
 
   List<Entry> _selectedEntries(List<Entry> all) {
     final picked = all.where((entry) => _selected.contains(entry.id)).toList();
@@ -138,7 +150,9 @@ class _SharePageState extends State<SharePage> {
         final text = SystemShare.entriesToMarkdown(picked);
         final ok = await SystemShare.text(
           text,
-          subject: picked.length == 1 ? picked.first.displayTitle : '拾笺 ${picked.length} 条',
+          subject: picked.length == 1
+              ? picked.first.displayTitle
+              : '拾笺 ${picked.length} 条',
         );
         if (!mounted) return;
         if (!ok) {
@@ -154,8 +168,9 @@ class _SharePageState extends State<SharePage> {
           ClipboardData(text: SystemShare.entriesToMarkdown(picked)),
         );
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('已复制 ${picked.length} 条为 Markdown')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已复制 ${picked.length} 条为 Markdown')),
+        );
         break;
       case 'nearby':
         Navigator.of(context).push(
@@ -169,11 +184,10 @@ class _SharePageState extends State<SharePage> {
 
   @override
   Widget build(BuildContext context) {
-    final session = AppScope.of(context).session;
-    final all = session.entries.all;
+    final entries = AppScope.of(context).session.entries;
+    final all = entries.all;
     final visible = _filtered(all);
     final picked = _selectedEntries(all);
-    final categories = session.entries.categories;
 
     return Scaffold(
       backgroundColor: AppColors.paper,
@@ -188,7 +202,8 @@ class _SharePageState extends State<SharePage> {
           TextButton(
             onPressed: visible.isEmpty ? null : () => _toggleAll(visible),
             child: Text(
-              visible.isNotEmpty && visible.every((e) => _selected.contains(e.id))
+              visible.isNotEmpty &&
+                      visible.every((e) => _selected.contains(e.id))
                   ? '取消全选'
                   : '全选',
               style: TextStyle(color: AppColors.accentDeep),
@@ -203,46 +218,23 @@ class _SharePageState extends State<SharePage> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: TextField(
+              child: EntrySearchField(
                 controller: _query,
-                decoration: InputDecoration(
-                  hintText: '搜索标题、正文、分类、标签',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  isDense: true,
-                  filled: true,
-                  fillColor: AppColors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.line),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: AppColors.line),
-                  ),
-                ),
+                onChanged: (value) =>
+                    _applyFilter(_filter.copyWith(query: value)),
               ),
             ),
-            if (categories.isNotEmpty)
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    _CategoryChip(
-                      label: '全部',
-                      selected: _category.isEmpty,
-                      onTap: () => setState(() => _category = ''),
-                    ),
-                    for (final category in categories)
-                      _CategoryChip(
-                        label: category,
-                        selected: _category == category,
-                        onTap: () => setState(() => _category = category),
-                      ),
-                  ],
-                ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: EntryFilterBar(
+                filter: _filter,
+                quickCategories: entries.quickCategories,
+                allTags: entries.tags,
+                horizontalPadding: 16,
+                onChanged: _applyFilter,
+                onMore: () => _openFilter(entries),
               ),
+            ),
             Expanded(
               child: visible.isEmpty
                   ? Center(
@@ -359,46 +351,6 @@ class _ShareRow extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: selected ? AppColors.accentSoft : AppColors.card,
-        shape: StadiumBorder(
-          side: BorderSide(color: selected ? AppColors.accent : AppColors.line),
-        ),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: selected ? AppColors.accentDeep : AppColors.ink2,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
           ),
         ),
       ),

@@ -1,19 +1,13 @@
 import 'dart:io';
 
-import 'package:cross_file/cross_file.dart'; // ignore: depend_on_referenced_packages
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shijian/core/theme/app_theme.dart';
 import 'package:shijian/data/models/entry.dart';
-import 'package:shijian/data/models/library_file.dart';
 import 'package:shijian/data/repositories/entry_repository.dart';
-import 'package:shijian/data/repositories/file_repository.dart';
-import 'package:shijian/data/storage/file_store.dart';
 import 'package:shijian/features/editor/entry_editor_page.dart';
 import 'package:shijian/features/editor/markdown_toolbar.dart';
 import 'package:shijian/features/entries/entries_page.dart';
@@ -21,12 +15,12 @@ import 'package:shijian/features/editor/live_markdown_editor.dart';
 import 'package:shijian/main.dart';
 import 'package:shijian/state/draft_store.dart';
 import 'package:shijian/state/entries_controller.dart';
-import 'package:shijian/state/files_controller.dart';
 import 'package:shijian/state/session_controller.dart';
 import 'package:shijian/state/settings_controller.dart';
 import 'package:shijian/state/update_controller.dart';
 import 'package:shijian/widgets/entry_more_menu.dart';
 import 'package:shijian/widgets/markdown_view.dart';
+import 'package:shijian/features/share/share_page.dart';
 
 class _FakeRepository implements EntryRepository {
   final List<Entry> entries = [];
@@ -155,83 +149,6 @@ class _SlowRepository extends _FakeRepository {
   }
 }
 
-class _FakeFileRepository implements FileRepository {
-  final List<LibraryFile> files = [];
-
-  @override
-  Future<List<LibraryFile>> listFiles() async => [...files];
-
-  @override
-  Future<LibraryFile?> getFile(String id) async {
-    for (final file in files) {
-      if (file.id == id) return file;
-    }
-    return null;
-  }
-
-  @override
-  Future<void> saveFile(LibraryFile file) async {
-    files.removeWhere((item) => item.id == file.id);
-    files.add(file);
-  }
-
-  @override
-  Future<void> deleteFile(String id) async {
-    files.removeWhere((item) => item.id == id);
-  }
-}
-
-final class _FakePlatformFile extends PlatformFile {
-  _FakePlatformFile(this._file);
-
-  final File _file;
-
-  @override
-  String get name => p.basename(_file.path);
-
-  @override
-  Uri get uri => _file.uri;
-
-  @override
-  XFile get xFile => XFile(_file.path);
-
-  @override
-  int? lengthSync() => _file.lengthSync();
-
-  @override
-  Future<int?> length() async => await _file.length();
-
-  @override
-  Future<Uint8List> readAsBytes() => _file.readAsBytes();
-
-  @override
-  Stream<Uint8List> readAsByteStream() =>
-      _file.openRead().map(Uint8List.fromList);
-}
-
-class _FakeFilePickerPlatform extends FilePickerPlatform {
-  _FakeFilePickerPlatform(this.picked);
-
-  final List<PlatformFile> picked;
-
-  @override
-  Future<List<PlatformFile>> pickFiles({
-    String? dialogTitle,
-    String? initialDirectory,
-    FileType type = FileType.any,
-    List<String>? allowedExtensions,
-    Function(FilePickerStatus)? onFileLoading,
-    int compressionQuality = 0,
-    AndroidOptions androidOptions = const AndroidOptions(),
-    DarwinOptions darwinOptions = const DarwinOptions(),
-    WindowsOptions windowsOptions = const WindowsOptions(),
-    LinuxOptions linuxOptions = const LinuxOptions(),
-    WebOptions webOptions = const WebOptions(),
-  }) async {
-    return picked;
-  }
-}
-
 void useViewport(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -242,7 +159,6 @@ void useViewport(WidgetTester tester, Size size) {
 Future<void> _pumpShijianApp(
   WidgetTester tester,
   _FakeRepository repository, {
-  FilesController? files,
   Map<String, Object> initialPrefs = const {},
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
@@ -255,7 +171,6 @@ Future<void> _pumpShijianApp(
     preferences: preferences,
     entries: entries,
     repository: repository,
-    files: files,
   );
   final updates = UpdateController.forTest();
   addTearDown(() {
@@ -993,18 +908,23 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    // B16：手机默认收起胶囊行，只显示标题 + 摘要；可展开回三枚胶囊。
+    // B16：手机默认收起胶囊行，只显示标题 + 摘要；可展开回两枚胶囊（分类、标签）。
+    // 2027-01-01 起「添加资料/关联资料」入口已移除，编辑页不再出现该胶囊。
     Finder inEditor(Finder finder) =>
         find.descendant(of: find.byType(EntryEditorPage), matching: finder);
     expect(inEditor(find.text('标签')), findsNothing);
     expect(inEditor(find.text('关联资料')), findsNothing);
-    expect(inEditor(find.text('学习 · 标签 0 · 资料 0')), findsOneWidget);
+    expect(inEditor(find.text('学习 · 标签 0')), findsOneWidget);
     expect(inEditor(find.byTooltip('展开标题信息')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('header-toggle')));
     await tester.pump();
     expect(inEditor(find.text('学习')), findsOneWidget);
     expect(inEditor(find.text('标签')), findsOneWidget);
-    expect(inEditor(find.text('关联资料')), findsOneWidget);
+    expect(inEditor(find.text('关联资料')), findsNothing);
+    expect(
+      inEditor(find.byKey(const ValueKey('editor-add-material'))),
+      findsNothing,
+    );
 
     // B14/#30：手机未输入时显示统计栏；点进正文块开始编辑后统计栏隐藏。
     // 底部工具栏常驻：左端保留「撤销」+「原文/渲染切换」，不再放「重做」。
@@ -2186,29 +2106,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('#25 编辑页工具栏可筛选并插入本设备文档链接', (tester) async {
+  testWidgets('#25 编辑页工具栏可筛选并插入本设备文档链接（复用主页筛选条与标签筛选）', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final repository = _FakeRepository();
     final now = DateTime(2026, 12, 29, 9);
-    Entry make(String id, String title, String body, {String category = ''}) =>
-        Entry(
-          id: id,
-          title: title,
-          body: body,
-          category: category,
-          tags: const [],
-          linkedFileIds: const [],
-          createdAt: now,
-          updatedAt: now,
-          history: const [],
-        );
+    Entry make(
+      String id,
+      String title,
+      String body, {
+      String category = '',
+      List<String> tags = const [],
+    }) => Entry(
+      id: id,
+      title: title,
+      body: body,
+      category: category,
+      tags: tags,
+      linkedFileIds: const [],
+      createdAt: now,
+      updatedAt: now,
+      history: const [],
+    );
     repository.entries.addAll([
       make('e-pick-source', '插入源文档', '原正文'),
-      make('e-pick-target', '目标资料', '资料正文', category: '学习'),
-      make('e-pick-other', '生活记录', '其他正文', category: '生活'),
+      make('e-pick-target', '目标资料', '资料正文', category: '学习', tags: const ['重点']),
+      make('e-pick-other', '生活记录', '其他正文', category: '生活', tags: const ['日常']),
     ]);
-    repository.categories.addAll(['学习', '生活']);
+    repository.categories.addAll(['学习', '生活', '工作', '阅读', '项目', '归档']);
     await _pumpShijianApp(tester, repository);
     await tester.tap(find.text('插入源文档'));
     await tester.pump();
@@ -2242,7 +2167,21 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('doc-link-category:学习')));
+    // 与主页同款：只平铺常用分类（最多 4 个），不再把 6 个分类全铺出来。
+    final categoryPills = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'entry-filter-category:',
+          ),
+    );
+    expect(categoryPills, findsNWidgets(4));
+    expect(
+      find.byKey(const ValueKey('entry-filter-category:学习')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('entry-filter-category:学习')));
     await tester.pump();
     expect(
       find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
@@ -2253,6 +2192,36 @@ void main() {
       findsNothing,
     );
 
+    // 「更多筛选」里可按标签筛选（旧选择页没有标签过滤）。
+    await tester.tap(find.byTooltip('更多筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('筛选'), findsOneWidget);
+    expect(find.text('新建'), findsNothing, reason: '选择页的筛选面板不提供新建分类/标签');
+    await tester.tap(find.byKey(const ValueKey('filter-sheet-tag:重点')));
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('entry-filter-tag:重点')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-target')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-other')),
+      findsNothing,
+    );
+
+    // 「全部」清掉分类与标签筛选，回到完整列表。
+    await tester.tap(find.byKey(const ValueKey('entry-filter-all')));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('doc-link-entry:e-pick-other')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('entry-filter-tag:重点')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('entry-filter-category:学习')));
+    await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('doc-link-search')), '目标');
     await tester.pump();
     expect(
@@ -2597,7 +2566,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('#21 详情页/编辑页有添加资料入口，空正文资料条目提示原件已保存', (tester) async {
+  testWidgets('#21 调整：详情页/编辑页不再有添加资料入口，空正文资料条目仍提示原件已保存', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     useViewport(tester, const Size(390, 844));
@@ -2622,9 +2591,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(
       find.byKey(const ValueKey('detail-add-material')),
-      findsOneWidget,
-      reason: '详情页即使没有资料也要有显眼的添加入口',
+      findsNothing,
+      reason: '添加资料入口已按 2027-01-01 决定移除，只保留正文内「插入文档」',
     );
+    expect(find.text('添加资料'), findsNothing);
+    expect(find.textContaining('关联资料'), findsNothing);
+    expect(find.text('资料已丢失'), findsNothing);
     expect(
       find.textContaining('原件已作为资料保存'),
       findsOneWidget,
@@ -2632,89 +2604,89 @@ void main() {
     );
     await tester.tap(find.byTooltip('编辑'));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('editor-add-material')),
-      findsOneWidget,
-      reason: '手机编辑页标题信息默认收起时也要能直接看到添加资料按钮',
-    );
-    expect(find.byTooltip('添加资料'), findsOneWidget);
+    expect(find.byKey(const ValueKey('editor-add-material')), findsNothing);
+    expect(find.byTooltip('添加资料'), findsNothing);
+    expect(find.text('关联资料'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('#21 详情页添加资料会把选中的非 Markdown 文件挂到当前条目', (tester) async {
+  testWidgets('分享页复用主页同款搜索与筛选（常用分类 + 更多筛选含标签）', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     useViewport(tester, const Size(390, 844));
     final repository = _FakeRepository();
-    final now = DateTime(2026, 12, 31, 10);
-    repository.entries.add(
-      Entry(
-        id: 'e-add-material',
-        title: '待补资料条目',
-        body: '已有正文',
-        category: '',
-        tags: const [],
-        linkedFileIds: const [],
-        createdAt: now,
-        updatedAt: now,
-        history: const [],
-      ),
-    );
-    final tempRoot = Directory.systemTemp.createTempSync('quizbook-p1-files-');
-    addTearDown(() => tempRoot.deleteSync(recursive: true));
-    final sourceDir = Directory.systemTemp.createTempSync('quizbook-p1-pick-');
-    addTearDown(() => sourceDir.deleteSync(recursive: true));
-    final sourcePdf = File(p.join(sourceDir.path, '讲义.pdf'))
-      ..writeAsBytesSync(const [37, 80, 68, 70]);
-    final fileRepository = _FakeFileRepository();
-    final files = FilesController(
-      fileRepository,
-      store: FileStore(root: tempRoot),
-    );
-    await files.load();
-    addTearDown(files.dispose);
-    final originalPicker = FilePickerPlatform.instance;
-    FilePickerPlatform.instance = _FakeFilePickerPlatform([
-      _FakePlatformFile(sourcePdf),
+    final now = DateTime(2027, 1, 1, 9);
+    Entry make(String id, String title, String category, List<String> tags) =>
+        Entry(
+          id: id,
+          title: title,
+          body: '内容',
+          category: category,
+          tags: tags,
+          linkedFileIds: const [],
+          createdAt: now,
+          updatedAt: now,
+          history: const [],
+        );
+    repository.entries.addAll([
+      make('e-math', '数学题', '学习', const ['数学']),
+      make('e-report', '周报', '工作', const ['周常']),
     ]);
-    addTearDown(() => FilePickerPlatform.instance = originalPicker);
+    repository.categories.addAll(['学习', '工作', '生活', '阅读', '项目', '归档']);
+    await _pumpShijianApp(tester, repository);
 
-    await _pumpShijianApp(tester, repository, files: files);
-    await tester.tap(find.text('待补资料条目'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.byKey(const ValueKey('detail-add-material')));
-    await tester.pump();
-    for (var i = 0; i < 40; i++) {
-      final done = repository.entries.any(
-        (item) => item.id == 'e-add-material' && item.linkedFileIds.isNotEmpty,
-      );
-      if (done) break;
-      // 先交给真实事件循环完成文件 I/O，再 pump 让 fake async 的后续回调继续。
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(milliseconds: 400));
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const SharePage()));
+    await tester.pumpAndSettle();
+    expect(find.text('分享'), findsOneWidget);
 
-    final updated = repository.entries.firstWhere(
-      (item) => item.id == 'e-add-material',
+    // 搜索框与主页同款（同一提示语、带清空按钮）。
+    final searchField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.hintText == '搜索标题、正文、分类或标签',
     );
-    expect(updated.linkedFileIds, hasLength(1));
-    expect(files.files.single.id, updated.linkedFileIds.single);
-    expect(files.files.single.name, '讲义');
-    expect(find.textContaining('已添加 1 份资料'), findsOneWidget);
-    expect(
-      repository.entries.where((item) => item.id == 'e-add-material'),
-      hasLength(1),
-      reason: '给已有条目添加资料不应替换掉原条目',
+    expect(searchField, findsOneWidget);
+
+    // 只平铺常用分类（最多 4 个），不再把 6 个分类全铺出来。
+    final categoryPills = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'entry-filter-category:',
+          ),
     );
-    expect(
-      repository.entries.where((item) => item.title == '讲义').length,
-      1,
-      reason: '资料导入流程仍会生成资料条目',
-    );
+    expect(categoryPills, findsNWidgets(4));
+
+    // 更多筛选：可以按标签筛（旧分享页没有标签过滤），且不提供新建。
+    await tester.tap(find.byTooltip('更多筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('筛选'), findsOneWidget);
+    expect(find.text('新建'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('filter-sheet-tag:数学')));
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('entry-filter-tag:数学')), findsOneWidget);
+    expect(find.text('数学题'), findsOneWidget);
+    expect(find.text('周报'), findsNothing);
+
+    // 「全部」清掉筛选，回到完整列表。
+    await tester.tap(find.byKey(const ValueKey('entry-filter-all')));
+    await tester.pump();
+    expect(find.text('周报'), findsOneWidget);
+    expect(find.byKey(const ValueKey('entry-filter-tag:数学')), findsNothing);
+
+    // 搜索 + 清空按钮：清空后恢复全部。
+    await tester.enterText(searchField, '周');
+    await tester.pump();
+    expect(find.text('数学题'), findsNothing);
+    expect(find.text('周报'), findsOneWidget);
+    await tester.tap(find.byTooltip('清空'));
+    await tester.pump();
+    expect(find.text('数学题'), findsOneWidget);
+    expect(find.text('周报'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
