@@ -8,7 +8,7 @@ description: 把任务或子代理进度显示到本机“Agent 实时进度”�
 ## 固定位置与启动
 - 工具与数据：`D:\Code\Project\vibe\agent-monitor`（`monitor.mjs`、`index.html`、`tasks\`、`runs\`、`profile\`）。
 - 窗口是 Chrome/Edge `--app` 打开的 `http://127.0.0.1:18741/`，页面每 2 秒读 `/api/state`；服务端每次读取 `tasks\*.json`。写文件即显示，不需要操作窗口。
-- 窗口日常常开：先 GET `/api/health` 探活，通则直接写 JSON；不通则用守护脚本 `powershell -NoProfile -ExecutionPolicy Bypass -File D:\Code\Project\vibe\test\.local\monitor-guard.ps1`（不健康自动后台拉起；加 `-EnsureWindow` 在无窗口心跳时重新弹窗）。强制重启用 `.local\restart-monitor-window.ps1`（主代理统一执行）。不写 JSON 就不会显示。
+- 窗口日常常开：先 GET `/api/health` 探活，通则直接写 JSON；不通则用守护脚本 `powershell -NoProfile -ExecutionPolicy Bypass -File D:\Code\Project\vibe\agent-monitor\monitor-guard.ps1`（或 `.local/dev-local.md` 中指定的本机脚本；注意旧路径 `D:\Code\Project\vibe\test` 已废弃，不再使用）。不写 JSON 就不会显示。
 
 ## 可靠性（防掉线）
 - 服务独立于窗口：关掉窗口 / 浏览器退出不会停服务，服务生命周期与窗口分离。窗口关了之后双击 `打开进度窗口.cmd`（带 `--open`）会按被动心跳判断无窗口时重新打开，不重复弹窗。

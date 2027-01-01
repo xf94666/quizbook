@@ -21,19 +21,22 @@ description: QuizBook（资料与记录）项目开发规范。任何修改代�
 - 新功能/文档改动从最新 `origin/main` 切 `feature/*`、`fix/*` 或 `docs/*`；不基于未合并分支。
 - 推荐使用仓库外的同级 worktree 目录（具体本机路径见主仓库 `.local/dev-local.md`）；一个 worktree 只做一个任务，同一时间只由一个代理写入。
 - 新建 worktree 不包含被 `.gitignore` 忽略的本机文件。构建前按本机规范补齐证书等文件，但不得把 keystore、私钥、证书、数据、日志、截图或构建产物提交。
-- **默认并行策略**：本项目已授权默认自动拆分并行任务，无需每次询问；角色、拆片粒度、递归拆分与监督阈值以 `.agents/skills/fast-parallel/SKILL.md` 的「角色模型」为唯一权威。无依赖、修改文件范围不重叠的子任务拆到独立 worktree（各自独立分支）并行；子代理只修改自己的 worktree 并自测。主代理只做需求分析与最终整理验收；规划者负责方案设计、拆解和协调执行子代理；独立监督者巡检止损；独立测试者负责验收；PR 和合并等待用户明确指示，子代理不得自行合并或升版本。
-- **并行触发词**：用户消息只要出现“并行”两个字，就先读取 `.agents/skills/fast-parallel/SKILL.md`，按角色模型、拆片粒度、同轮启动多个子代理与监督止损规则执行，不得只开一个子代理就默认串行。
-- **流程入口**：用户报 bug/异常/冲突时先读 `.agents/skills/troubleshoot/SKILL.md`；提出新需求/新功能/改造时先读 `.agents/skills/feature-delivery/SKILL.md`（角色与并行按 fast-parallel，进度与心跳按 agent-progress-monitor）。
+- **并行策略**：小改动/单模块任务默认单代理直接完成并验证。只有跨模块无依赖任务或用户消息出现“并行”时，才按「独立 worktree/分支 + 修改文件不重叠」拆分子任务；角色模型、拆片粒度与巡检阈值见 `.agents/skills/fast-parallel/SKILL.md`。同一文件修改、有依赖步骤、合并与发版必须串行；PR 和合并等待用户明确指示，子代理不得自行合并或升版本。
+- **流程入口**：用户报 bug/异常/冲突时先读 `.agents/skills/troubleshoot/SKILL.md`；复杂新需求/大改造时先读 `.agents/skills/feature-delivery/SKILL.md`（进度与心跳按 `agent-progress-monitor`）。
 
 ## 项目结构
 
+### 主力客户端（活跃开发）
+- `flutter_app/`：拾笺 Flutter 客户端（Android arm64 + Windows 桌面），版本见 `flutter_app/pubspec.yaml`，测试矩阵见 `flutter_app/TESTING.md`
+
+### 旧版 Web / WebView（维护态 Legacy）
 - `web/`：无框架前端（`web/js/app.js` 等）
 - `server/`：Node 服务端、SQLite 数据与接口
 - `android/`：WebView 壳、`build.ps1`、`version.txt`
 - `windows/`：Windows 启动器与安装/打包脚本
-- `tools/`：管理、局域网同步、反馈等命令
+- `tools/`：管理、局域网同步、反馈、文档自检等命令
 - `tests/`：回归测试
-- `README.md`：主要用户文档与部署说明
+- `README.md`：旧版 Web/WebView 用户文档与部署说明
 
 ## Android 构建与签名（重点）
 
