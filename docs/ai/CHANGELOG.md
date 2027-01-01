@@ -13,11 +13,18 @@
 - 关联：...
 ```
 
+## 2027-01-01 | #21 / #25 | 移除添加资料入口，分享页与插入文档选择器复用主页筛选
+
+- 改动：删除详情页「添加资料」胶囊与关联资料列表、编辑页标题曲别针「添加资料」与「关联资料」胶囊及弹窗，只保留正文内「插入文档」（仅插条目链接）；新增共享 `entry_filter_bar.dart`（`EntrySearchField` / `EntryFilterBar`）并让 `FilterSheet` 支持受控模式，主页、分享页、插入文档选择器共用同一套搜索与筛选（常用分类最多 4 个 +「更多筛选」含标签，选择页不提供新建）；`EntriesController` 新增 `setFilter` 并抽出 `filterEntries`；空正文资料条目提示改为指向右上角「更多 → 用其他应用打开」。旧 `linkedFileIds` 字段与保存逻辑保持不动。
+- 验证：`flutter analyze --no-pub` 0 issues；`flutter test --no-pub` 214 通过 5 跳过；定向用例 `#25 编辑页工具栏可筛选并插入本设备文档链接（复用主页筛选条与标签筛选）`、`分享页复用主页同款搜索与筛选（常用分类 + 更多筛选含标签）`、`#21 调整：详情页/编辑页不再有添加资料入口，空正文资料条目仍提示原件已保存`、`手机编辑页：标题信息默认收起可展开…（B14/B16）`、`entry_linked_files_test.dart` 均通过。
+- 提交/分支：`3a7ae69`，`fix/entry-picker-filter-20270101`（基于 `origin/main`，尚未合并到 main、未发版）。
+- 关联：`docs/requirements.md`（#21 移入明确不做、P2 暂不做口径）、`.agents/skills/verify-slipbook/checklists.md`（S-38）、`flutter_app/TESTING.md`。
+
 ## 2027-01-01 | 文档 | 拆分需求、AI 状态与变更记录，补充计划和 ADR 模板
 
 - 改动：将 `docs/feedback-status.md` 拆分为 `docs/requirements.md`（需求与验收主表）、`docs/ai/STATE.md`（架构/踩坑/验证约定）、`docs/ai/CHANGELOG.md`（本文件）；新增 `docs/plans/` 与 `docs/adr/` 及 #27 计划；同步 `AGENTS.md`、`README.md`、相关 Skill 引用与 `tools/check-docs.mjs`；未改业务代码。
 - 验证：`node tools/check-docs.mjs`（仓库根目录与 `flutter_app/` 子目录各跑一次，均 scanned 22 markdown files、PASSED，0 errors 0 warnings）。
-- 提交/分支：未提交；当前分支 `chore/rename-slipbook`。
+- 提交/分支：`6e4a772`，`chore/rename-slipbook`（已推送 origin，尚未合并到 main）。
 - 关联：`docs/requirements.md`、`docs/ai/STATE.md`。
 
 ## 2027-01-01 | 构建 | 禁用 MSBuild 文件跟踪，修复 Windows 链接器卡死

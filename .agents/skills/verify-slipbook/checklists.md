@@ -156,6 +156,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | S-35 | 详情页右上角与编辑页/模板编辑页顶部「原文/渲染」切换按钮显示当前状态（原文态显示原文+代码图标，渲染态显示渲染+眼睛图标），不显示下一步动作 | `test/widget_test.dart`（顶部原文/渲染切换按钮显示当前状态，而不是下一步动作） | Flutter/编辑器 | 2026-12-29 反馈（顶部按钮显示动作而非当前状态） |
 | S-36 | Windows 发布包能启动：`data/app.so` 含 Dart 插件注册（`SharedPreferencesWindows`/`FileSelectorWindows`/`registerWith`）；平台插件不可用时启动降级（内存偏好存储 + `%APPDATA%\com.slipbook\slipbook` 数据目录），不整屏启动失败 | `flutter_app/scripts/check_windows_bundle.ps1` + 实际启动 `Release\slipbook.exe` 冒烟；`flutter test --no-pub test/app_startup_test.dart` | Flutter/Windows/发版 | 2026-12-30 8.7.0 Windows 包 MissingPluginException 启动失败 |
 | S-37 | 详情预览页点任务勾选框立即生效，保存未落盘时连续快速勾选多个任务不丢前一次、连续点同一任务可取消，最终正文与勾选状态一致 | `test/widget_test.dart`（详情页快速连续勾选多个任务不会丢掉前一次勾选、详情页连续快速点同一任务可以取消勾选） | Flutter/详情预览 | 2026-12-30 预览页连续点击任务勾选状态丢失 |
+| S-38 | 分享页与「插入文档」选择器复用主页同款搜索与筛选：搜索框带清空；筛选条只平铺常用分类（最多 4 个）+ 已选标签 +「更多筛选」，不再把全部分类平铺出来；「更多筛选」面板可按标签筛且不提供新建分类/标签；「全部」清空筛选；详情页/编辑页不再出现「添加资料/关联资料」入口，旧 `linkedFileIds` 保存后原样保留 | `test/widget_test.dart`（#25 编辑页工具栏可筛选…、分享页复用主页同款搜索与筛选…、#21 调整…）、`test/entry_linked_files_test.dart` | Flutter/条目选择与筛选 | 2027-01-01 分享页/插入文档自行复制一套筛选且按钮偏多 |
 
 ## 4. 新问题回写规则（验证中发现的问题必须沉淀）
 
@@ -181,6 +182,7 @@ foreach ($t in 'feedback-ui-test.mjs','admin-ui-test.mjs','account-ui-test.mjs',
 | 2026-12-19 | S-01…S-20 初版建立 | 历次提交（8d09c3b、64e2502、511a182、86b13de、f129323、84785bf 等）与 `features/*.md` Gotchas | 把散落在 SKILL/features/规范里的老问题收敛为固定哨兵表 |
 | 2026-12-26 | S-21…S-27、§2.2 G、`features/flutter.md` | Flutter 应用表格增删、回车换行焦点丢失复发；测试方法统一整理 | 增加 Flutter 测试矩阵入口 `flutter_app/TESTING.md`、焦点/IME 三层断言、撤销与备份哨兵、arm64 单架构产物校验 |
 | 2026-12-30 | S-37、§2.2 G | 预览页连续快速点任务勾选框时前一次勾选被覆盖/取消无效 | 详情页任务勾选改为基于最新正文的乐观更新 + 排队保存，补延迟假仓库 Widget 用例 |
+| 2027-01-01 | S-38、§2.2 G | 分享页/插入文档选择器各自复制一套筛选（全部分类平铺、无标签筛选），详情页/编辑页按钮偏多 | 抽出 `entry_filter_bar.dart`（搜索框/筛选条）+ 受控 `FilterSheet` 给主页、分享页、插入文档共用；删除添加资料/关联资料入口；补 Widget 与数据保留测试 |
 
 ## 5. 收工汇报模板（按此格式给证据）
 
